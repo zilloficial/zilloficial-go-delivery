@@ -5,13 +5,12 @@ import { config } from './config';
 import { one, query, tx, type Db } from './db';
 import { ApiError } from './errors';
 
-export type Role = 'merchant' | 'courier' | 'admin';
+export type Role = 'merchant' | 'courier' | 'admin' | 'superadmin';
 
 export interface AuthedUser {
   id: string;
   email: string;
   role: Role;
-  blocked?: boolean;
 }
 
 declare module 'fastify' {
@@ -118,9 +117,9 @@ export async function revokeRefreshToken(refreshToken: string): Promise<void> {
 }
 
 export async function loadUser(db: Db, userId: string): Promise<AuthedUser | null> {
-  const row = await one<{ id: string; email: string; role: Role; blocked: boolean }>(
+  const row = await one<{ id: string; email: string; role: Role }>(
     db,
-    `select u.id, u.email, p.role, (p.blocked_at is not null) as blocked from public.users u
+    `select u.id, u.email, p.role from public.users u
      join public.profiles p on p.id = u.id
      where u.id = $1 and u.deleted_at is null and p.deleted_at is null`,
     [userId],
@@ -145,10 +144,6 @@ export function requireAuth(role?: Role) {
     }
     const user = await tx(null, (db) => loadUser(db, payload.sub as string));
     if (!user) throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
-    // conta bloqueada só consegue ler o próprio perfil (tela de bloqueio) e sair
-    if (user.blocked && !(req.method === 'GET' && req.url.split('?')[0] === '/me')) {
-      throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
-    }
     if (role && user.role !== role) {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
     }
