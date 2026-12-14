@@ -1,3 +1,4 @@
+import { remember } from './access';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -121,7 +122,7 @@ export async function loadUser(db: Db, userId: string): Promise<AuthedUser | nul
     db,
     `select u.id, u.email, p.role from public.users u
      join public.profiles p on p.id = u.id
-     where u.id = $1 and u.deleted_at is null and p.deleted_at is null`,
+     where u.id = $1 and u.deleted_at is null and p.deleted_at is null and p.blocked_at is null`,
     [userId],
   );
   return row ?? null;
@@ -147,6 +148,7 @@ export function requireAuth(role?: Role) {
     if (role && user.role !== role) {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
     }
+    if (user.role === 'courier') await tx(null, db => remember(db, req, user.id));
     req.user = user;
   };
 }

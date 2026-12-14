@@ -56,49 +56,7 @@ export function accountRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({ confirm: z.string() }), req);
     if (b.confirm !== 'EXCLUIR') throw new ApiError(400, 'confirmation_required', 'Confirme com EXCLUIR.');
     const user = req.user!;
-    const unusableHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
-    const filesToRemove = await tx(user.id, async (db) => {
-      const col = user.role === 'merchant' ? 'merchant_id' : 'courier_id';
-      const active = await one<{ n: number }>(db,
-        `select count(*)::int as n from public.deliveries where ${col} = $1
-         and status in ('awaiting_payment','searching','courier_assigned','arrived_pickup','picked_up','arrived_dropoff','returning')`,
-        [user.id]);
-      if ((active?.n ?? 0) > 0) {
-        throw new ApiError(409, 'active_deliveries', 'Finalize ou cancele as entregas em andamento antes de excluir a conta');
-      }
-      if (user.role === 'courier') {
-        const w = await one<{ available_cents: number; pending_cents: number }>(
-          db, 'select available_cents, pending_cents from public.wallets where courier_id = $1', [user.id]);
-        if ((w?.available_cents ?? 0) + (w?.pending_cents ?? 0) > 0) {
-          throw new ApiError(409, 'balance_pending', 'Você ainda tem saldo a receber. Aguarde o repasse antes de excluir a conta.');
-        }
-        await query(db, 'delete from public.courier_documents where courier_id = $1', [user.id]);
-        await query(db, 'delete from public.courier_locations where courier_id = $1', [user.id]);
-        await query(db,
-          `update public.couriers set is_online = false, pix_key = null, pix_holder_name = null,
-             approval_status = 'rejected' where id = $1`, [user.id]);
-      }
-      const files = await query<{ bucket: string; path: string }>(
-        db, `select bucket, path from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`,
-        [user.id]);
-      await query(db, `delete from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`, [user.id]);
-      await query(db, 'delete from public.push_subscriptions where user_id = $1', [user.id]);
-      await query(db,
-        `update public.profiles set full_name = 'Conta excluída', cpf = null, phone = null,
-           email = null, birth_date = null, avatar_path = null, deleted_at = now() where id = $1`, [user.id]);
-      if (user.role === 'merchant') {
-        await query(db, 'update public.merchants set logo_path = null where id = $1', [user.id]);
-      }
-      await query(db,
-        `update public.users set email = $2, password_hash = $3, deleted_at = now() where id = $1`,
-        [user.id, `deleted-${user.id}@deleted.invalid`, unusableHash]);
-      await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [user.id]);
-      await query(db,
-        `insert into public.audit_logs(actor_id, action, entity, entity_id) values ($1, 'account.delete', 'profiles', $2)`,
-        [user.id, user.id]);
-      return files;
-    });
-    for (const f of filesToRemove) await removeFileFromDisk(f.bucket, f.path);
+    await deleteAccount(user, user.id);
     return { deleted: true };
   });
 
@@ -147,4 +105,56 @@ export function accountRoutes(app: FastifyInstance): void {
         [req.user!.id, b.endpoint]));
     return { ok: true };
   });
+}
+
+export async function deleteAccount(user: { id: string; role: string }, actor: string) {
+    const unusableHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+    const filesToRemove = await tx(actor, async (db) => {
+      if (actor !== user.id && !(await one(db,'select 1 where public.is_superadmin()')))
+        throw new ApiError(403,'forbidden','Apenas o Super Admin pode excluir cadastros.');
+      if (!await one(db, 'select id from public.profiles where id=$1 and role=$2 and deleted_at is null for update',[user.id,user.role]))
+        throw new ApiError(404,'not_found','Cadastro não encontrado.');
+      const col = user.role === 'merchant' ? 'merchant_id' : 'courier_id';
+      const active = await one<{ n: number }>(db,
+        `select count(*)::int as n from public.deliveries where ${col} = $1
+         and status in ('awaiting_payment','searching','courier_assigned','arrived_pickup','picked_up','arrived_dropoff','returning')`,
+        [user.id]);
+      if ((active?.n ?? 0) > 0) {
+        throw new ApiError(409, 'active_deliveries', 'Finalize ou cancele as entregas em andamento antes de excluir a conta');
+      }
+      if (user.role === 'courier') {
+        const w = await one<{ available_cents: number; pending_cents: number }>(
+          db, 'select available_cents, pending_cents from public.wallets where courier_id = $1', [user.id]);
+        if ((w?.available_cents ?? 0) + (w?.pending_cents ?? 0) > 0) {
+          throw new ApiError(409, 'balance_pending', 'Você ainda tem saldo a receber. Aguarde o repasse antes de excluir a conta.');
+        }
+        await query(db, 'delete from public.courier_vehicles where courier_id=$1', [user.id]);
+        await query(db, 'delete from public.courier_documents where courier_id = $1', [user.id]);
+        await query(db, 'delete from public.courier_locations where courier_id = $1', [user.id]);
+        await query(db,
+          `update public.couriers set is_online = false, pix_key = null, pix_holder_name = null,
+             approval_status = 'rejected' where id = $1`, [user.id]);
+      }
+      await query(db,'delete from public.go_last_access where user_id=$1',[user.id]);
+      const files = await query<{ bucket: string; path: string }>(
+        db, `select bucket, path from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`,
+        [user.id]);
+      await query(db, `delete from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`, [user.id]);
+      await query(db, 'delete from public.push_subscriptions where user_id = $1', [user.id]);
+      await query(db,
+        `update public.profiles set full_name = 'Conta excluída', cpf = null, phone = null,
+           email = null, birth_date = null, avatar_path = null, deleted_at = now() where id = $1`, [user.id]);
+      if (user.role === 'merchant') {
+        await query(db, 'update public.merchants set logo_path = null, cnpj = null where id = $1', [user.id]);
+      }
+      await query(db,
+        `update public.users set email = $2, password_hash = $3, deleted_at = now() where id = $1`,
+        [user.id, `deleted-${user.id}@deleted.invalid`, unusableHash]);
+      await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [user.id]);
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id) values ($1, 'account.delete', 'profiles', $2)`,
+        [actor, user.id]);
+      return files;
+    });
+    for (const f of filesToRemove) await removeFileFromDisk(f.bucket, f.path);
 }

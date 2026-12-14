@@ -1,3 +1,4 @@
+import { deleteAccount } from './account';
 import { publish, releases } from '../releases';
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -132,7 +133,7 @@ export function adminRoutes(app: FastifyInstance): void {
     const user = await adminTx(req, null, db =>
       one<{ active: boolean; is_superadmin: boolean }>(db, 'select * from public.my_admin()'));
     if (!user?.active || !user.is_superadmin)
-      throw new ApiError(403, 'forbidden', 'Apenas o Super Admin pode gerenciar versões.');
+      throw new ApiError(403, 'forbidden', 'Apenas o Super Admin pode gerenciar esta área.');
   }
 
   app.get('/public/splash', async (_, reply) => {
@@ -189,7 +190,7 @@ export function adminRoutes(app: FastifyInstance): void {
     couriers: await adminTx(req, 'couriers', (db) => query(db,
       `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason) as profile,
+           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
          (select row_to_json(w) from (select available_cents, pending_cents from public.wallets where courier_id = c.id) w) as wallet
        from public.couriers c join public.profiles p on p.id = c.id
@@ -215,7 +216,7 @@ export function adminRoutes(app: FastifyInstance): void {
     merchants: await adminTx(req, 'merchants', (db) => query(db,
       `select m.id, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason) as profile,
+           'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
             where merchant_id = m.id and is_default) a) as address,
          (select count(*) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::int as deliveries_done,
@@ -224,12 +225,77 @@ export function adminRoutes(app: FastifyInstance): void {
        where p.deleted_at is null order by m.created_at desc limit 2000`)),
   }));
 
-  app.post('/admin/users/:id/block', admin, async (req) => {
-    const id = uuidParam(req);
-    const b = parseBody(z.object({ blocked: z.boolean(), reason: z.string().max(300).nullable().optional() }), req);
-    await adminTx(req, null, (db) => query(db, 'select public.admin_set_blocked($1, $2, $3)', [id, b.blocked, b.reason ?? null]));
-    return { ok: true };
+  const person = z.object({
+    role: z.enum(['merchant','courier']),
+    full_name: z.string().trim().min(3).max(120),
+    email: z.string().trim().toLowerCase().email().max(254),
+    phone: z.string().regex(/^\d{10,13}$/),
+    cpf: z.string().regex(/^\d{11}$/).optional(),
+    birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    trade_name: z.string().trim().min(2).max(120).optional(),
+    cnpj: z.string().regex(/^\d{14}$/).optional()
+  }).refine(b => b.role === 'merchant' ? !!b.trade_name : !!b.cpf, 'Informe o nome da loja ou CPF do motoboy.');
+
+  const manager = { preHandler: [requireAuth('admin'), requirePublisher] };
+  app.post('/admin/people', manager, async req => {
+    const { password, data } = parseBody(z.object({ password: Password, data: person }), req);
+    const hash = await hashPassword(password);
+    return adminTx(req,null,async db => {
+      const user = await one<{id:string}>(db,
+        'insert into public.users(email,password_hash,email_confirmed_at) values ($1,$2,now()) returning id',[data.email,hash]);
+      await query(db,'select public.provision_user($1,$2::jsonb)',[user!.id,JSON.stringify({...data,business_phone:data.phone})]);
+      await query(db,"insert into public.audit_logs(actor_id,action,entity,entity_id) values ($1,'admin.create','profiles',$2)",[req.user!.id,user!.id]);
+      return user;
+    });
   });
+
+  app.post('/admin/people/:id/edit', manager, async req => {
+    const id = uuidParam(req);
+    const b = parseBody(person,req);
+    await adminTx(req,null,async db => {
+      const target = await one<{email:string}>(db,'select email from public.profiles where id=$1 and role=$2 and deleted_at is null for update',[id,b.role]);
+      if (!target) throw new ApiError(404,'not_found','Cadastro não encontrado.');
+      if (target.email !== b.email) {
+        await query(db,'update public.users set email=$2 where id=$1',[id,b.email]);
+        await query(db,'delete from public.password_reset_tokens where user_id=$1',[id]);
+        await query(db,'update public.refresh_tokens set revoked_at=now() where user_id=$1 and revoked_at is null',[id]);
+      }
+      await query(db,'update public.profiles set full_name=$2,email=$3,phone=$4,cpf=$5,birth_date=coalesce($6::date,birth_date) where id=$1',
+        [id,b.full_name,b.email,b.phone,b.cpf??null,b.birth_date??null]);
+      if (b.role==='merchant') await query(db,'update public.merchants set trade_name=$2,cnpj=$3 where id=$1',[id,b.trade_name,b.cnpj??null]);
+      await query(db,"insert into public.audit_logs(actor_id,action,entity,entity_id) values ($1,'admin.edit','profiles',$2)",[req.user!.id,id]);
+    });
+    return {ok:true};
+  });
+
+  app.post('/admin/people/:id/access', manager, async req => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({role:z.enum(['merchant','courier']),action:z.enum(['suspend','ban','restore','delete']),
+      reason:z.string().trim().max(300).optional(),until:z.string().datetime().optional(),confirm:z.string().optional()}),req);
+    if (b.action==='delete') {
+      if (b.confirm!=='EXCLUIR') throw new ApiError(400,'confirmation_required','Digite EXCLUIR.');
+      await deleteAccount({id,role:b.role},req.user!.id);
+      return {ok:true};
+    }
+    const until = b.action==='suspend' && b.until ? new Date(b.until) : null;
+    if (b.action==='suspend' && (!until || until.getTime()<=Date.now()))
+      throw new ApiError(400,'invalid_body','Selecione uma data futura.');
+    if (b.action!=='restore' && (b.reason?.length??0)<3)
+      throw new ApiError(400,'invalid_body','Informe o motivo.');
+    await adminTx(req,null,async db => {
+      if (!await one(db,'select id from public.profiles where id=$1 and role=$2 and deleted_at is null for update',[id,b.role]))
+        throw new ApiError(404,'not_found','Cadastro não encontrado.');
+      if (b.action!=='restore' && await one(db,`select id from public.deliveries where (merchant_id=$1 or courier_id=$1)
+        and (public.is_active_status(status) or status='awaiting_payment') limit 1`,[id]))
+        throw new ApiError(409,'active_deliveries','Finalize ou cancele a entrega antes de restringir o acesso.');
+      await query(db,'select public.admin_set_blocked($1,$2,$3)',[id,b.action!=='restore',b.reason??null]);
+      await query(db,'update public.profiles set suspended_until=$2,banned_at=case when $3 then now() end where id=$1',[id,until,b.action==='ban']);
+      await query(db,"insert into public.audit_logs(actor_id,action,entity,entity_id,data) values ($1,$2,'profiles',$3,$4::jsonb)",
+        [req.user!.id,'admin.'+b.action,id,JSON.stringify({until,reason:b.reason})]);
+    });
+    return {ok:true};
+  });
+
 
   // ------------------------------------------------------------ entregas
   app.get('/admin/deliveries', admin, async (req) => {

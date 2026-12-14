@@ -1,3 +1,4 @@
+import { gate } from './access';
 import fs from 'node:fs';
 import multipart from '@fastify/multipart';
 import Fastify from 'fastify';
@@ -20,7 +21,7 @@ import { startWorkers } from './workers';
 async function main(): Promise<void> {
   const app = Fastify({
     logger: true,
-    trustProxy: true, // Shard Cloud fica atrás de proxy; req.ip = X-Forwarded-For
+    trustProxy: Number(process.env.GO_PROXY_HOPS ?? 1), // Shard Cloud fica atrás de proxy; req.ip = X-Forwarded-For
     bodyLimit: 1024 * 1024,
   });
 
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
       ? '*'
       : config.allowedOrigins.includes(origin) ? origin : config.allowedOrigins[0];
     reply.header('Access-Control-Allow-Origin', allow);
-    reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key');
+    reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key, x-go-device');
     reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     reply.header('Vary', 'Origin');
     if (req.method === 'OPTIONS') return reply.code(204).send();
@@ -68,6 +69,8 @@ async function main(): Promise<void> {
 
   await app.register(multipart, { limits: { files: 1 } });
 
+  app.addHook('onRequest', gate);
+  app.get('/access/check', async () => ({ ok: true }));
   publicRoutes(app);
   authRoutes(app);
   accountRoutes(app);
