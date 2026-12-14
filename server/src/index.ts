@@ -14,6 +14,7 @@ import { eventRoutes } from './routes/events';
 import { fileRoutes } from './routes/files';
 import { merchantRoutes } from './routes/merchant';
 import { publicRoutes } from './routes/public';
+import { releaseRoutes } from './routes/releases';
 import { webhookRoutes } from './routes/webhooks';
 import { startWorkers } from './workers';
 
@@ -78,6 +79,7 @@ async function main(): Promise<void> {
   fileRoutes(app);
   eventRoutes(app);
   adminRoutes(app);
+  releaseRoutes(app);
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await runMigrations((m) => app.log.info(m));

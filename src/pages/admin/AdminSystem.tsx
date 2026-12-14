@@ -243,8 +243,8 @@ export function AdminTeam() {
 interface Log { id: number; action: string; entity: string; entity_id: string | null; data: Record<string, unknown>; created_at: string; actor_id: string | null; actor_name: string | null }
 const ACTION: Record<string, string> = {
   'admin.courier_decision': 'Decisão sobre motoboy', 'admin.block': 'Bloqueio de conta', 'admin.unblock': 'Desbloqueio', 'admin.cancel_delivery': 'Cancelamento pela equipe',
-  'admin.update_pricing': 'Tarifa alterada', 'admin.update_setting': 'Configuração alterada', 'admin.save_promotion': 'Promoção salva', 'admin.save_banner': 'Banner salvo',
-  'admin.delete_banner': 'Banner excluído', 'admin.broadcast': 'Aviso enviado', 'admin.invite': 'Convite à equipe', 'admin.update_member': 'Permissões alteradas',
+  'admin.update_pricing': 'Tarifa alterada', 'admin.update_setting': 'Configuração alterada', 'admin.broadcast': 'Aviso enviado', 'admin.invite': 'Convite à equipe', 'admin.update_member': 'Permissões alteradas',
+  'admin.prepare_release': 'Versão em preparação salva', 'admin.publish_release': 'Versão publicada',
   'admin.joined': 'Entrou na equipe', 'admin.renew_invite': 'Link de convite renovado', 'admin.revoke_invite': 'Convite cancelado', 'admin.bootstrap_superadmin': 'Primeiro acesso do superadmin', 'delivery.create': 'Entrega criada', 'account.delete': 'Conta excluída',
 };
 export function AdminAudit() {

@@ -33,9 +33,8 @@ const AdminCouriers = lazy(() => import('@/pages/admin/AdminPeople').then((m) =>
 const AdminMerchants = lazy(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminMerchants })));
 const AdminDeliveries = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminDeliveries })));
 const AdminFinance = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminFinance })));
-const AdminPromotions = lazy(() => import('@/pages/admin/AdminMarketing').then((m) => ({ default: m.AdminPromotions })));
-const AdminBanners = lazy(() => import('@/pages/admin/AdminMarketing').then((m) => ({ default: m.AdminBanners })));
-const AdminBroadcast = lazy(() => import('@/pages/admin/AdminMarketing').then((m) => ({ default: m.AdminBroadcast })));
+const AdminBroadcast = lazy(() => import('@/pages/admin/AdminBroadcast').then((m) => ({ default: m.AdminBroadcast })));
+const AdminRelease = lazy(() => import('@/pages/admin/AdminRelease').then((m) => ({ default: m.AdminRelease })));
 const AdminPricing = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
 const AdminTeam = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
@@ -89,13 +88,12 @@ function AppRoutes() {
             <Route path="/admin/lojistas" element={<RequirePerm perm="merchants"><AdminMerchants /></RequirePerm>} />
             <Route path="/admin/entregas" element={<RequirePerm perm="deliveries"><AdminDeliveries /></RequirePerm>} />
             <Route path="/admin/financeiro" element={<RequirePerm perm="finance"><AdminFinance /></RequirePerm>} />
-            <Route path="/admin/promocoes" element={<RequirePerm perm="promotions"><AdminPromotions /></RequirePerm>} />
-            <Route path="/admin/banners" element={<RequirePerm perm="banners"><AdminBanners /></RequirePerm>} />
             <Route path="/admin/avisos" element={<RequirePerm perm="broadcast"><AdminBroadcast /></RequirePerm>} />
             <Route path="/admin/tarifas" element={<RequirePerm perm="pricing"><AdminPricing /></RequirePerm>} />
             <Route path="/admin/configuracoes" element={<RequirePerm perm="settings"><AdminSettings /></RequirePerm>} />
             <Route path="/admin/equipe" element={<RequirePerm perm="team"><AdminTeam /></RequirePerm>} />
             <Route path="/admin/auditoria" element={<RequirePerm perm="audit"><AdminAudit /></RequirePerm>} />
+            <Route path="/admin/versao" element={<RequirePerm perm="releases"><AdminRelease /></RequirePerm>} />
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />

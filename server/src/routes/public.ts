@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { optionalUser } from '../auth';
 import { capabilities } from '../config';
-import { one, pool, query, tx } from '../db';
+import { one, pool } from '../db';
 
 export function publicRoutes(app: FastifyInstance): void {
   app.get('/health', async (_req, reply) => {
@@ -24,11 +23,4 @@ export function publicRoutes(app: FastifyInstance): void {
     return { pricing };
   });
 
-  // Banners ativos para quem está vendo (visitante, lojista ou motoboy)
-  app.get('/banners', async (req) => {
-    const user = await optionalUser(req);
-    const viewer = !user ? 'anon' : user.role;
-    const banners = await tx(user?.id ?? null, (db) => query(db, 'select id, title, subtitle, image_path, cta_label, link_url from public.visible_banners($1)', [viewer]));
-    return { banners };
-  });
 }

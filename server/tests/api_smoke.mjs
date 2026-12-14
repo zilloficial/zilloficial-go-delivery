@@ -37,7 +37,7 @@ ok(r.status !== 200, 'senha antiga deixa de valer', r);
 r = await call('POST', '/auth/login', { email: SETUP_EMAIL, password: 'nova12345' });
 ok(r.status === 200 && r.data.user.role === 'admin', 'superadmin entra pelo login normal com a nova senha', r);
 r = await call('GET', '/admin/me', undefined, sa);
-ok(r.data.admin?.is_superadmin === true && r.data.admin.permissions.length === 12, 'superadmin com as 12 áreas', r);
+ok(r.data.admin?.is_superadmin === true && r.data.admin.permissions.length === 11 && r.data.admin.permissions.includes('releases') && !r.data.admin.permissions.includes('promotions'), 'superadmin com as 11 áreas (sem promoções/banners, com versão do app)', r);
 
 // ---- convite da equipe por link
 r = await call('POST', '/admin/invites', { email: 'ops@teste.dev', full_name: 'Operador Teste', permissions: ['couriers', 'deliveries'] }, sa);
@@ -57,36 +57,25 @@ ok(r.status === 403 && r.data.error === 'forbidden_permission', 'operador sem á
 r = await call('GET', '/admin/couriers', undefined, ops);
 ok(r.status === 200 && Array.isArray(r.data.couriers), 'operador acessa motoboys', r);
 
-// ---- lojista, cupom e banners
+// ---- lojista (sem promoções nem banners)
 r = await call('POST', '/auth/signup', { email: 'loja@teste.dev', password: 'loja12345', metadata: { role: 'merchant', full_name: 'Ana Lojista', trade_name: 'Padaria Teste' } });
 ok(r.status === 201, 'lojista se cadastra', r);
 const shop = r.data.access_token;
 r = await call('GET', '/admin/dashboard', undefined, shop);
 ok(r.status === 403, 'lojista não acessa o painel', r);
-r = await call('POST', '/admin/promotions', { code: 'bemvindo', title: 'Primeira entrega', discount_type: 'percent', discount_value: 5000, max_uses_per_merchant: 1 }, sa);
-ok(r.status === 200 && r.data.id, 'superadmin cria cupom', r);
+r = await call('POST', '/admin/promotions', { code: 'bemvindo', title: 'Primeira entrega', discount_type: 'percent', discount_value: 5000 }, sa);
+ok(r.status === 404, 'rota de promoções removida', r);
+r = await call('GET', '/admin/banners', undefined, sa);
+ok(r.status === 404, 'rota admin de banners removida', r);
+r = await call('GET', '/banners', undefined, shop);
+ok(r.status === 404, 'rota pública de banners removida', r);
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 }, coupon: 'BEMVINDO' }, shop);
-ok(r.status === 200 && r.data.quote.discount_cents > 0 && r.data.quote.total_cents === r.data.quote.original_total_cents - r.data.quote.discount_cents,
-  'cotação com cupom aplica o desconto', r);
-r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 }, coupon: 'NAOEXISTE' }, shop);
-ok(r.status === 200 && r.data.coupon_error === 'promotion_not_found' && r.data.quote.discount_cents === 0, 'cupom inexistente não bloqueia a cotação', r);
-
+ok(r.status === 200 && r.data.quote.total_cents > 0 && !r.data.quote.discount_cents && !r.data.coupon_error,
+  'cotação ignora cupom e cobra o valor cheio', r);
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
 const form = new FormData(); form.append('file', new Blob([png], { type: 'image/png' }), 'banner.png');
 r = await call('POST', '/uploads/banners', undefined, sa, form);
-ok(r.status === 201 && r.data.path, 'superadmin envia imagem de banner', r);
-const img = r.data.path;
-const form2 = new FormData(); form2.append('file', new Blob([png], { type: 'image/png' }), 'x.png');
-r = await call('POST', '/uploads/banners', undefined, shop, form2);
-ok(r.status === 403, 'lojista não envia imagem de banner', r);
-r = await call('POST', '/admin/banners', { title: 'Frete com desconto', audience: 'merchants', image_path: img, cta_label: 'Usar cupom', link_url: '/lojista?nova=1' }, sa);
-ok(r.status === 200, 'banner criado', r);
-r = await call('GET', '/banners', undefined, shop);
-ok(r.data.banners?.length === 1 && r.data.banners[0].image_path === img, 'lojista recebe o banner do seu público', r);
-r = await call('GET', '/banners');
-ok(r.data.banners?.length === 0, 'visitante da landing não vê banner de lojistas', r);
-const pub = await fetch(`${API}/files/banners/${img}`);
-ok(pub.status === 200, 'imagem do banner é pública');
+ok(r.status === 404, 'bucket de banners removido', r);
 
 // ---- bloqueio
 const me = await call('GET', '/me', undefined, shop);
@@ -100,6 +89,28 @@ r = await call('POST', '/auth/login', { email: 'loja@teste.dev', password: 'loja
 ok(r.status === 403 && r.data.error === 'account_blocked', 'login de conta bloqueada é recusado', r);
 r = await call('GET', '/admin/audit', undefined, sa);
 ok(r.data.logs?.some((l) => l.action === 'admin.block' && l.actor_name === 'Super Admin'), 'auditoria registra quem bloqueou', r.data.logs?.slice(0, 3));
+
+// ---- publicação de versão
+r = await call('GET', '/app-version');
+ok(r.status === 200 && r.data.version === '1.0.0', 'versão publicada inicial é 1.0.0', r);
+r = await call('GET', '/admin/app-release', undefined, ops);
+ok(r.status === 403, 'operador sem a área de versão é barrado', r);
+r = await call('GET', '/admin/app-release', undefined, sa);
+ok(r.status === 200 && r.data.release.published_version === '1.0.0' && r.data.release.preview_version === null, 'superadmin vê o estado da versão', r);
+r = await call('POST', '/admin/app-release/publish', {}, sa);
+ok(r.status === 409 && r.data.error === 'no_preview_version', 'publicar sem preparação é recusado', r);
+r = await call('POST', '/admin/app-release/preview', { version: '1.1', notes: 'x' }, sa);
+ok(r.status === 400 && r.data.error === 'invalid_version', 'versão fora do formato x.y.z é recusada', r);
+r = await call('POST', '/admin/app-release/preview', { version: '1.0.0', notes: 'x' }, sa);
+ok(r.status === 409 && r.data.error === 'version_not_newer', 'preparação precisa ser maior que a publicada', r);
+r = await call('POST', '/admin/app-release/preview', { version: '1.1.0', notes: 'Novidades do painel.' }, sa);
+ok(r.status === 200 && r.data.release.preview_version === '1.1.0' && r.data.release.published_version === '1.0.0', 'preparação salva sem publicar', r);
+r = await call('GET', '/app-version');
+ok(r.data.version === '1.0.0', 'usuário continua na versão antiga durante a preparação', r);
+r = await call('POST', '/admin/app-release/publish', {}, sa);
+ok(r.status === 200 && r.data.release.published_version === '1.1.0' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'publicar promove a preparação e registra quem publicou', r);
+r = await call('GET', '/app-version');
+ok(r.data.version === '1.1.0' && r.data.notes === 'Novidades do painel.' && !!r.data.published_at, 'versão publicada passa a ser a nova', r);
 
 console.log(failures ? `\n${failures} falha(s)` : '\n✔ API do painel OK');
 process.exit(failures ? 1 : 0);

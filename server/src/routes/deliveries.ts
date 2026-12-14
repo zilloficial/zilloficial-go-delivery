@@ -65,12 +65,12 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       pickup: z.object({ lat: z.number(), lng: z.number() }),
       dropoff: z.object({ lat: z.number(), lng: z.number() }),
-      coupon: z.string().trim().max(30).optional(),
     }), req);
     if (!validLatLng(b.pickup) || !validLatLng(b.dropoff)) {
       throw new ApiError(400, 'invalid_points', 'Pontos de coleta/entrega inválidos.');
     }
     const settings = await tx(uid, async (db) => {
+      await query(db, `select public.require_role('merchant')`); // conta bloqueada não opera
       if (!(await hitRateLimit(db, `quote:${uid}`, 30))) {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
       }
@@ -95,20 +95,11 @@ export function deliveryRoutes(app: FastifyInstance): void {
          route.polyline, settings.id,
          JSON.stringify({ ...settings, breakdown: price, route_source: route.source }),
          price.total_cents, price.platform_fee_cents, price.courier_payout_cents]));
-    // Cupom (opcional): validado e aplicado no banco; se inválido, a cotação segue sem desconto
-    let coupon_error: string | null = null;
-    if (b.coupon) {
-      try {
-        await tx(uid, (db) => query(db, 'select public.quote_apply_promotion($1, $2)', [inserted!.id, b.coupon]));
-      } catch (e) {
-        coupon_error = e instanceof ApiError ? e.code : 'promotion_not_applicable';
-      }
-    }
     const quote = await tx(uid, (db) =>
       one(db,
-        `select id, distance_m, duration_s, route_polyline, total_cents, original_total_cents, discount_cents, expires_at
+        `select id, distance_m, duration_s, route_polyline, total_cents, expires_at
          from public.delivery_quotes where id = $1`, [inserted!.id]));
-    return { quote: { ...quote, route_source: route.source }, coupon_error };
+    return { quote: { ...quote, route_source: route.source } };
   });
 
   // Cria a entrega a partir da cotação. Com Asaas: gera a cobrança (busca só
@@ -146,6 +137,13 @@ export function deliveryRoutes(app: FastifyInstance): void {
     });
     if ('existing' in prepared && prepared.existing) return prepared.existing;
     const { quote, profile, merchant } = prepared as Exclude<typeof prepared, { existing: unknown }>;
+    // Sem promoções: uma cotação antiga que tenha desconto guardado é
+    // neutralizada — a entrega nasce pelo valor cheio (total original e
+    // comissão integral), sem promotion_id e com desconto zero.
+    const legacyDiscount = Number(quote.discount_cents ?? 0);
+    const totalCents = legacyDiscount > 0 && quote.original_total_cents != null
+      ? Number(quote.original_total_cents) : Number(quote.total_cents);
+    const platformFeeCents = Number(quote.platform_fee_cents) + legacyDiscount;
 
     // Asaas: cliente do lojista (criado uma vez)
     let customerId: string | null = merchant?.asaas_customer_id ?? null;
@@ -181,9 +179,9 @@ export function deliveryRoutes(app: FastifyInstance): void {
          b.dropoff.complement ?? null, b.dropoff.district, b.dropoff.city ?? null,
          b.dropoff.state?.toUpperCase() ?? null, b.dropoff.reference ?? null, quote.dropoff_lat, quote.dropoff_lng,
          b.package.category, b.package.size, b.package.notes ?? null, b.package.order_number ?? null, b.proof_method,
-         quote.distance_m, quote.duration_s, quote.route_polyline, quote.total_cents, quote.platform_fee_cents,
+         quote.distance_m, quote.duration_s, quote.route_polyline, totalCents, platformFeeCents,
          quote.courier_payout_cents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
-         quote.promotion_id ?? null, quote.discount_cents ?? 0]);
+         null, 0]);
       await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
       await query(db,
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,
@@ -196,11 +194,11 @@ export function deliveryRoutes(app: FastifyInstance): void {
         const p = await one<PaymentRow>(db,
           `insert into public.payments(delivery_id, merchant_id, environment, method, amount_cents, idempotency_key)
            values ($1, $2, $3, $4, $5, $6) returning *`,
-          [delivery.id, uid, asaasEnvironment(), b.payment_method, quote.total_cents, `create:${delivery.id}`]);
+          [delivery.id, uid, asaasEnvironment(), b.payment_method, totalCents, `create:${delivery.id}`]);
         await query(db,
           `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
            values ($1, 'delivery.create', 'deliveries', $2, $3::jsonb)`,
-          [uid, delivery.id, JSON.stringify({ total_cents: quote.total_cents, payments_configured: false })]);
+          [uid, delivery.id, JSON.stringify({ total_cents: totalCents, payments_configured: false })]);
         return p;
       });
       return reply.code(201).send({ delivery_id: delivery.id, payment: publicPayment(payment) });
@@ -214,7 +212,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
         body: {
           customer: customerId,
           billingType: b.payment_method === 'pix' ? 'PIX' : 'CREDIT_CARD',
-          value: centsToValue(quote.total_cents),
+          value: centsToValue(totalCents),
           dueDate: todayInBrazil(),
           description: `GO Delivery — entrega ${delivery.code}`,
           externalReference: delivery.id,
@@ -237,12 +235,12 @@ export function deliveryRoutes(app: FastifyInstance): void {
         `insert into public.payments(delivery_id, merchant_id, environment, provider_payment_id, method,
            amount_cents, pix_qr_code_base64, pix_copy_paste, invoice_url, idempotency_key)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
-        [delivery.id, uid, asaasEnvironment(), charge.id, b.payment_method, quote.total_cents,
+        [delivery.id, uid, asaasEnvironment(), charge.id, b.payment_method, totalCents,
          pix.encodedImage ?? null, pix.payload ?? null, charge.invoiceUrl ?? null, `create:${delivery.id}`]);
       await query(db,
         `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
          values ($1, 'delivery.create', 'deliveries', $2, $3::jsonb)`,
-        [uid, delivery.id, JSON.stringify({ total_cents: quote.total_cents })]);
+        [uid, delivery.id, JSON.stringify({ total_cents: totalCents })]);
       return p;
     });
     return reply.code(201).send({ delivery_id: delivery.id, payment: publicPayment(payment) });
