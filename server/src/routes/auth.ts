@@ -92,9 +92,9 @@ export function authRoutes(app: FastifyInstance): void {
       }
     });
     const row = await tx(null, (db) =>
-      one<{ id: string; email: string; password_hash: string; email_confirmed_at: Date | null; role: Role }>(
+      one<{ id: string; email: string; password_hash: string; email_confirmed_at: Date | null; role: Role; blocked_at: Date | null }>(
         db,
-        `select u.id, u.email, u.password_hash, u.email_confirmed_at, p.role
+        `select u.id, u.email, u.password_hash, u.email_confirmed_at, p.role, p.blocked_at
          from public.users u join public.profiles p on p.id = u.id
          where lower(u.email) = $1 and u.deleted_at is null and p.deleted_at is null`,
         [email],
@@ -106,6 +106,9 @@ export function authRoutes(app: FastifyInstance): void {
     }
     if (!(await verifyPassword(b.password, row.password_hash))) {
       throw new ApiError(401, 'invalid_credentials', 'E-mail ou senha incorretos');
+    }
+    if (row.blocked_at) {
+      throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
     }
     if (!row.email_confirmed_at) {
       throw new ApiError(403, 'email_not_confirmed', 'Confirme seu e-mail antes de entrar.');

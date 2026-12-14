@@ -26,6 +26,14 @@ async function assertCanRead(
   if (token && verifyFileToken(bucket, filePath, token)) return;
   if (!user) throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
   const firstSegment = filePath.split('/')[0];
+  // equipe com a permissão da área lê documentos, fotos e comprovantes
+  if (user.role === 'admin') {
+    const perm = bucket === 'delivery-proofs' ? 'deliveries' : 'couriers';
+    const ok = await tx(user.id, (db) =>
+      one<{ ok: boolean }>(db, 'select (public.has_admin_perm($1) or ($2 and public.has_admin_perm($3))) as ok',
+        [perm, bucket === 'avatars', 'deliveries']));
+    if (ok?.ok) return;
+  }
   if (bucket === 'avatars') {
     if (firstSegment === user.id) return;
     const rel = await tx(user.id, (db) =>
@@ -54,6 +62,11 @@ export function fileRoutes(app: FastifyInstance): void {
     }
     if ((bucket === 'courier-documents' || bucket === 'delivery-proofs') && user.role !== 'courier') {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
+    }
+    if (bucket === 'banners') {
+      const ok = user.role === 'admin' && (await tx(user.id, (db) =>
+        one<{ ok: boolean }>(db, `select public.has_admin_perm('banners') as ok`)))?.ok;
+      if (!ok) throw new ApiError(403, 'forbidden_permission', 'Você não tem permissão para esta ação.');
     }
 
     const data = await req.file({ limits: { fileSize: cfg.maxBytes, files: 1 } });

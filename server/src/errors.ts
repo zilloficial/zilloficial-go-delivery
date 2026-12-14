@@ -28,6 +28,15 @@ const PG_CODE_STATUS: Record<string, number> = {
   integration_not_configured: 503,
   distance_too_long: 422,
   route_not_found: 422,
+  forbidden_permission: 403,
+  account_blocked: 403,
+  promotion_not_found: 404,
+  promotion_exhausted: 409,
+  promotion_already_used: 409,
+  promotion_code_taken: 409,
+  email_in_use: 409,
+  invite_not_found: 404,
+  file_not_found: 404,
 };
 
 /** Converte um erro do pg (raise exception 'codigo' / constraints) em ApiError. */

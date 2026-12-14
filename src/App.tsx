@@ -25,6 +25,22 @@ const CourierDeliveries = lazy(() => import('@/pages/courier/CourierDeliveries')
 const CourierEarnings = lazy(() => import('@/pages/courier/CourierEarnings'));
 const CourierProfile = lazy(() => import('@/pages/courier/CourierProfile'));
 const Notifications = lazy(() => import('@/pages/shared/Notifications'));
+const AdminLayout = lazy(() => import('@/pages/admin/AdminLayout'));
+const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
+const AdminFirstAccess = lazy(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminFirstAccess })));
+const AdminAcceptInvite = lazy(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminAcceptInvite })));
+const AdminCouriers = lazy(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminCouriers })));
+const AdminMerchants = lazy(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminMerchants })));
+const AdminDeliveries = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminDeliveries })));
+const AdminFinance = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminFinance })));
+const AdminPromotions = lazy(() => import('@/pages/admin/AdminMarketing').then((m) => ({ default: m.AdminPromotions })));
+const AdminBanners = lazy(() => import('@/pages/admin/AdminMarketing').then((m) => ({ default: m.AdminBanners })));
+const AdminBroadcast = lazy(() => import('@/pages/admin/AdminMarketing').then((m) => ({ default: m.AdminBroadcast })));
+const AdminPricing = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
+const AdminSettings = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
+const AdminTeam = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
+const AdminAudit = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
+const RequirePerm = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
 
 const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade'];
 
@@ -63,6 +79,24 @@ function AppRoutes() {
           <Route path="/entregador/ganhos" element={<CourierEarnings />} />
           <Route path="/entregador/perfil" element={<CourierProfile />} />
           <Route path="/entregador/notificacoes" element={<Notifications />} />
+        </Route>
+        <Route path="/admin/primeiro-acesso" element={<AdminFirstAccess />} />
+        <Route path="/admin/convite/:token" element={<AdminAcceptInvite />} />
+        <Route element={<RequireRole role="admin" />}>
+          <Route element={<AdminLayout />}>
+            <Route path="/admin" element={<RequirePerm perm="dashboard"><AdminDashboard /></RequirePerm>} />
+            <Route path="/admin/motoboys" element={<RequirePerm perm="couriers"><AdminCouriers /></RequirePerm>} />
+            <Route path="/admin/lojistas" element={<RequirePerm perm="merchants"><AdminMerchants /></RequirePerm>} />
+            <Route path="/admin/entregas" element={<RequirePerm perm="deliveries"><AdminDeliveries /></RequirePerm>} />
+            <Route path="/admin/financeiro" element={<RequirePerm perm="finance"><AdminFinance /></RequirePerm>} />
+            <Route path="/admin/promocoes" element={<RequirePerm perm="promotions"><AdminPromotions /></RequirePerm>} />
+            <Route path="/admin/banners" element={<RequirePerm perm="banners"><AdminBanners /></RequirePerm>} />
+            <Route path="/admin/avisos" element={<RequirePerm perm="broadcast"><AdminBroadcast /></RequirePerm>} />
+            <Route path="/admin/tarifas" element={<RequirePerm perm="pricing"><AdminPricing /></RequirePerm>} />
+            <Route path="/admin/configuracoes" element={<RequirePerm perm="settings"><AdminSettings /></RequirePerm>} />
+            <Route path="/admin/equipe" element={<RequirePerm perm="team"><AdminTeam /></RequirePerm>} />
+            <Route path="/admin/auditoria" element={<RequirePerm perm="audit"><AdminAudit /></RequirePerm>} />
+          </Route>
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

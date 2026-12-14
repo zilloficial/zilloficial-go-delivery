@@ -35,7 +35,22 @@ export function RequireRole({ role }: { role: Role }) {
   if (loading || (session && !profile)) return <FullScreenLoader />;
   if (!session) return <Navigate to="/entrar" replace state={{ from: loc.pathname }} />;
   if (profile!.role !== role) return <Navigate to={homeFor(profile!.role)} replace />;
+  if (profile!.blocked_at) return <BlockedScreen reason={profile!.blocked_reason ?? null} />;
   return <Outlet />;
+}
+
+function BlockedScreen({ reason }: { reason: string | null }) {
+  const { signOut } = useAuth();
+  return (
+    <div className="grid min-h-dvh place-items-center bg-white p-6 text-center">
+      <div className="max-w-sm">
+        <Mascot className="mx-auto h-44" />
+        <h1 className="mt-4 text-2xl font-bold">Conta bloqueada</h1>
+        <p className="mt-2 text-brand-muted">{reason ?? 'Sua conta foi bloqueada pela equipe GO Delivery.'} Fale com o suporte para regularizar.</p>
+        <Button variant="outline" className="mt-6" onClick={signOut}>Sair</Button>
+      </div>
+    </div>
+  );
 }
 
 export function OfflineBanner() {

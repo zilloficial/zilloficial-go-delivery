@@ -3,10 +3,10 @@ import {
   apiGet, apiPost, clearTokens, hasSession, isConfigured, onAuthChange, setTokens, type TokenPair,
 } from '@/lib/api';
 
-export type Role = 'merchant' | 'courier';
+export type Role = 'merchant' | 'courier' | 'admin';
 export interface Profile {
   id: string; role: Role; full_name: string; cpf: string | null; phone: string | null; email: string | null;
-  birth_date: string | null; avatar_path: string | null;
+  birth_date: string | null; avatar_path: string | null; blocked_at?: string | null; blocked_reason?: string | null;
 }
 export interface SessionUser { id: string; email: string | null }
 export interface Session { user: SessionUser }
@@ -21,6 +21,8 @@ interface AuthState {
   signUp: (email: string, password: string, metadata: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  /** Adota tokens já emitidos pela API (primeiro acesso / convite da equipe). */
+  signInWithTokens: (tokens: TokenPair & { user?: { id: string; email?: string | null } }) => Promise<void>;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -86,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{
       session, profile, loading, signIn, signUp, signOut,
       refreshProfile: async () => { await loadProfile(); },
+      signInWithTokens: adoptTokens,
     }}>
       {children}
     </Ctx.Provider>
@@ -99,5 +102,5 @@ export function useAuth() {
 }
 
 export function homeFor(role: Role | undefined) {
-  return role === 'courier' ? '/entregador' : role === 'merchant' ? '/lojista' : '/boas-vindas';
+  return role === 'courier' ? '/entregador' : role === 'merchant' ? '/lojista' : role === 'admin' ? '/admin' : '/boas-vindas';
 }

@@ -1,0 +1,335 @@
+import crypto from 'node:crypto';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
+import { z } from 'zod';
+import { clientIp, hashPassword, issueTokens, requireAuth, safeEqual, sha256Hex } from '../auth';
+import { config } from '../config';
+import { hitRateLimit, one, query, tx } from '../db';
+import { ApiError } from '../errors';
+import { processRefunds } from '../refunds';
+import { pagination, parseBody, uuidParam } from './helpers';
+
+/**
+ * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
+ * permissão da área no banco (require_admin), dentro da transação da requisição.
+ *
+ * Acesso sem e-mail (v1 sem SMTP):
+ *  - Superadmin: POST /admin/setup com o e-mail de SUPERADMIN_EMAIL + o código
+ *    SUPERADMIN_SETUP_CODE (variáveis do servidor) — só enquanto não existir superadmin.
+ *  - Equipe: convite gera um link único (/admin/convite/<token>, 7 dias) que o
+ *    superadmin copia e envia; a pessoa define a própria senha ao abrir.
+ */
+type Perm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing' | 'promotions'
+  | 'banners' | 'broadcast' | 'settings' | 'audit' | 'team';
+const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'promotions', 'banners', 'broadcast', 'settings', 'audit', 'team'] as const;
+
+function adminTx<T>(req: FastifyRequest, perm: Perm | null, fn: (db: PoolClient) => Promise<T>): Promise<T> {
+  return tx(req.user!.id, async (db) => {
+    if (perm) await query(db, 'select public.require_admin($1)', [perm]);
+    return fn(db);
+  });
+}
+
+const newToken = () => crypto.randomBytes(24).toString('base64url');
+const inviteLink = (token: string) => `${config.publicAppUrl ?? ''}/admin/convite/${token}`;
+const Password = z.string().min(8).max(200).refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letras e números');
+
+export function adminRoutes(app: FastifyInstance): void {
+  const admin = { preHandler: requireAuth('admin') };
+
+  // ------------------------------------------------------------ primeiro acesso
+  app.get('/admin/setup', async () => {
+    const row = await tx(null, (db) => one<{ exists: boolean }>(db, 'select public.superadmin_exists() as exists'));
+    return { available: !row?.exists && !!config.superadminEmail && !!config.superadminSetupCode };
+  });
+
+  app.post('/admin/setup', async (req, reply) => {
+    const b = parseBody(z.object({
+      email: z.string().email().max(254),
+      code: z.string().min(6).max(200),
+      full_name: z.string().trim().min(3).max(120),
+      password: Password,
+    }), req);
+    const email = b.email.trim().toLowerCase();
+    const result = await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `admin-setup:ip:${clientIp(req)}`, 5))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      if (!config.superadminEmail || !config.superadminSetupCode) {
+        throw new ApiError(503, 'integration_not_configured', 'Primeiro acesso não configurado no servidor (SUPERADMIN_EMAIL e SUPERADMIN_SETUP_CODE).');
+      }
+      // trava contra dois primeiros acessos simultâneos
+      await query(db, 'select pg_advisory_xact_lock($1)', [727_002]);
+      const exists = await one<{ exists: boolean }>(db, 'select public.superadmin_exists() as exists');
+      if (exists?.exists) throw new ApiError(409, 'superadmin_exists', 'O primeiro acesso já foi feito. Entre com sua senha.');
+      if (email !== config.superadminEmail || !safeEqual(b.code, config.superadminSetupCode)) {
+        throw new ApiError(401, 'invalid_credentials', 'E-mail ou código de ativação incorretos.');
+      }
+      const taken = await one(db, 'select 1 from public.users where lower(email) = $1 and deleted_at is null', [email]);
+      if (taken) throw new ApiError(409, 'email_in_use', 'Este e-mail já tem conta na plataforma. Use outro e-mail para o superadmin.');
+      const user = await one<{ id: string }>(db,
+        `insert into public.users(email, password_hash, email_confirmed_at) values ($1, $2, now()) returning id`,
+        [email, await hashPassword(b.password)]);
+      await query(db, 'select public.provision_admin($1, $2, true, $3)', [user!.id, b.full_name, []]);
+      const tokens = await issueTokens(db, { id: user!.id, email, role: 'admin' });
+      return { id: user!.id, tokens };
+    });
+    return reply.code(201).send({ user: { id: result.id, email, role: 'admin' }, ...result.tokens });
+  });
+
+  // ------------------------------------------------------------ convites (aceite)
+  app.get('/admin/invites/by-token/:token', async (req) => {
+    const token = (req.params as { token: string }).token ?? '';
+    const inv = await tx(null, (db) => one<{ email: string; full_name: string; is_superadmin: boolean; permissions: string[] }>(db,
+      `select email, full_name, is_superadmin, permissions from public.admin_invites
+       where token_hash = $1 and accepted_at is null and expires_at > now()`, [sha256Hex(token)]));
+    if (!inv) throw new ApiError(404, 'invite_not_found', 'Convite inválido ou expirado. Peça um novo link.');
+    return { invite: inv };
+  });
+
+  app.post('/admin/invites/accept', async (req, reply) => {
+    const b = parseBody(z.object({ token: z.string().min(10).max(200), password: Password }), req);
+    const result = await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `admin-invite:ip:${clientIp(req)}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const inv = await one<{ id: string; email: string; full_name: string; is_superadmin: boolean; permissions: string[]; invited_by: string | null }>(db,
+        `select * from public.admin_invites where token_hash = $1 and accepted_at is null and expires_at > now() for update`,
+        [sha256Hex(b.token)]);
+      if (!inv) throw new ApiError(404, 'invite_not_found', 'Convite inválido ou expirado. Peça um novo link.');
+      const taken = await one(db, 'select 1 from public.users where lower(email) = $1 and deleted_at is null', [inv.email]);
+      if (taken) throw new ApiError(409, 'email_in_use', 'Este e-mail já tem conta na plataforma.');
+      const user = await one<{ id: string }>(db,
+        `insert into public.users(email, password_hash, email_confirmed_at) values ($1, $2, now()) returning id`,
+        [inv.email, await hashPassword(b.password)]);
+      await query(db, 'select public.provision_admin($1, $2, $3, $4, $5)',
+        [user!.id, inv.full_name, inv.is_superadmin, inv.permissions, inv.invited_by]);
+      await query(db, 'update public.admin_invites set accepted_at = now(), token_hash = null where id = $1', [inv.id]);
+      const tokens = await issueTokens(db, { id: user!.id, email: inv.email, role: 'admin' });
+      return { id: user!.id, email: inv.email, tokens };
+    });
+    return reply.code(201).send({ user: { id: result.id, email: result.email, role: 'admin' }, ...result.tokens });
+  });
+
+  // ------------------------------------------------------------ eu / visão geral
+  app.get('/admin/me', admin, async (req) =>
+    ({ admin: await adminTx(req, null, (db) => one(db, 'select * from public.my_admin()')) }));
+
+  app.get('/admin/dashboard', admin, async (req) => {
+    const tz = String((req.query as Record<string, string>).tz ?? 'America/Cuiaba').slice(0, 60);
+    return adminTx(req, null, async (db) => (await one<{ d: unknown }>(db, 'select public.admin_dashboard($1) as d', [tz]))!.d);
+  });
+
+  app.get('/admin/online-couriers', admin, async (req) => ({
+    couriers: await adminTx(req, 'couriers', (db) => query(db,
+      `select c.id as courier_id, p.full_name, l.lat, l.lng, l.recorded_at,
+         exists (select 1 from public.deliveries d where d.courier_id = c.id and public.is_active_status(d.status)) as busy
+       from public.couriers c join public.profiles p on p.id = c.id join public.courier_locations l on l.courier_id = c.id
+       where c.is_online`)),
+  }));
+
+  // ------------------------------------------------------------ motoboys
+  app.get('/admin/couriers', admin, async (req) => ({
+    couriers: await adminTx(req, 'couriers', (db) => query(db,
+      `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
+         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
+           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason) as profile,
+         (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
+         (select row_to_json(w) from (select available_cents, pending_cents from public.wallets where courier_id = c.id) w) as wallet
+       from public.couriers c join public.profiles p on p.id = c.id
+       where p.deleted_at is null order by c.created_at desc limit 2000`)),
+  }));
+
+  app.get('/admin/couriers/:id/documents', admin, async (req) => {
+    const id = uuidParam(req);
+    return { documents: await adminTx(req, 'couriers', (db) => query(db,
+      `select doc_type, storage_path, cnh_expires_at, status, created_at from public.courier_documents
+       where courier_id = $1 order by created_at desc`, [id])) };
+  });
+
+  app.post('/admin/couriers/:id/decision', admin, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, b.status, b.notes ?? null]));
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ lojistas
+  app.get('/admin/merchants', admin, async (req) => ({
+    merchants: await adminTx(req, 'merchants', (db) => query(db,
+      `select m.id, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
+         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
+           'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason) as profile,
+         (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
+            where merchant_id = m.id and is_default) a) as address,
+         (select count(*) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::int as deliveries_done,
+         (select coalesce(sum(d.price_total_cents), 0) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::bigint as deliveries_total_cents
+       from public.merchants m join public.profiles p on p.id = m.id
+       where p.deleted_at is null order by m.created_at desc limit 2000`)),
+  }));
+
+  app.post('/admin/users/:id/block', admin, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ blocked: z.boolean(), reason: z.string().max(300).nullable().optional() }), req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_set_blocked($1, $2, $3)', [id, b.blocked, b.reason ?? null]));
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ entregas
+  app.get('/admin/deliveries', admin, async (req) => {
+    const { limit, offset } = pagination(req, 500, 1000);
+    return {
+      deliveries: await adminTx(req, 'deliveries', (db) => query(db,
+        `select d.id, d.code, d.status, d.created_at, d.delivered_at, d.pickup_name, d.recipient_name, d.recipient_phone,
+           d.dropoff_address, d.dropoff_number, d.dropoff_district, d.package_category, d.distance_m, d.price_total_cents,
+           d.platform_fee_cents, d.courier_payout_cents, d.discount_cents, d.payment_method, d.proof_method, d.cancel_reason,
+           d.courier_id, cp.full_name as courier_name
+         from public.deliveries d left join public.profiles cp on cp.id = d.courier_id
+         order by d.created_at desc limit $1 offset $2`, [limit, offset])),
+    };
+  });
+
+  app.get('/admin/deliveries/:id', admin, async (req) => {
+    const id = uuidParam(req);
+    return adminTx(req, 'deliveries', async (db) => ({
+      history: await query(db, 'select id, event, created_at, reason, actor_role from public.delivery_status_history where delivery_id = $1 order by created_at', [id]),
+      proof: await one(db, 'select kind, storage_path from public.delivery_proofs where delivery_id = $1', [id]),
+    }));
+  });
+
+  app.post('/admin/deliveries/:id/cancel', admin, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ reason: z.string().min(3).max(300) }), req);
+    const row = await adminTx(req, null, (db) =>
+      one<{ result: { refund_id: string | null } }>(db, 'select public.admin_cancel_delivery($1, $2) as result', [id, b.reason]));
+    let refund = 'none';
+    if (row?.result.refund_id) refund = (await processRefunds(id)) > 0 ? 'sent' : 'requested';
+    return { cancelled: true, refund };
+  });
+
+  // ------------------------------------------------------------ financeiro
+  app.get('/admin/finance', admin, async (req) => adminTx(req, 'finance', async (db) => ({
+    payments: await query(db,
+      `select p.id, p.created_at, p.status, p.method, p.amount_cents, p.environment, d.code as delivery_code, d.pickup_name
+       from public.payments p join public.deliveries d on d.id = p.delivery_id order by p.created_at desc limit 500`),
+    refunds: await query(db, 'select id, created_at, status, amount_cents, reason, error from public.refunds order by created_at desc limit 200'),
+    payouts: await query(db,
+      `select po.id, po.created_at, po.status, po.amount_cents, po.period_start, po.period_end, po.error, pr.full_name as courier_name
+       from public.payouts po join public.profiles pr on pr.id = po.courier_id order by po.created_at desc limit 200`),
+    totals: await one(db,
+      `select (select coalesce(sum(amount_cents), 0) from public.platform_commissions where created_at >= date_trunc('month', now()))::bigint as commission_month,
+              (select coalesce(sum(amount_cents), 0) from public.payments where status = 'confirmed' and confirmed_at >= date_trunc('month', now()))::bigint as received_month,
+              (select coalesce(sum(available_cents), 0) from public.wallets)::bigint as wallets_available,
+              (select coalesce(sum(pending_cents), 0) from public.wallets)::bigint as wallets_pending`),
+  })));
+
+  // ------------------------------------------------------------ tarifas e configurações
+  app.get('/admin/pricing', admin, async (req) => ({
+    pricing: await adminTx(req, 'pricing', (db) => query(db, 'select * from public.pricing_settings order by created_at desc limit 30')),
+  }));
+  app.post('/admin/pricing', admin, async (req) => {
+    const b = parseBody(z.object({
+      base_fare_cents: z.number().int().positive(), included_distance_m: z.number().int().min(0),
+      per_km_cents: z.number().int().min(0), platform_fee_bps: z.number().int().min(0).max(10000), notes: z.string().max(200).nullable().optional(),
+    }), req);
+    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5) as id',
+      [b.base_fare_cents, b.included_distance_m, b.per_km_cents, b.platform_fee_bps, b.notes ?? null]));
+    return { id: row?.id };
+  });
+  app.get('/admin/settings', admin, async (req) => ({
+    settings: await adminTx(req, 'settings', (db) => query(db, 'select key, value, updated_at from public.app_settings order by key')),
+  }));
+  app.put('/admin/settings/:key', admin, async (req) => {
+    const key = String((req.params as { key: string }).key).slice(0, 60);
+    const b = parseBody(z.object({ value: z.number() }), req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_update_setting($1, $2::jsonb)', [key, JSON.stringify(b.value)]));
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ promoções
+  app.get('/admin/promotions', admin, async (req) => ({
+    promotions: await adminTx(req, 'promotions', (db) => query(db,
+      `select pr.*, public.promotion_uses(pr.id) as uses,
+         (select coalesce(sum(discount_cents), 0) from public.deliveries d where d.promotion_id = pr.id and d.status not in ('cancelled', 'payment_failed'))::bigint as discount_total_cents
+       from public.promotions pr order by pr.created_at desc`)),
+  }));
+  app.post('/admin/promotions', admin, async (req) => {
+    const b = parseBody(z.record(z.unknown()), req);
+    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_save_promotion($1::jsonb) as id', [JSON.stringify(b)]));
+    return { id: row?.id };
+  });
+
+  // ------------------------------------------------------------ banners
+  app.get('/admin/banners', admin, async (req) => ({
+    banners: await adminTx(req, 'banners', (db) => query(db, 'select * from public.banners order by sort, created_at desc')),
+  }));
+  app.post('/admin/banners', admin, async (req) => {
+    const b = parseBody(z.record(z.unknown()), req);
+    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_save_banner($1::jsonb) as id', [JSON.stringify(b)]));
+    return { id: row?.id };
+  });
+  app.delete('/admin/banners/:id', admin, async (req) => {
+    const id = uuidParam(req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_delete_banner($1)', [id]));
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ avisos
+  app.post('/admin/broadcast', admin, async (req) => {
+    const b = parseBody(z.object({ audience: z.enum(['merchants', 'couriers', 'all']), title: z.string().max(80), body: z.string().max(500) }), req);
+    const row = await adminTx(req, null, (db) => one<{ n: number }>(db, 'select public.admin_broadcast($1, $2, $3) as n', [b.audience, b.title, b.body]));
+    return { recipients: row?.n ?? 0 };
+  });
+
+  // ------------------------------------------------------------ equipe
+  app.get('/admin/team', admin, async (req) => adminTx(req, 'team', async (db) => ({
+    members: await query(db,
+      `select a.user_id, p.email, p.full_name, a.is_superadmin, a.permissions, a.active, a.created_at
+       from public.admin_members a join public.profiles p on p.id = a.user_id order by a.created_at`),
+    invites: await query(db,
+      `select id, email, full_name, is_superadmin, permissions, expires_at, created_at from public.admin_invites
+       where accepted_at is null order by created_at desc`),
+  })));
+
+  app.post('/admin/invites', admin, async (req, reply) => {
+    const b = parseBody(z.object({
+      email: z.string().email().max(254), full_name: z.string().trim().min(3).max(120),
+      permissions: z.array(z.enum(PERMS)).max(PERMS.length), is_superadmin: z.boolean().optional(),
+    }), req);
+    const token = newToken();
+    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_create_invite($1, $2, $3, $4, $5) as id',
+      [b.email.trim().toLowerCase(), b.full_name, b.permissions, !!b.is_superadmin, sha256Hex(token)]));
+    return reply.code(201).send({ id: row?.id, link: inviteLink(token), token, expires_in_days: 7 });
+  });
+
+  app.post('/admin/invites/:id/renew', admin, async (req) => {
+    const id = uuidParam(req);
+    const token = newToken();
+    await adminTx(req, null, (db) => query(db, 'select public.admin_renew_invite($1, $2)', [id, sha256Hex(token)]));
+    return { link: inviteLink(token), token, expires_in_days: 7 };
+  });
+
+  app.delete('/admin/invites/:id', admin, async (req) => {
+    const id = uuidParam(req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_revoke_invite($1)', [id]));
+    return { ok: true };
+  });
+
+  app.patch('/admin/members/:id', admin, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ permissions: z.array(z.enum(PERMS)), is_superadmin: z.boolean(), active: z.boolean() }), req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_update_member($1, $2, $3, $4)', [id, b.permissions, b.is_superadmin, b.active]));
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ auditoria
+  app.get('/admin/audit', admin, async (req) => {
+    const { limit, offset } = pagination(req, 300, 1000);
+    return {
+      logs: await adminTx(req, 'audit', (db) => query(db,
+        `select l.id, l.action, l.entity, l.entity_id, l.data, l.created_at, l.actor_id, p.full_name as actor_name
+         from public.audit_logs l left join public.profiles p on p.id = l.actor_id
+         order by l.created_at desc limit $1 offset $2`, [limit, offset])),
+    };
+  });
+}

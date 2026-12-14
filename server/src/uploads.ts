@@ -24,6 +24,8 @@ export const BUCKETS: Record<string, BucketConfig> = {
     publicRead: false,
   },
   'delivery-proofs': { maxBytes: 8 * 1024 * 1024, mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], publicRead: false },
+  // imagens dos banners do painel administrativo (exibidas na landing)
+  banners: { maxBytes: 3 * 1024 * 1024, mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], publicRead: true },
 };
 
 const EXT_BY_MIME: Record<string, string> = {

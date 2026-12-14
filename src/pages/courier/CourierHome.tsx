@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronRight, Clock, MapPin, Package, Power, Route, Sign
 import { CenterButton, MapView, PanTo, type MapMarker } from '@/components/map/MapView';
 import { Avatar, BottomNav, courierNav, FullScreenLoader, NotificationBell } from '@/components/layout';
 import { Alert, Button } from '@/components/ui';
+import { BannerCarousel } from '@/components/BannerCarousel';
 import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
 import { useCourierTracking } from '@/hooks/useCourierTracking';
@@ -188,6 +189,7 @@ export default function CourierHome() {
           <Mini icon={<Route className="h-4 w-4" />} label="Rodados" value={km(stats?.distance_m ?? 0)} />
         </div>
         {online && !offer && !activeId && <p className="mt-3 text-center text-xs text-brand-muted">Aguardando novas entregas perto de você…</p>}
+        {!online && !activeId && <BannerCarousel className="mt-3" />}
       </div>
 
       <AnimatePresence>{offer && !activeId && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>

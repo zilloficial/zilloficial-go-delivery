@@ -6,6 +6,7 @@ import { runMigrations } from './db';
 import { ApiError } from './errors';
 import { startEventListener } from './events';
 import { accountRoutes } from './routes/account';
+import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { courierRoutes } from './routes/courier';
 import { deliveryRoutes } from './routes/deliveries';
@@ -76,6 +77,7 @@ async function main(): Promise<void> {
   webhookRoutes(app);
   fileRoutes(app);
   eventRoutes(app);
+  adminRoutes(app);
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await runMigrations((m) => app.log.info(m));

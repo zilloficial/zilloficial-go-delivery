@@ -34,3 +34,5 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-16 postgresql-16-postgis-3
       - run: bash supabase/tests/run.sh
+      - name: Banco do backend próprio (migrations + painel admin)
+        run: bash server/tests/run.sh

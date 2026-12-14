@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
 import { Button } from '@/components/ui';
+import { BannerCarousel } from '@/components/BannerCarousel';
 import { apiGet, isConfigured } from '@/lib/api';
 import { brl } from '@/lib/format';
 
@@ -90,15 +91,23 @@ export default function Landing() {
           </motion.div>
           <div className="relative mx-auto w-full max-w-md">
             <div className="absolute inset-8 rounded-full bg-go-gradient opacity-30 blur-3xl" />
-            <Mascot float className="relative mx-auto h-[420px] md:h-[520px]" />
+            {/* chão: o mascote fica de pé sobre uma base, sem flutuar */}
+            <div className="relative mx-auto w-fit pb-6">
+              <div className="absolute bottom-3 left-1/2 h-14 w-[86%] -translate-x-1/2 rounded-[50%] bg-[radial-gradient(ellipse_at_center,rgba(255,138,0,0.28),rgba(255,96,0,0.08)_55%,transparent_75%)] ring-1 ring-brand-orange/25" />
+              <div className="absolute bottom-[18px] left-1/2 h-6 w-[50%] -translate-x-1/2 rounded-[50%] bg-black/80 blur-md" />
+              <div className="absolute bottom-[22px] left-1/2 h-px w-[90%] -translate-x-1/2 bg-gradient-to-r from-transparent via-brand-orange/70 to-transparent" />
+              <Mascot className="relative mx-auto h-[400px] md:h-[500px] drop-shadow-none" />
+            </div>
             <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 }}
-              className="glass absolute bottom-10 left-0 rounded-2xl px-4 py-3 text-brand-black shadow-soft">
+              className="glass absolute left-0 top-16 hidden rounded-2xl md:block px-4 py-3 text-brand-black shadow-soft">
               <p className="text-xs text-brand-muted">Entregador encontrado</p>
               <p className="flex items-center gap-1.5 text-sm font-bold"><BadgeCheck className="h-4 w-4 text-emerald-600" />A caminho da coleta</p>
             </motion.div>
           </div>
         </div>
       </section>
+
+      <div className="mx-auto max-w-6xl px-5 pt-10"><BannerCarousel /></div>
 
       {/* COMO FUNCIONA */}
       <section id="como-funciona" className="mx-auto max-w-6xl px-5 py-20 md:py-28">

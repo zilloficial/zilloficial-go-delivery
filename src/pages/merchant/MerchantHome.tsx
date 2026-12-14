@@ -7,6 +7,7 @@ import { Avatar, BottomNav, merchantNav, NotificationBell } from '@/components/l
 import { MapView } from '@/components/map/MapView';
 import { Alert, Button, Skeleton, Stat } from '@/components/ui';
 import { DeliveryItem } from '@/components/DeliveryItem';
+import { BannerCarousel } from '@/components/BannerCarousel';
 import { EmptyState } from '@/components/brand';
 import { useAuth } from '@/context/AuthProvider';
 import { startOfToday, useMerchant, useMerchantDeliveries } from '@/hooks/useMerchant';
@@ -89,6 +90,8 @@ export default function MerchantHome() {
             <Bike className="h-6 w-6" /> Chamar motoboy
           </Button>
         </motion.div>
+
+        <BannerCarousel className="mt-6" />
 
         {active.length > 0 && (
           <section className="mt-6">

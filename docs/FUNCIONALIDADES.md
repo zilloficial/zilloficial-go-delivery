@@ -58,3 +58,15 @@ Legenda: ✅ validado por teste automatizado · 🟢 implementado e verificado (
 - ✅ Notificações internas geradas pelo banco para cada evento do lojista e do motoboy
 - 🟢 Central com histórico, data/hora e marcação de leitura, em tempo real
 - 🔑 Web Push (VAPID) via Database Webhook
+
+## Painel administrativo (backend próprio)
+- ✅ Superadmin com primeiro acesso por e-mail + código de ativação definidos no servidor (`SUPERADMIN_EMAIL`, `SUPERADMIN_SETUP_CODE`), uma única vez; senha criada na hora
+- ✅ Equipe por link de convite (7 dias, uso único, enviado por WhatsApp), com permissões por área; só o superadmin concede "Equipe" ou superadmin
+- ✅ Visão geral (entregas, faturamento, receita, descontos, motoboys online no mapa, aprovações e estornos pendentes, gráfico de 14 dias)
+- ✅ Motoboys: documentos, aprovar/reprovar com motivo, bloquear · Lojistas: dados, volume, bloquear
+- ✅ Entregas: lista, linha do tempo, comprovante, cancelamento pela equipe com estorno, CSV
+- ✅ Financeiro: pagamentos, estornos, repasses, comissão do mês, saldos a repassar
+- ✅ Promoções (cupons) com desconto limitado à comissão: o motoboy sempre recebe cheio
+- ✅ Banners por público no app do lojista, do motoboy e na landing · avisos em massa
+- ✅ Tarifas com simulação e histórico · configurações de operação · auditoria
+- ✅ Conta bloqueada não opera e perde as sessões abertas

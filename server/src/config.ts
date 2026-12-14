@@ -25,6 +25,11 @@ export const config = {
   // Ao ligar SMTP, defina REQUIRE_EMAIL_CONFIRMATION=true e envie o e-mail
   // de confirmação no signup (e o link no forgot-password).
   requireEmailConfirmation: env('REQUIRE_EMAIL_CONFIRMATION') === 'true',
+  // Painel administrativo: primeiro acesso do superadmin (sem e-mail no código)
+  superadminEmail: env('SUPERADMIN_EMAIL')?.toLowerCase(),
+  superadminSetupCode: env('SUPERADMIN_SETUP_CODE'),
+  // Endereço público do app (links de convite da equipe)
+  publicAppUrl: env('PUBLIC_APP_URL')?.replace(/\/$/, ''),
 };
 
 export function asaasEnvironment(): 'sandbox' | 'production' {

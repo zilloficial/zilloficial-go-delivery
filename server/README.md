@@ -75,6 +75,35 @@ SMTP: enviar confirmação/redefinição e definir `REQUIRE_EMAIL_CONFIRMATION=t
   `delivery.updated`, `offer.created|updated`, `wallet.updated`,
   `payment.updated`, `delivery.location.updated`
 
+## Painel administrativo
+
+Papel `admin` com permissões por área (`dashboard, couriers, merchants, deliveries,
+finance, pricing, promotions, banners, broadcast, settings, audit, team`). Cada rota
+`/admin/*` confere a permissão no banco (`require_admin`). Ações sensíveis vão para
+`audit_logs`. Contas bloqueadas não operam (`require_role` → `account_blocked`), e
+o bloqueio derruba as sessões abertas.
+
+**Primeiro acesso (sem SMTP):** defina `SUPERADMIN_EMAIL` e `SUPERADMIN_SETUP_CODE`.
+Em `/admin/primeiro-acesso` a pessoa informa o e-mail, o código, o nome e a nova senha
+(`POST /admin/setup`). Funciona uma única vez. **Equipe:** `POST /admin/invites` gera um
+link único `PUBLIC_APP_URL/admin/convite/<token>` (7 dias, só o hash fica no banco),
+que o superadmin envia. Ao abrir, a pessoa cria a senha (`POST /admin/invites/accept`).
+
+**Promoções:** cupom em `POST /deliveries/quote` (`coupon`). O desconto sai da
+comissão e o motoboy recebe cheio. O limite é revalidado na criação da entrega.
+**Banners:** bucket público `banners` e `GET /banners` por público (visitante,
+lojista, motoboy).
+
+Rotas: `GET|POST /admin/setup`, `GET /admin/invites/by-token/:token`,
+`POST /admin/invites/accept`, `GET /admin/me|dashboard|online-couriers|couriers|merchants|deliveries|finance|pricing|settings|promotions|banners|team|audit`,
+`GET /admin/couriers/:id/documents`, `POST /admin/couriers/:id/decision`,
+`POST /admin/users/:id/block`, `GET /admin/deliveries/:id`, `POST /admin/deliveries/:id/cancel`,
+`POST /admin/pricing|promotions|banners|broadcast|invites`, `PUT /admin/settings/:key`,
+`POST /admin/invites/:id/renew`, `DELETE /admin/invites/:id|banners/:id`, `PATCH /admin/members/:id`.
+
+Testes: `npm run test:db` (migrations + 43 verificações do painel num PostgreSQL 16
+temporário) e `npm run test:api` (30 verificações com a API no ar).
+
 ## Estrutura
 
 ```
