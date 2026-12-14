@@ -6,8 +6,8 @@ import { Mascot } from '@/components/brand';
 import { ErrorScreen, FullScreenLoader } from '@/components/layout';
 import { MapView, type MapMarker } from '@/components/map/MapView';
 import { Alert, Badge, Button, Card, Field, Input, Sheet, Textarea } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
-import { callFunction, rpc } from '@/lib/api';
+import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
+import { eventDeliveryId, parsePoints } from '@/lib/delivery';
 import { errorMessage } from '@/lib/errors';
 import { uploadFile } from '@/lib/storage';
 import { fetchTodayStats, type TodayStats } from '@/hooks/useCourier';
@@ -39,20 +39,22 @@ export default function CourierDelivery() {
   const tracking = useCourierTracking(active, true);
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('deliveries').select('*').eq('id', id).maybeSingle();
-    if (!data) { setGone(true); return; }
-    setD(data as D);
-    const { data: p } = await supabase.rpc('delivery_points', { p_delivery: id });
-    const r = (p as { pickup_lat: number; pickup_lng: number; dropoff_lat: number; dropoff_lng: number }[])?.[0];
-    if (r) setPts({ pickup: { lat: r.pickup_lat, lng: r.pickup_lng }, dropoff: { lat: r.dropoff_lat, lng: r.dropoff_lng } });
+    try {
+      const data = await apiGet<{ delivery: D; points: unknown }>(`/deliveries/${id}`);
+      setD(data.delivery);
+      setPts(parsePoints(data.points));
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) setGone(true);
+    }
   }, [id]);
 
   useEffect(() => {
     load();
-    const ch = supabase.channel(`courier-delivery:${id}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'deliveries', filter: `id=eq.${id}` }, () => load())
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return subscribeEvents((event) => {
+      if (event.type !== 'delivery.updated') return;
+      const eventId = eventDeliveryId(event.data);
+      if (!eventId || eventId === id) load();
+    });
   }, [id, load]);
   useEffect(() => { if (d && ['delivered', 'returned'].includes(d.status)) fetchTodayStats().then(setStats); }, [d]);
 
@@ -65,21 +67,20 @@ export default function CourierDelivery() {
     setBusy(false);
   };
   const advance = (to: string) => run(async () => {
-    await rpc('courier_advance', { p_delivery: d.id, p_to: to });
+    await apiPost(`/deliveries/${d.id}/advance`, { to });
     if (to === 'arrived_dropoff' && d.proof_method === 'code') await sendCode();
   });
   const sendCode = async () => {
-    const r = await callFunction<{ to_masked: string }>('send-delivery-code', { delivery_id: d.id });
+    const r = await apiPost<{ to_masked: string }>(`/deliveries/${d.id}/send-code`);
     setCodeSent(r.to_masked);
   };
   const confirmCode = () => run(async () => {
-    const ok = await rpc<boolean>('confirm_delivery_with_code', { p_delivery: d.id, p_code: code });
-    if (!ok) throw new Error('Código incorreto. Confira com o destinatário.');
+    const r = await apiPost<{ ok: boolean }>(`/deliveries/${d.id}/confirm-code`, { code });
+    if (!r.ok) throw new Error('Código incorreto. Confira com o destinatário.');
   });
   const confirmPhoto = (file: File) => run(async () => {
-    const path = `${d.id}/comprovante-${Date.now()}.jpg`;
-    await uploadFile('delivery-proofs', path, file);
-    await rpc('confirm_delivery_with_photo', { p_delivery: d.id, p_path: path });
+    const path = await uploadFile('delivery-proofs', `${d.id}/comprovante-${Date.now()}.jpg`, file);
+    await apiPost(`/deliveries/${d.id}/confirm-photo`, { path });
   });
 
   // ---------- SUCESSO
@@ -196,8 +197,8 @@ export default function CourierDelivery() {
       </main>
       <IncidentSheet open={incidentOpen} onClose={() => setIncidentOpen(false)} status={d.status}
         onSubmit={(type, notes) => run(async () => {
-          if (type === 'release') await rpc('courier_release_delivery', { p_delivery: d.id, p_reason: notes || 'Desistência do entregador' });
-          else await rpc('courier_report_incident', { p_delivery: d.id, p_type: type, p_notes: notes });
+          if (type === 'release') await apiPost(`/deliveries/${d.id}/release`, { reason: notes || 'Desistência do entregador' });
+          else await apiPost(`/deliveries/${d.id}/incident`, { type, notes });
           setIncidentOpen(false);
           if (type === 'release' || (type === 'vehicle_problem' && ['courier_assigned', 'arrived_pickup'].includes(d.status))) nav('/entregador', { replace: true });
         }, 'Ocorrência registrada.')} busy={busy} />

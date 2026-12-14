@@ -5,8 +5,7 @@ import { Alert, Button, Card, Field, Input, Select } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
 import { useSignedUrl } from '@/lib/storage';
-import { supabase } from '@/lib/supabase';
-import { rpc } from '@/lib/api';
+import { apiPatch, apiPut } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { isValidPhone, maskPhone, onlyDigits } from '@/lib/format';
 import { AccountSettings } from '../shared/AccountSettings';
@@ -26,9 +25,11 @@ export default function CourierProfile() {
     if (!isValidPhone(phone)) return setMsg({ tone: 'red', text: 'WhatsApp inválido' });
     setBusy(true); setMsg(null);
     try {
-      const { error } = await supabase.from('profiles').update({ phone: onlyDigits(phone) }).eq('id', profile!.id);
-      if (error) throw error;
-      await rpc('courier_update_payout_info', { p_key_type: pix.type, p_key: pix.key, p_holder: pix.holder });
+      await apiPatch('/me', { phone: onlyDigits(phone) });
+      await apiPut('/courier/me/payout-info', {
+        pix_key_type: pix.type, pix_key: pix.key, pix_holder_name: pix.holder,
+        key_type: pix.type, key: pix.key, holder_name: pix.holder,
+      });
       setMsg({ tone: 'green', text: 'Dados atualizados.' });
       refreshProfile(); reload();
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }

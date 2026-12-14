@@ -1,10 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
 import { Alert, Button, Field, Input } from '@/components/ui';
 import { homeFor, useAuth } from '@/context/AuthProvider';
-import { supabase } from '@/lib/supabase';
+import { apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { isValidEmail, passwordIssues } from '@/lib/format';
 
@@ -87,11 +87,16 @@ export function ForgotPassword() {
     e.preventDefault();
     if (!isValidEmail(email)) return setError('Informe um e-mail válido');
     setLoading(true); setError(null);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${location.origin}/nova-senha` });
-    setLoading(false);
-    // não revela se o e-mail existe
-    if (error && /rate/i.test(error.message)) setError('Muitas solicitações. Aguarde alguns minutos.');
-    else setSent(true);
+    try {
+      await apiPost('/auth/forgot-password', { email: email.trim().toLowerCase() }, { auth: false });
+      setSent(true);
+    } catch (err) {
+      // não revela se o e-mail existe; só o limite de tentativas aparece
+      if ((err as { code?: string }).code === 'too_many_requests') setError('Muitas solicitações. Aguarde alguns minutos.');
+      else setSent(true);
+    } finally {
+      setLoading(false);
+    }
   };
   return (
     <AuthLayout title="Recuperar senha" subtitle="Enviaremos um link para você criar uma nova senha." back="/entrar">
@@ -114,6 +119,8 @@ export function ForgotPassword() {
 
 export function ResetPassword() {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const token = params.get('token');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -123,11 +130,16 @@ export function ResetPassword() {
     const issue = passwordIssues(password);
     if (issue) return setError(issue);
     if (password !== confirm) return setError('As senhas não conferem');
+    if (!token) return setError('Link inválido ou expirado. Solicite um novo em "Esqueci minha senha".');
     setLoading(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-    if (error) return setError(errorMessage(error));
-    nav('/app', { replace: true });
+    try {
+      await apiPost('/auth/reset-password', { token, password }, { auth: false });
+      nav('/entrar', { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   };
   return (
     <AuthLayout title="Nova senha" subtitle="Crie uma senha com letras e números." back="/entrar">
@@ -147,9 +159,9 @@ export function CheckEmail() {
     <AuthLayout title="Cadastro concluído!" back="/entrar">
       <div className="text-center">
         <Mascot float className="mx-auto h-56" />
-        <p className="mt-4 font-semibold">Confirme seu e-mail para ativar a conta</p>
-        <p className="mt-1 text-sm text-brand-muted">Enviamos um link de confirmação para {loc.state?.email ?? 'o seu e-mail'}. Depois é só entrar.</p>
-        <Link to="/entrar"><Button size="lg" block className="mt-8">Ir para o login</Button></Link>
+        <p className="mt-4 font-semibold">Sua conta já está ativa{loc.state?.email ? ` (${loc.state.email})` : ''}</p>
+        <p className="mt-1 text-sm text-brand-muted">Você já entrou no app. É só continuar de onde parou.</p>
+        <Link to="/app"><Button size="lg" block className="mt-8">Ir para o app</Button></Link>
       </div>
     </AuthLayout>
   );

@@ -5,13 +5,13 @@ import { Link } from 'react-router-dom';
 import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCapabilities } from '@/hooks/useCapabilities';
-import { callFunction } from '@/lib/api';
+import { apiDelete } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { enablePush, pushSupported } from '@/lib/push';
 
 /** Bloco comum: notificações push, termos, sair, excluir conta. */
 export function AccountSettings() {
-  const { profile, signOut } = useAuth();
+  const { signOut } = useAuth();
   const { caps } = useCapabilities();
   const nav = useNavigate();
   const [pushMsg, setPushMsg] = useState<string | null>(null);
@@ -23,13 +23,13 @@ export function AccountSettings() {
   const push = async () => {
     if (!caps?.push || !caps.vapid_public_key) return setPushMsg('Notificações push ainda não configuradas no servidor.');
     if (!pushSupported()) return setPushMsg('Seu navegador não suporta notificações push. No iPhone, instale o app na tela inicial primeiro.');
-    const ok = await enablePush(profile!.id, caps.vapid_public_key);
+    const ok = await enablePush(caps.vapid_public_key);
     setPushMsg(ok ? 'Notificações ativadas neste dispositivo.' : 'Permissão negada. Libere nas configurações do navegador.');
   };
   const del = async () => {
     setBusy(true); setDelErr(null);
     try {
-      await callFunction('delete-account', { confirm });
+      await apiDelete('/me', { confirm });
       await signOut();
       nav('/', { replace: true });
     } catch (e) { setDelErr(errorMessage(e)); }

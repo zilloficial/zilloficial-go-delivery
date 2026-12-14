@@ -5,7 +5,7 @@ import { Camera, Clock, CreditCard, FileText, KeyRound, Package, Pill, QrCode, R
 import { Alert, Button, Chips, Field, Input, Sheet, Spinner, Steps, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { MapView } from '@/components/map/MapView';
-import { callFunction } from '@/lib/api';
+import { apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, isValidPhone, km, maskPhone, minutes, onlyDigits } from '@/lib/format';
@@ -66,7 +66,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const goQuote = async () => {
     setStep(3); setQuote(null); setGeneral(null); setQuoting(true);
     try {
-      const r = await callFunction<{ quote: Quote }>('quote-delivery', { pickup: pickupPoint, dropoff: destPoint });
+      const r = await apiPost<{ quote: Quote }>('/deliveries/quote', { pickup: pickupPoint, dropoff: destPoint });
       setQuote(r.quote);
     } catch (e) { setGeneral(errorMessage(e)); }
     setQuoting(false);
@@ -78,7 +78,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
     if (!quote) return;
     setCreating(true); setGeneral(null);
     try {
-      const r = await callFunction<{ delivery_id: string }>('create-delivery', {
+      const r = await apiPost<{ delivery_id: string }>('/deliveries', {
         quote_id: quote.id,
         pickup: { name: merchant.trade_name, phone: merchant.business_phone ?? phone ?? undefined, address: pickupAddr, notes: pickupNotes || undefined },
         recipient: { name: dest.name.trim(), phone: onlyDigits(dest.phone) },

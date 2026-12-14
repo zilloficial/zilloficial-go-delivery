@@ -5,7 +5,7 @@ import { AuthLayout, PasswordInput } from '../public/Auth';
 import { TERMS_VERSION } from '../public/Legal';
 import { Alert, Button, Field, Input, Select, Steps } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
-import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthProvider';
 import { errorMessage } from '@/lib/errors';
 import { lookupCep } from '@/lib/cep';
 import { useGeocoder } from '@/hooks/useGeocode';
@@ -18,6 +18,7 @@ const SEGMENTS = ['Restaurante', 'Lanchonete', 'Pizzaria', 'Mercado', 'Farmácia
 
 export default function MerchantSignup() {
   const nav = useNavigate();
+  const { signUp } = useAuth();
   const geocode = useGeocoder();
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -78,25 +79,24 @@ export default function MerchantSignup() {
   const submit = async () => {
     if (!validate()) return;
     setLoading(true); setSubmitError(null);
-    const { error } = await supabase.auth.signUp({
-      email: f.email.trim().toLowerCase(),
-      password: f.password,
-      options: {
-        emailRedirectTo: `${location.origin}/entrar`,
-        data: {
-          role: 'merchant', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone),
-          trade_name: f.trade_name.trim(), legal_name: f.legal_name.trim(), cnpj: onlyDigits(f.cnpj), segment: f.segment,
-          business_phone: onlyDigits(f.business_phone), terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
-          address: {
-            cep: onlyDigits(f.cep), street: f.street.trim(), number: f.number.trim(), district: f.district.trim(), city: f.city.trim(),
-            state: f.state.toUpperCase(), complement: f.complement.trim(), reference: f.reference.trim(), lat: point!.lat, lng: point!.lng,
-          },
+    try {
+      // v1 sem confirmação de e-mail: o cadastro já entra logado
+      await signUp(f.email, f.password, {
+        role: 'merchant', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone),
+        trade_name: f.trade_name.trim(), legal_name: f.legal_name.trim(), cnpj: onlyDigits(f.cnpj), segment: f.segment,
+        business_phone: onlyDigits(f.business_phone), terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
+        address: {
+          cep: onlyDigits(f.cep), street: f.street.trim(), number: f.number.trim(), district: f.district.trim(), city: f.city.trim(),
+          state: f.state.toUpperCase(), complement: f.complement.trim(), reference: f.reference.trim(), lat: point!.lat, lng: point!.lng,
         },
-      },
-    });
-    setLoading(false);
-    if (error) return setSubmitError(/registered|exists/i.test(error.message) ? 'Este e-mail já possui cadastro.' : errorMessage(error));
-    nav('/cadastro/concluido', { state: { email: f.email } });
+      });
+      nav('/lojista', { replace: true });
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? '';
+      setSubmitError(/registered|exists|duplicate/i.test(code) ? 'Este e-mail já possui cadastro.' : errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const titles = ['Seus dados', 'Seu negócio', 'Endereço de coleta'];

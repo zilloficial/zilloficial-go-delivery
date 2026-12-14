@@ -1,0 +1,99 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+async function loadApi() {
+  vi.resetModules();
+  vi.stubEnv('VITE_API_URL', 'https://api.exemplo.test/');
+  return import('./api');
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+describe('cliente da API própria', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('remove a barra final da base e monta a URL', async () => {
+    const api = await loadApi();
+    expect(api.apiUrl).toBe('https://api.exemplo.test');
+    expect(api.isConfigured).toBe(true);
+    expect(api.fileUrl('merchant-logos', 'abc/logo 1.jpg')).toBe(
+      'https://api.exemplo.test/files/merchant-logos/abc/logo%201.jpg',
+    );
+  });
+
+  it('envia Bearer e devolve o JSON', async () => {
+    const api = await loadApi();
+    api.setTokens({ access_token: 'tok-1', refresh_token: 'ref-1' });
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.apiGet('/me')).resolves.toEqual({ ok: true });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.exemplo.test/me');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
+  });
+
+  it('em 401 faz refresh uma vez e repete a requisição', async () => {
+    const api = await loadApi();
+    api.setTokens({ access_token: 'velho', refresh_token: 'ref-1' });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ access_token: 'novo', refresh_token: 'ref-2' });
+      const auth = (init?.headers ?? {}) as Record<string, string>;
+      return auth.Authorization === 'Bearer novo' ? jsonResponse({ ok: true }) : jsonResponse({ error: 'not_authenticated' }, 401);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.apiGet('/me')).resolves.toEqual({ ok: true });
+    expect(api.getAccessToken()).toBe('novo');
+    expect(api.getRefreshToken()).toBe('ref-2');
+  });
+
+  it('refresh recusado limpa os tokens e lança ApiError com o código', async () => {
+    const api = await loadApi();
+    api.setTokens({ access_token: 'velho', refresh_token: 'ref-x' });
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'not_authenticated', message: 'expirou' }, 401)));
+    await expect(api.apiGet('/me')).rejects.toMatchObject({ code: 'not_authenticated', status: 401 });
+    expect(api.hasSession()).toBe(false);
+  });
+
+  it('erro da API vira ApiError {code,message,status}', async () => {
+    const api = await loadApi();
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'already_taken', message: 'Outro entregador aceitou primeiro.' }, 409)));
+    await expect(api.apiPost('/courier/offers/1/accept')).rejects.toMatchObject({
+      code: 'already_taken', message: 'Outro entregador aceitou primeiro.', status: 409,
+    });
+  });
+
+  it('unwrapList aceita lista crua e embrulhada', async () => {
+    const api = await loadApi();
+    expect(api.unwrapList([1, 2], 'deliveries')).toEqual([1, 2]);
+    expect(api.unwrapList({ deliveries: [3] }, 'deliveries')).toEqual([3]);
+    expect(api.unwrapList({ items: [4] }, 'deliveries')).toEqual([4]);
+    expect(api.unwrapList(null, 'deliveries')).toEqual([]);
+  });
+
+  it('SSE: entrega eventos parseados aos assinantes', async () => {
+    const api = await loadApi();
+    api.setTokens({ access_token: 'tok', refresh_token: 'ref' });
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder();
+        controller.enqueue(enc.encode(': heartbeat\n\n'));
+        controller.enqueue(enc.encode('event: offer.created\ndata: {"offer_id":"o1"}\n\n'));
+        controller.enqueue(enc.encode('data: {"type":"wallet.updated","available_cents":100}\n\n'));
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, { status: 200 })));
+    const events: { type: string; data: Record<string, unknown> }[] = [];
+    const off = api.subscribeEvents((e) => events.push(e));
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events[0]).toEqual({ type: 'offer.created', data: { offer_id: 'o1' } });
+    expect(events[1].type).toBe('wallet.updated');
+    off();
+  });
+});

@@ -3,13 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AuthLayout, PasswordInput } from '../public/Auth';
 import { TERMS_VERSION } from '../public/Legal';
 import { Alert, Button, Field, Input } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthProvider';
 import { errorMessage } from '@/lib/errors';
 import { ageFrom, isValidCPF, isValidEmail, isValidPhone, maskCPF, maskPhone, onlyDigits, passwordIssues } from '@/lib/format';
 
-/** Etapa 1 do cadastro do motoboy: conta. Documentos, moto e Pix vêm após confirmar o e-mail (área logada). */
+/** Etapa 1 do cadastro do motoboy: conta (já entra logado). Documentos, moto e Pix vêm na área logada. */
 export default function CourierSignup() {
   const nav = useNavigate();
+  const { signUp } = useAuth();
   const [f, setF] = useState({ full_name: '', cpf: '', birth_date: '', phone: '', email: '', password: '', terms: false });
   const [e, setE] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
@@ -28,17 +29,19 @@ export default function CourierSignup() {
     setE(x);
     if (Object.keys(x).length) return;
     setLoading(true); setErr(null);
-    const { error } = await supabase.auth.signUp({
-      email: f.email.trim().toLowerCase(), password: f.password,
-      options: {
-        emailRedirectTo: `${location.origin}/entrar`,
-        data: { role: 'courier', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone), birth_date: f.birth_date,
-          terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200) },
-      },
-    });
-    setLoading(false);
-    if (error) return setErr(/registered|exists/i.test(error.message) ? 'Este e-mail já possui cadastro.' : errorMessage(error));
-    nav('/cadastro/concluido', { state: { email: f.email } });
+    try {
+      // v1 sem confirmação de e-mail: o cadastro já entra logado
+      await signUp(f.email, f.password, {
+        role: 'courier', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone), birth_date: f.birth_date,
+        terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
+      });
+      nav('/entregador/cadastro', { replace: true });
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? '';
+      setErr(/registered|exists|duplicate/i.test(code) ? 'Este e-mail já possui cadastro.' : errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

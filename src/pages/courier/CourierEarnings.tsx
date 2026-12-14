@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Hourglass, Landmark } from 'lucide-react';
 import { BottomNav, courierNav, Page, PageHeader } from '@/components/layout';
 import { EmptyState } from '@/components/brand';
 import { Badge, Chips, Skeleton, Stat } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { apiGet } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
 import { useCapabilities } from '@/hooks/useCapabilities';
@@ -30,12 +30,9 @@ export default function CourierEarnings() {
 
   useEffect(() => {
     if (!profile) return;
-    const since = new Date(); since.setDate(since.getDate() - 120);
-    Promise.all([
-      supabase.from('financial_transactions').select('id, kind, amount_cents, created_at, description, available_at, released_at')
-        .eq('courier_id', profile.id).gte('created_at', since.toISOString()).order('created_at', { ascending: false }).limit(1000),
-      supabase.from('payouts').select('*').eq('courier_id', profile.id).order('created_at', { ascending: false }).limit(50),
-    ]).then(([t, p]) => { setTxs((t.data as Tx[]) ?? []); setPayouts((p.data as Payout[]) ?? []); setLoading(false); });
+    apiGet<{ transactions: Tx[]; payouts: Payout[] }>('/courier/me/earnings')
+      .then((data) => { setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []); setLoading(false); })
+      .catch(() => setLoading(false));
   }, [profile]);
 
   const earnings = txs.filter((t) => t.kind === 'courier_earning');

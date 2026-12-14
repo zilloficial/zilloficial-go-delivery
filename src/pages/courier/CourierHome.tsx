@@ -9,8 +9,7 @@ import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { useOnline } from '@/hooks/useOnline';
-import { supabase } from '@/lib/supabase';
-import { rpc } from '@/lib/api';
+import { apiGet, apiPost, subscribeEvents, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { alertNewOffer } from '@/lib/push';
 import { useSignedUrl } from '@/lib/storage';
@@ -78,8 +77,8 @@ export default function CourierHome() {
   const avatarUrl = useSignedUrl('avatars', profile?.avatar_path);
 
   const loadOffers = useCallback(async () => {
-    const { data } = await supabase.rpc('my_pending_offers');
-    const list = (data as Offer[]) ?? [];
+    const data = await apiGet<unknown>('/courier/offers').catch(() => []);
+    const list = unwrapList<Offer>(data, 'offers');
     if (list.some((o) => !seen.current.has(o.offer_id))) alertNewOffer();
     list.forEach((o) => seen.current.add(o.offer_id));
     setOffers(list);
@@ -91,12 +90,13 @@ export default function CourierHome() {
   useEffect(() => {
     if (!profile || !online) { setOffers([]); return; }
     loadOffers();
-    const ch = supabase.channel(`offers:${profile.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_offers', filter: `courier_id=eq.${profile.id}` }, () => loadOffers())
-      .subscribe((s) => setRealtimeOk(s === 'SUBSCRIBED'));
-    // segurança extra caso o realtime caia: relê a cada 15 s
+    const off = subscribeEvents(
+      (event) => { if (event.type === 'offer.created' || event.type === 'offer.updated') loadOffers(); },
+      setRealtimeOk,
+    );
+    // segurança extra caso o SSE caia: relê a cada 15 s (fallback polling)
     const t = setInterval(loadOffers, 15000);
-    return () => { supabase.removeChannel(ch); clearInterval(t); };
+    return () => { off(); clearInterval(t); };
   }, [profile, online, loadOffers]);
 
   // remove ofertas vencidas da tela
@@ -112,10 +112,10 @@ export default function CourierHome() {
   const toggle = async () => {
     setBusy(true); setMsg(null);
     try {
-      if (online) await rpc('courier_set_online', { p_online: false });
+      if (online) await apiPost('/courier/me/online', { online: false });
       else {
         const p = await getCurrentPosition();
-        await rpc('courier_set_online', { p_online: true, p_lat: p.coords.latitude, p_lng: p.coords.longitude, p_accuracy: p.coords.accuracy });
+        await apiPost('/courier/me/online', { online: true, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
       }
       await reload();
     } catch (e) { setMsg(errorMessage(e)); }
@@ -125,12 +125,12 @@ export default function CourierHome() {
   const accept = async () => {
     setBusy(true); setMsg(null);
     try {
-      const id = await rpc<string>('accept_delivery_offer', { p_offer: offer.offer_id });
-      nav(`/entregador/entrega/${id}`);
+      const r = await apiPost<{ delivery_id: string }>(`/courier/offers/${offer.offer_id}/accept`);
+      nav(`/entregador/entrega/${r.delivery_id}`);
     } catch (e) { setMsg(errorMessage(e)); loadOffers(); }
     setBusy(false);
   };
-  const reject = async () => { await rpc('reject_delivery_offer', { p_offer: offer.offer_id }).catch(() => undefined); loadOffers(); };
+  const reject = async () => { await apiPost(`/courier/offers/${offer.offer_id}/reject`).catch(() => undefined); loadOffers(); };
 
   const me = tracking.position ?? fallbackPos;
   const markers: MapMarker[] = [];

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { apiPost } from '@/lib/api';
 import { geoErrorMessage, haversine, type LatLng } from '@/lib/geo';
 
 export interface TrackingState {
@@ -32,11 +32,14 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
       if (sending.current) { pending.current = p; return; }
       sending.current = true;
       const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
-      const { error } = await supabase.rpc('courier_update_location', {
-        p_lat: pos.lat, p_lng: pos.lng, p_accuracy: p.coords.accuracy, p_heading: p.coords.heading, p_speed: p.coords.speed,
-      });
+      let failed = false;
+      try {
+        await apiPost('/courier/me/location', {
+          lat: pos.lat, lng: pos.lng, accuracy: p.coords.accuracy, heading: p.coords.heading, speed: p.coords.speed,
+        });
+      } catch { failed = true; }
       sending.current = false;
-      if (error) { pending.current = p; setState((s) => ({ ...s, error: 'Falha ao enviar localização. Tentando novamente…' })); return; }
+      if (failed) { pending.current = p; setState((s) => ({ ...s, error: 'Falha ao enviar localização. Tentando novamente…' })); return; }
       last.current = { at: Date.now(), pos };
       setState((s) => ({ ...s, lastSentAt: Date.now(), error: null, stale: false }));
       if (pending.current && pending.current !== p) { const n = pending.current; pending.current = null; send(n); }

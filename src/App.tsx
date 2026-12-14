@@ -4,7 +4,7 @@ import { AuthProvider } from '@/context/AuthProvider';
 import { ConfigMissing, FullScreenLoader, InstallPrompt, OfflineBanner, RequireRole } from '@/components/layout';
 import { MapsProvider } from '@/components/map/MapView';
 import { UpdateToast } from '@/components/UpdateToast';
-import { isConfigured } from '@/lib/supabase';
+import { isConfigured } from '@/lib/api';
 import Landing from '@/pages/public/Landing';
 import { Privacy, Terms } from '@/pages/public/Legal';
 import { CheckEmail, ForgotPassword, Login, NotFound, ResetPassword } from '@/pages/public/Auth';

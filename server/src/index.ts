@@ -1,0 +1,91 @@
+import fs from 'node:fs';
+import multipart from '@fastify/multipart';
+import Fastify from 'fastify';
+import { config } from './config';
+import { runMigrations } from './db';
+import { ApiError } from './errors';
+import { startEventListener } from './events';
+import { accountRoutes } from './routes/account';
+import { authRoutes } from './routes/auth';
+import { courierRoutes } from './routes/courier';
+import { deliveryRoutes } from './routes/deliveries';
+import { eventRoutes } from './routes/events';
+import { fileRoutes } from './routes/files';
+import { merchantRoutes } from './routes/merchant';
+import { publicRoutes } from './routes/public';
+import { webhookRoutes } from './routes/webhooks';
+import { startWorkers } from './workers';
+
+async function main(): Promise<void> {
+  const app = Fastify({
+    logger: true,
+    trustProxy: true, // Shard Cloud fica atrás de proxy; req.ip = X-Forwarded-For
+    bodyLimit: 1024 * 1024,
+  });
+
+  // JSON com corpo cru guardado (assinatura HMAC do webhook de verificação)
+  // e corpo vazio aceito (POSTs sem payload).
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    (req as unknown as { rawBody?: string }).rawBody = body as string;
+    if (!body || (body as string).trim() === '') return done(null, {});
+    try {
+      done(null, JSON.parse(body as string));
+    } catch {
+      done(new ApiError(400, 'invalid_body', 'JSON inválido.'), undefined);
+    }
+  });
+
+  // CORS espelhando as Edge Functions (APP_ALLOWED_ORIGINS, '*' por padrão)
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin ?? '';
+    const allow = config.allowedOrigins.includes('*')
+      ? '*'
+      : config.allowedOrigins.includes(origin) ? origin : config.allowedOrigins[0];
+    reply.header('Access-Control-Allow-Origin', allow);
+    reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key');
+    reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    reply.header('Vary', 'Origin');
+    if (req.method === 'OPTIONS') return reply.code(204).send();
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof ApiError) {
+      return reply.code(err.status).send({ error: err.code, message: err.message });
+    }
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status === 413) {
+      return reply.code(413).send({ error: 'file_too_large', message: 'Arquivo acima do limite.' });
+    }
+    if (status && status < 500) {
+      return reply.code(status).send({ error: 'invalid_body', message: 'Requisição inválida.' });
+    }
+    req.log.error(err);
+    return reply.code(500).send({ error: 'internal_error', message: 'Algo deu errado. Tente novamente.' });
+  });
+  app.setNotFoundHandler((_req, reply) =>
+    reply.code(404).send({ error: 'not_found', message: 'Rota não encontrada.' }));
+
+  await app.register(multipart, { limits: { files: 1 } });
+
+  publicRoutes(app);
+  authRoutes(app);
+  accountRoutes(app);
+  merchantRoutes(app);
+  courierRoutes(app);
+  deliveryRoutes(app);
+  webhookRoutes(app);
+  fileRoutes(app);
+  eventRoutes(app);
+
+  fs.mkdirSync(config.uploadDir, { recursive: true });
+  await runMigrations((m) => app.log.info(m));
+  startEventListener((m) => app.log.info(m));
+  startWorkers((m) => app.log.info(m));
+
+  await app.listen({ port: config.port, host: config.host });
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
