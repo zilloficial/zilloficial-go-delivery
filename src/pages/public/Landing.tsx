@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
 import { Button } from '@/components/ui';
-import { BannerCarousel } from '@/components/BannerCarousel';
 import { apiGet, isConfigured } from '@/lib/api';
 import { brl } from '@/lib/format';
 
@@ -107,7 +106,6 @@ export default function Landing() {
         </div>
       </section>
 
-      <div className="mx-auto max-w-6xl px-5 pt-10"><BannerCarousel /></div>
 
       {/* COMO FUNCIONA */}
       <section id="como-funciona" className="mx-auto max-w-6xl px-5 py-20 md:py-28">

@@ -3,7 +3,6 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { ArrowDownLeft, ArrowUpRight, Hourglass, Landmark } from 'lucide-react';
 import { BottomNav, courierNav, Page, PageHeader } from '@/components/layout';
 import { EmptyState } from '@/components/brand';
-import { BannerCarousel } from '@/components/BannerCarousel';
 import { Badge, Chips, Skeleton, Stat } from '@/components/ui';
 import { apiGet } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
@@ -66,7 +65,6 @@ export default function CourierEarnings() {
     <div className="min-h-dvh bg-white">
       <PageHeader title="Ganhos" subtitle={caps && !caps.payouts ? 'Repasses automáticos aguardando configuração' : 'Repasse semanal via Pix'} />
       <Page>
-        <BannerCarousel className="mb-4" />
         <div className="rounded-[2rem] bg-brand-black p-6 text-white">
           <p className="text-sm text-white/60">Saldo disponível</p>
           <p className="font-display text-4xl font-extrabold">{brl(wallet?.available_cents)}</p>

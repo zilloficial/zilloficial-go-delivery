@@ -54,6 +54,7 @@ export default function Releases() {
           </>}
       </>}
     </div>
+    <SplashEditor />
   </AdminPage>;
 }
 
