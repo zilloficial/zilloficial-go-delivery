@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase } from './supabase';
+import { api, fetchPrivateFileUrl, fileUrl } from './api';
 
 /** Reduz a imagem no navegador antes do upload (economiza dados móveis). */
 export async function compressImage(file: File, maxSide = 1600, quality = 0.82): Promise<Blob> {
@@ -14,27 +14,48 @@ export async function compressImage(file: File, maxSide = 1600, quality = 0.82):
   return await new Promise((res) => canvas.toBlob((b) => res(b ?? file), 'image/jpeg', quality));
 }
 
+/**
+ * Envia o arquivo para POST /uploads/:bucket (multipart, campo `file`) e
+ * devolve o path definido pelo servidor. O `path` sugerido pelo cliente é
+ * mantido só como nome de arquivo; quem manda é a resposta { path }.
+ */
 export async function uploadFile(bucket: string, path: string, file: File, opts: { compress?: boolean; upsert?: boolean } = {}) {
+  void opts.upsert;
   const body = opts.compress !== false && file.type.startsWith('image/') ? await compressImage(file) : file;
-  const contentType = body instanceof File ? body.type : 'image/jpeg';
-  const { error } = await supabase.storage.from(bucket).upload(path, body, { upsert: opts.upsert ?? false, contentType });
-  if (error) throw new Error(error.message);
-  return path;
+  const filename = path.split('/').pop() || file.name || 'arquivo';
+  const form = new FormData();
+  form.append('file', body, filename);
+  const res = await api<{ path: string }>(`/uploads/${encodeURIComponent(bucket)}`, { method: 'POST', formData: form });
+  return res.path;
 }
 
+/** URL pública de leitura (logo do lojista): GET /files/:bucket/<path>. */
 export function publicUrl(bucket: string, path: string | null | undefined) {
   if (!path) return null;
-  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+  return fileUrl(bucket, path);
 }
 
-/** URL assinada com expiração (arquivos privados). */
-export function useSignedUrl(bucket: string, path: string | null | undefined, expiresIn = 600) {
+/**
+ * Arquivo privado (avatar, comprovante): baixa com Bearer e expõe blob URL.
+ * Mantém o nome histórico do hook; não há mais URL assinada.
+ */
+export function useSignedUrl(bucket: string, path: string | null | undefined) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
+    let objectUrl: string | null = null;
     if (!path) { setUrl(null); return; }
-    supabase.storage.from(bucket).createSignedUrl(path, expiresIn).then(({ data }) => { if (alive) setUrl(data?.signedUrl ?? null); });
-    return () => { alive = false; };
-  }, [bucket, path, expiresIn]);
+    fetchPrivateFileUrl(bucket, path)
+      .then((u) => {
+        objectUrl = u;
+        if (alive) setUrl(u);
+        else URL.revokeObjectURL(u);
+      })
+      .catch(() => { if (alive) setUrl(null); });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [bucket, path]);
   return url;
 }

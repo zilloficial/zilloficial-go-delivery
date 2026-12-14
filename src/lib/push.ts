@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { apiPost } from './api';
 
 function urlBase64ToUint8Array(base64: string) {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -9,7 +9,7 @@ function urlBase64ToUint8Array(base64: string) {
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 /** Pede permissão e registra a inscrição de push do dispositivo no banco. */
-export async function enablePush(userId: string, vapidPublicKey: string): Promise<boolean> {
+export async function enablePush(vapidPublicKey: string): Promise<boolean> {
   if (!pushSupported()) return false;
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return false;
@@ -17,10 +17,14 @@ export async function enablePush(userId: string, vapidPublicKey: string): Promis
   const sub = (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) }));
   const j = sub.toJSON();
-  const { error } = await supabase.from('push_subscriptions').upsert({
-    user_id: userId, endpoint: j.endpoint!, p256dh: j.keys!.p256dh, auth: j.keys!.auth, user_agent: navigator.userAgent.slice(0, 200),
-  }, { onConflict: 'endpoint' });
-  return !error;
+  try {
+    await apiPost('/push-subscriptions', {
+      endpoint: j.endpoint!, p256dh: j.keys!.p256dh, auth: j.keys!.auth, user_agent: navigator.userAgent.slice(0, 200),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Alerta sonoro + vibração para nova oferta (somente se suportado/permitido). */

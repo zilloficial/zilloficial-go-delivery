@@ -1,0 +1,39 @@
+import type { FastifyInstance } from 'fastify';
+import { requireAuth } from '../auth';
+import { addSubscriber } from '../events';
+
+/**
+ * GET /events — Server-Sent Events autenticado (Bearer). Eventos por usuário:
+ * notification.created, delivery.updated, offer.created, offer.updated,
+ * wallet.updated, payment.updated, delivery.location.updated.
+ * Payload mínimo { id, delivery_id, status, type }: o cliente refaz a leitura
+ * pela API. Heartbeat a cada 25 s mantém a conexão viva atrás de proxy.
+ * (EventSource do navegador não manda header: use fetch + stream, ou o
+ * front pode evoluir para token curto; o contrato aqui é Bearer.)
+ */
+export function eventRoutes(app: FastifyInstance): void {
+  app.get('/events', { preHandler: requireAuth() }, async (req, reply) => {
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    reply.raw.write(': conectado\n\n');
+    const remove = addSubscriber(req.user!.id, reply);
+    const heartbeat = setInterval(() => {
+      try {
+        reply.raw.write(': ping\n\n');
+      } catch {
+        /* fechado */
+      }
+    }, 25_000);
+    heartbeat.unref();
+    req.raw.on('close', () => {
+      clearInterval(heartbeat);
+      remove();
+    });
+    // Mantém a requisição aberta; o Fastify não deve encerrar a resposta.
+    await new Promise<void>((resolve) => req.raw.on('close', resolve));
+  });
+}

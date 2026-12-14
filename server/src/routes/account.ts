@@ -1,0 +1,150 @@
+import crypto from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { hashPassword, requireAuth } from '../auth';
+import { one, query, tx } from '../db';
+import { ApiError } from '../errors';
+import { removeFileFromDisk } from '../uploads';
+import { digits, pagination, parseBody } from './helpers';
+
+export function accountRoutes(app: FastifyInstance): void {
+  app.get('/me', { preHandler: requireAuth() }, async (req) => {
+    const profile = await tx(req.user!.id, (db) =>
+      one(db, 'select * from public.profiles where id = $1', [req.user!.id]));
+    return { user: { id: req.user!.id, email: req.user!.email, role: req.user!.role }, profile };
+  });
+
+  // Whitelist espelhando os grants de coluna + guard_profile_update originais:
+  // role/id/deleted_at/email nunca vêm do cliente; cpf só enquanto vazio.
+  app.patch('/me', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({
+      full_name: z.string().trim().min(3).max(120).optional(),
+      phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).nullable().optional(),
+      avatar_path: z.string().max(300).nullable().optional(),
+      birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      cpf: z.string().transform(digits).pipe(z.string().regex(/^\d{11}$/)).optional(),
+    }), req);
+    const profile = await tx(req.user!.id, async (db) => {
+      const current = await one<{ cpf: string | null }>(db, 'select cpf from public.profiles where id = $1', [req.user!.id]);
+      if (b.cpf !== undefined && current?.cpf && current.cpf !== b.cpf) {
+        throw new ApiError(400, 'protected_fields', 'O CPF cadastrado não pode ser alterado.');
+      }
+      if (b.avatar_path && !b.avatar_path.startsWith(`${req.user!.id}/`)) {
+        throw new ApiError(400, 'invalid_path', 'Foto de perfil inválida.');
+      }
+      return one(db,
+        `update public.profiles set
+           full_name = coalesce($2, full_name),
+           phone = case when $3::boolean then $4 else phone end,
+           avatar_path = case when $5::boolean then $6 else avatar_path end,
+           birth_date = case when $7::boolean then $8::date else birth_date end,
+           cpf = coalesce(cpf, $9)
+         where id = $1 returning *`,
+        [req.user!.id, b.full_name ?? null,
+         b.phone !== undefined, b.phone ?? null,
+         b.avatar_path !== undefined, b.avatar_path ?? null,
+         b.birth_date !== undefined, b.birth_date ?? null,
+         b.cpf ?? null]);
+    });
+    return { profile };
+  });
+
+  // Exclusão de conta (LGPD) — portado da Edge Function delete-account:
+  // anonimiza, apaga documentos/fotos, desativa o login e libera o e-mail.
+  // Registros financeiros/entregas são mantidos sem dados pessoais.
+  app.delete('/me', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({ confirm: z.string() }), req);
+    if (b.confirm !== 'EXCLUIR') throw new ApiError(400, 'confirmation_required', 'Confirme com EXCLUIR.');
+    const user = req.user!;
+    const unusableHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+    const filesToRemove = await tx(user.id, async (db) => {
+      const col = user.role === 'merchant' ? 'merchant_id' : 'courier_id';
+      const active = await one<{ n: number }>(db,
+        `select count(*)::int as n from public.deliveries where ${col} = $1
+         and status in ('awaiting_payment','searching','courier_assigned','arrived_pickup','picked_up','arrived_dropoff','returning')`,
+        [user.id]);
+      if ((active?.n ?? 0) > 0) {
+        throw new ApiError(409, 'active_deliveries', 'Finalize ou cancele as entregas em andamento antes de excluir a conta');
+      }
+      if (user.role === 'courier') {
+        const w = await one<{ available_cents: number; pending_cents: number }>(
+          db, 'select available_cents, pending_cents from public.wallets where courier_id = $1', [user.id]);
+        if ((w?.available_cents ?? 0) + (w?.pending_cents ?? 0) > 0) {
+          throw new ApiError(409, 'balance_pending', 'Você ainda tem saldo a receber. Aguarde o repasse antes de excluir a conta.');
+        }
+        await query(db, 'delete from public.courier_documents where courier_id = $1', [user.id]);
+        await query(db, 'delete from public.courier_locations where courier_id = $1', [user.id]);
+        await query(db,
+          `update public.couriers set is_online = false, pix_key = null, pix_holder_name = null,
+             approval_status = 'rejected' where id = $1`, [user.id]);
+      }
+      const files = await query<{ bucket: string; path: string }>(
+        db, `select bucket, path from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`,
+        [user.id]);
+      await query(db, `delete from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`, [user.id]);
+      await query(db, 'delete from public.push_subscriptions where user_id = $1', [user.id]);
+      await query(db,
+        `update public.profiles set full_name = 'Conta excluída', cpf = null, phone = null,
+           email = null, birth_date = null, avatar_path = null, deleted_at = now() where id = $1`, [user.id]);
+      if (user.role === 'merchant') {
+        await query(db, 'update public.merchants set logo_path = null where id = $1', [user.id]);
+      }
+      await query(db,
+        `update public.users set email = $2, password_hash = $3, deleted_at = now() where id = $1`,
+        [user.id, `deleted-${user.id}@deleted.invalid`, unusableHash]);
+      await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [user.id]);
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id) values ($1, 'account.delete', 'profiles', $2)`,
+        [user.id, user.id]);
+      return files;
+    });
+    for (const f of filesToRemove) await removeFileFromDisk(f.bucket, f.path);
+    return { deleted: true };
+  });
+
+  app.get('/notifications', { preHandler: requireAuth() }, async (req) => {
+    const { limit, offset } = pagination(req, 60);
+    const notifications = await tx(req.user!.id, (db) =>
+      query(db,
+        `select * from public.notifications where user_id = $1
+         order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]));
+    return { notifications };
+  });
+
+  app.post('/notifications/read-all', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({ ids: z.array(z.string().uuid()).max(200).optional() }), req);
+    await tx(req.user!.id, (db) =>
+      query(db, 'select public.mark_notifications_read($1::uuid[])', [b.ids ?? null]));
+    return { ok: true };
+  });
+
+  app.post('/push-subscriptions', { preHandler: requireAuth() }, async (req, reply) => {
+    const b = parseBody(z.object({
+      endpoint: z.string().url().max(2000),
+      keys: z.object({ p256dh: z.string().min(1).max(500), auth: z.string().min(1).max(500) }).optional(),
+      p256dh: z.string().min(1).max(500).optional(),
+      auth: z.string().min(1).max(500).optional(),
+      user_agent: z.string().max(300).optional(),
+    }), req);
+    const p256dh = b.keys?.p256dh ?? b.p256dh;
+    const auth = b.keys?.auth ?? b.auth;
+    if (!p256dh || !auth) throw new ApiError(400, 'invalid_body', 'Inscrição de push incompleta.');
+    await tx(req.user!.id, (db) =>
+      query(db,
+        `insert into public.push_subscriptions(user_id, endpoint, p256dh, auth, user_agent)
+         values ($1, $2, $3, $4, $5)
+         on conflict (endpoint) do update set user_id = excluded.user_id,
+           p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent`,
+        [req.user!.id, b.endpoint, p256dh, auth,
+         b.user_agent ?? req.headers['user-agent']?.slice(0, 200) ?? null]));
+    return reply.code(201).send({ ok: true });
+  });
+
+  app.delete('/push-subscriptions', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({ endpoint: z.string().max(2000) }), req);
+    await tx(req.user!.id, (db) =>
+      query(db, 'delete from public.push_subscriptions where user_id = $1 and endpoint = $2',
+        [req.user!.id, b.endpoint]));
+    return { ok: true };
+  });
+}

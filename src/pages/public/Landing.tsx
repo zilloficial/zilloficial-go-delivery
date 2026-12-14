@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
 import { Button } from '@/components/ui';
-import { isConfigured, supabase } from '@/lib/supabase';
+import { apiGet, isConfigured } from '@/lib/api';
 import { brl } from '@/lib/format';
 
 interface Tariff { base_fare_cents: number; included_distance_m: number; per_km_cents: number; platform_fee_bps: number }
@@ -39,8 +39,9 @@ export default function Landing() {
   const [tariff, setTariff] = useState<Tariff | null>(null);
   useEffect(() => {
     if (!isConfigured) return;
-    supabase.from('pricing_settings').select('base_fare_cents, included_distance_m, per_km_cents, platform_fee_bps').eq('active', true).maybeSingle()
-      .then(({ data }) => setTariff(data as Tariff | null));
+    apiGet<Tariff | { pricing: Tariff }>('/pricing', { auth: false })
+      .then((data) => setTariff((data as { pricing?: Tariff }).pricing ?? (data as Tariff)))
+      .catch(() => undefined);
   }, []);
 
   return (

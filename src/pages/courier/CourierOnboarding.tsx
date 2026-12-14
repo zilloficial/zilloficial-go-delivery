@@ -8,8 +8,7 @@ import { Alert, Button, Field, Input, Select, Steps } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
 import { useCapabilities } from '@/hooks/useCapabilities';
-import { supabase } from '@/lib/supabase';
-import { callFunction, rpc } from '@/lib/api';
+import { apiGet, apiPatch, apiPost, apiPut, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { uploadFile } from '@/lib/storage';
 import { isValidPlate, maskPlate } from '@/lib/format';
@@ -61,11 +60,11 @@ export default function CourierOnboarding() {
 
   useEffect(() => {
     if (!profile) return;
-    supabase.from('courier_documents').select('doc_type').eq('courier_id', profile.id).then(({ data }) => {
+    apiGet<unknown>('/courier/me/documents').then((data) => {
       const s = { cnh: false, vehicle_document: false, selfie: false };
-      (data ?? []).forEach((d: { doc_type: DocType }) => { s[d.doc_type] = true; });
+      unwrapList<{ doc_type: DocType }>(data, 'documents').forEach((d) => { if (d.doc_type in s) s[d.doc_type] = true; });
       setDocs(s);
-    });
+    }).catch(() => undefined);
     setPix((p) => ({ ...p, holder: p.holder || profile.full_name }));
   }, [profile]);
   useEffect(() => { if (vehicle) setMoto({ ...vehicle, year: String(vehicle.year) }); }, [vehicle]);
@@ -78,7 +77,7 @@ export default function CourierOnboarding() {
       <StatusScreen icon={<Hourglass className="h-5 w-5" />} title="Cadastro em análise"
         text="Estamos verificando seus documentos. Você será notificado assim que for aprovado. Enquanto isso, ainda não é possível receber entregas.">
         {caps?.identity_verification && !verifySent && (
-          <Button block onClick={async () => { try { await callFunction('courier-verification', {}); setVerifySent(true); } catch (e) { setErr(errorMessage(e)); } }}>
+          <Button block onClick={async () => { try { await apiPost('/courier/me/verification'); setVerifySent(true); } catch (e) { setErr(errorMessage(e)); } }}>
             <FileCheck2 className="h-4 w-4" />Enviar documentos para verificação
           </Button>
         )}
@@ -94,17 +93,13 @@ export default function CourierOnboarding() {
     setBusy(true); setErr(null);
     try {
       if (type === 'avatar') {
-        const path = `${uid}/avatar-${Date.now()}.jpg`;
-        await uploadFile('avatars', path, file);
-        const { error } = await supabase.from('profiles').update({ avatar_path: path }).eq('id', uid);
-        if (error) throw error;
+        const path = await uploadFile('avatars', `${uid}/avatar-${Date.now()}.jpg`, file);
+        await apiPatch('/me', { avatar_path: path });
         await refreshProfile();
       } else {
         const ext = file.type === 'application/pdf' ? 'pdf' : 'jpg';
-        const path = `${uid}/${type}-${Date.now()}.${ext}`;
-        await uploadFile('courier-documents', path, file, { compress: ext === 'jpg' });
-        const { error } = await supabase.from('courier_documents').insert({ courier_id: uid, doc_type: type, storage_path: path, cnh_expires_at: extra?.cnh_expires_at ?? null });
-        if (error) throw error;
+        const path = await uploadFile('courier-documents', `${uid}/${type}-${Date.now()}.${ext}`, file, { compress: ext === 'jpg' });
+        await apiPost('/courier/me/documents', { doc_type: type, storage_path: path, cnh_expires_at: extra?.cnh_expires_at ?? null });
         setDocs((d) => ({ ...d, [type]: true }));
       }
     } catch (e) { setErr(errorMessage(e)); }
@@ -131,17 +126,25 @@ export default function CourierOnboarding() {
       if (!y || y < 1980 || y > new Date().getFullYear() + 1) return setErr('Ano inválido');
       if (!isValidPlate(moto.plate)) return setErr('Placa inválida');
       setBusy(true);
-      const row = { courier_id: uid, brand: moto.brand.trim(), model: moto.model.trim(), year: y, color: moto.color.trim(), plate: maskPlate(moto.plate) };
-      const { error } = vehicle ? await supabase.from('courier_vehicles').update(row).eq('courier_id', uid) : await supabase.from('courier_vehicles').insert(row);
+      try {
+        await apiPut('/courier/me/vehicle', {
+          brand: moto.brand.trim(), model: moto.model.trim(), year: y, color: moto.color.trim(), plate: maskPlate(moto.plate),
+        });
+      } catch (error) {
+        setBusy(false);
+        return setErr(errorMessage(error));
+      }
       setBusy(false);
-      if (error) return setErr(error.code === '23505' ? 'Esta placa já está cadastrada' : errorMessage(error));
     }
     if (step === 3) {
       if (pix.key.trim().length < 3 || pix.holder.trim().length < 3) return setErr('Informe a chave Pix e o titular');
       setBusy(true);
       try {
-        await rpc('courier_update_payout_info', { p_key_type: pix.type, p_key: pix.key, p_holder: pix.holder });
-        await rpc('courier_submit_for_review');
+        await apiPut('/courier/me/payout-info', {
+          pix_key_type: pix.type, pix_key: pix.key, pix_holder_name: pix.holder,
+          key_type: pix.type, key: pix.key, holder_name: pix.holder,
+        });
+        await apiPost('/courier/me/submit-for-review');
         await reload();
       } catch (e) { setErr(errorMessage(e)); }
       setBusy(false);

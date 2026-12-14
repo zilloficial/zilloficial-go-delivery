@@ -6,8 +6,8 @@ import { Mascot } from '@/components/brand';
 import { Avatar, ErrorScreen, FullScreenLoader } from '@/components/layout';
 import { MapView, type MapMarker } from '@/components/map/MapView';
 import { Alert, Badge, Button, Card, Field, Sheet, Textarea } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
-import { callFunction, rpc } from '@/lib/api';
+import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
+import { eventDeliveryId, eventLatLng, parsePoints } from '@/lib/delivery';
 import { errorMessage } from '@/lib/errors';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, dateTime, km, maskPhone, minutes, STATUS_LABEL, time } from '@/lib/format';
@@ -69,46 +69,40 @@ export default function DeliveryTracking() {
   const [msg, setMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const [proofPath, setProofPath] = useState<string | null>(null);
   const load = useCallback(async () => {
-    const { data } = await supabase.from('deliveries').select('*').eq('id', id).maybeSingle();
-    if (!data) { setNotFound(true); return; }
-    setD(data as Delivery);
-    const [{ data: p }, { data: h }, { data: pts }] = await Promise.all([
-      supabase.from('payments').select('*').eq('delivery_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-      supabase.from('delivery_status_history').select('id, event, created_at, reason').eq('delivery_id', id).order('created_at'),
-      supabase.rpc('delivery_points', { p_delivery: id }),
-    ]);
-    setPayment(p as Payment | null);
-    setHistory((h as HistoryRow[]) ?? []);
-    const pt = (pts as { pickup_lat: number; pickup_lng: number; dropoff_lat: number; dropoff_lng: number }[])?.[0];
-    if (pt) setPoints({ pickup: { lat: pt.pickup_lat, lng: pt.pickup_lng }, dropoff: { lat: pt.dropoff_lat, lng: pt.dropoff_lng } });
-    if (data.courier_id) {
-      const { data: c } = await supabase.rpc('delivery_courier_info', { p_delivery: id });
-      const ci = (c as CourierInfo[])?.[0] ?? null;
+    try {
+      const data = await apiGet<{
+        delivery: Delivery; points: unknown; payment: Payment | null;
+        history: HistoryRow[]; courier_info: CourierInfo | CourierInfo[] | null; proof_path: string | null;
+      }>(`/deliveries/${id}`);
+      setD(data.delivery);
+      setPayment(data.payment ?? null);
+      setHistory(data.history ?? []);
+      setPoints(parsePoints(data.points));
+      setProofPath(data.proof_path ?? null);
+      const ci = Array.isArray(data.courier_info) ? data.courier_info[0] ?? null : data.courier_info;
       setCourier(ci);
       if (ci?.lat && ci?.lng) setCourierPos({ lat: ci.lat, lng: ci.lng });
-    } else { setCourier(null); setCourierPos(null); }
+      else if (!data.delivery.courier_id) { setCourier(null); setCourierPos(null); }
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) setNotFound(true);
+    }
   }, [id]);
 
   useEffect(() => {
     load();
-    const ch = supabase.channel(`tracking:${id}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'deliveries', filter: `id=eq.${id}` }, () => load())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `delivery_id=eq.${id}` }, () => load())
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'delivery_status_history', filter: `delivery_id=eq.${id}` },
-        (p) => setHistory((h) => [...h, p.new as HistoryRow]))
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'delivery_locations', filter: `delivery_id=eq.${id}` },
-        (p) => { const r = p.new as { lat: number; lng: number }; setCourierPos({ lat: r.lat, lng: r.lng }); })
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return subscribeEvents((event) => {
+      const eventId = eventDeliveryId(event.data);
+      if (eventId && eventId !== id) return;
+      if (event.type === 'delivery.location.updated') {
+        const pos = eventLatLng(event.data);
+        if (pos) setCourierPos(pos);
+        return;
+      }
+      if (event.type === 'delivery.updated' || event.type === 'payment.updated') load();
+    });
   }, [id, load]);
-
-  const proof = history.some((h) => h.event === 'delivered');
-  const [proofPath, setProofPath] = useState<string | null>(null);
-  useEffect(() => {
-    if (!proof || !d || d.proof_method !== 'photo') return;
-    supabase.from('delivery_proofs').select('storage_path').eq('delivery_id', d.id).maybeSingle().then(({ data }) => setProofPath(data?.storage_path ?? null));
-  }, [proof, d]);
   const proofUrl = useSignedUrl('delivery-proofs', proofPath);
   const avatarUrl = useSignedUrl('avatars', courier?.avatar_path);
 
@@ -130,16 +124,16 @@ export default function DeliveryTracking() {
   const cancel = async (reason: string) => {
     setBusy(true); setMsg(null);
     try {
-      const r = await callFunction<{ refund: string }>('cancel-delivery', { delivery_id: d.id, reason });
+      const r = await apiPost<{ refund: string }>(`/deliveries/${d.id}/cancel`, { reason });
       setCancelOpen(false);
       setMsg(r.refund === 'none' ? 'Entrega cancelada.' : 'Entrega cancelada. O estorno do pagamento foi solicitado.');
       load();
     } catch (e) { setMsg(errorMessage(e)); }
     setBusy(false);
   };
-  const act = async (fn: string) => {
+  const act = async (action: 'retry-search' | 'confirm-return') => {
     setBusy(true); setMsg(null);
-    try { await rpc(fn, { p_delivery: d.id }); await load(); } catch (e) { setMsg(errorMessage(e)); }
+    try { await apiPost(`/deliveries/${d.id}/${action}`); await load(); } catch (e) { setMsg(errorMessage(e)); }
     setBusy(false);
   };
 
@@ -190,7 +184,7 @@ export default function DeliveryTracking() {
             <Mascot className="mx-auto h-36" />
             <p className="mt-3 font-semibold">Nenhum entregador aceitou agora.</p>
             <p className="text-sm text-brand-muted">Busque novamente sem nova cobrança, ou cancele com estorno.</p>
-            <Button className="mt-4" loading={busy} onClick={() => act('merchant_retry_search')}><RefreshCw className="h-4 w-4" />Buscar novamente</Button>
+            <Button className="mt-4" loading={busy} onClick={() => act('retry-search')}><RefreshCw className="h-4 w-4" />Buscar novamente</Button>
           </div>
         )}
 
@@ -220,7 +214,7 @@ export default function DeliveryTracking() {
           <Card className="mt-4">
             <p className="font-semibold">O entregador está devolvendo o pedido.</p>
             <p className="text-sm text-brand-muted">{history.filter((h) => h.event === 'incident').at(-1)?.reason}</p>
-            <Button block className="mt-4" loading={busy} onClick={() => act('merchant_confirm_return')}>Confirmar que recebi o pedido de volta</Button>
+            <Button block className="mt-4" loading={busy} onClick={() => act('confirm-return')}>Confirmar que recebi o pedido de volta</Button>
           </Card>
         )}
         {d.status === 'cancelled' && <div className="mt-4"><Alert tone="gray">Cancelada: {d.cancel_reason}</Alert></div>}

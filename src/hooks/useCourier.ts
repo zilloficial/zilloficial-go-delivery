@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { apiGet, subscribeEvents } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 
 export interface Courier {
@@ -9,6 +9,13 @@ export interface Courier {
 export interface Vehicle { brand: string; model: string; year: number; color: string; plate: string }
 export interface Wallet { available_cents: number; pending_cents: number }
 export interface TodayStats { earnings_cents: number; deliveries: number; online_seconds: number; distance_m: number }
+
+interface CourierMe {
+  courier: Courier;
+  vehicle: Vehicle | null;
+  wallet: Wallet | null;
+  active_delivery: { id: string } | string | null;
+}
 
 export function useCourier() {
   const { profile } = useAuth();
@@ -20,25 +27,31 @@ export function useCourier() {
 
   const load = useCallback(async () => {
     if (!profile) return;
-    const [{ data: c }, { data: v }, { data: w }, { data: a }] = await Promise.all([
-      supabase.from('couriers').select('*').eq('id', profile.id).single(),
-      supabase.from('courier_vehicles').select('*').eq('courier_id', profile.id).maybeSingle(),
-      supabase.from('wallets').select('available_cents, pending_cents').eq('courier_id', profile.id).maybeSingle(),
-      supabase.from('deliveries').select('id').eq('courier_id', profile.id)
-        .in('status', ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning']).maybeSingle(),
-    ]);
-    setCourier(c as Courier); setVehicle(v as Vehicle | null); setWallet(w as Wallet | null); setActiveId(a?.id ?? null);
+    try {
+      const data = await apiGet<CourierMe>('/courier/me');
+      setCourier(data.courier);
+      setVehicle(data.vehicle ?? null);
+      setWallet(data.wallet ?? null);
+      setActiveId(typeof data.active_delivery === 'string' ? data.active_delivery : data.active_delivery?.id ?? null);
+    } catch { /* mantém o estado anterior; a tela oferece atualizar */ }
     setLoading(false);
   }, [profile]);
 
   useEffect(() => {
     load();
     if (!profile) return;
-    const ch = supabase.channel(`courier:${profile.id}:${crypto.randomUUID()}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wallets', filter: `courier_id=eq.${profile.id}` }, (p) => setWallet(p.new as Wallet))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries', filter: `courier_id=eq.${profile.id}` }, () => load())
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return subscribeEvents((event) => {
+      if (event.type === 'wallet.updated') {
+        const w = (event.data.wallet ?? event.data) as Partial<Wallet>;
+        if (typeof w.available_cents === 'number' || typeof w.pending_cents === 'number') {
+          setWallet((prev) => ({
+            available_cents: w.available_cents ?? prev?.available_cents ?? 0,
+            pending_cents: w.pending_cents ?? prev?.pending_cents ?? 0,
+          }));
+        } else load();
+      }
+      if (event.type === 'delivery.updated') load();
+    });
   }, [load, profile]);
 
   return { courier, vehicle, wallet, activeId, loading, reload: load };
@@ -46,6 +59,14 @@ export function useCourier() {
 
 export async function fetchTodayStats(): Promise<TodayStats> {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Cuiaba';
-  const { data } = await supabase.rpc('courier_today_stats', { p_tz: tz });
-  return ((data as TodayStats[]) ?? [])[0] ?? { earnings_cents: 0, deliveries: 0, online_seconds: 0, distance_m: 0 };
+  const empty: TodayStats = { earnings_cents: 0, deliveries: 0, online_seconds: 0, distance_m: 0 };
+  try {
+    const data = await apiGet<TodayStats | TodayStats[] | { stats: TodayStats }>(
+      `/courier/me/today-stats?tz=${encodeURIComponent(tz)}`,
+    );
+    if (Array.isArray(data)) return data[0] ?? empty;
+    return (data as { stats?: TodayStats }).stats ?? (data as TodayStats) ?? empty;
+  } catch {
+    return empty;
+  }
 }

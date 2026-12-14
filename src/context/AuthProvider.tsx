@@ -1,19 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { Session } from '@supabase/supabase-js';
-import { isConfigured, supabase } from '@/lib/supabase';
-import { callFunction } from '@/lib/api';
+import {
+  apiGet, apiPost, clearTokens, hasSession, isConfigured, onAuthChange, setTokens, type TokenPair,
+} from '@/lib/api';
 
 export type Role = 'merchant' | 'courier';
 export interface Profile {
   id: string; role: Role; full_name: string; cpf: string | null; phone: string | null; email: string | null;
   birth_date: string | null; avatar_path: string | null;
 }
+export interface SessionUser { id: string; email: string | null }
+export interface Session { user: SessionUser }
+
+interface AuthResponse extends TokenPair { user?: { id: string; email?: string | null } }
 
 interface AuthState {
   session: Session | null;
   profile: Profile | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, metadata: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -25,42 +30,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadProfile = useCallback(async (uid: string | undefined) => {
-    if (!uid) { setProfile(null); return; }
-    const { data } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
-    setProfile((data as Profile) ?? null);
+  const loadProfile = useCallback(async (): Promise<Profile | null> => {
+    if (!hasSession()) { setProfile(null); setSession(null); return null; }
+    try {
+      const data = await apiGet<Profile | { profile: Profile }>('/me');
+      const p = (data as { profile?: Profile }).profile ?? (data as { user?: Profile }).user ?? (data as Profile);
+      setProfile(p);
+      setSession({ user: { id: p.id, email: p.email } });
+      return p;
+    } catch {
+      // 401 já tentou refresh dentro do cliente e limpou os tokens;
+      // erro de rede mantém os tokens para tentar de novo depois.
+      if (!hasSession()) { setProfile(null); setSession(null); }
+      return null;
+    }
   }, []);
 
   useEffect(() => {
     if (!isConfigured) { setLoading(false); return; }
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      await loadProfile(data.session?.user.id);
-      setLoading(false);
+    let alive = true;
+    loadProfile().finally(() => { if (alive) setLoading(false); });
+    // sessão removida (logout/refresh recusado) derruba o estado na hora
+    const off = onAuthChange((active) => {
+      if (!active) { setSession(null); setProfile(null); }
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
-      setSession(s);
-      // evita deadlock do supabase-js chamando o banco fora do callback
-      setTimeout(() => loadProfile(s?.user.id), 0);
-    });
-    return () => sub.subscription.unsubscribe();
+    return () => { alive = false; off(); };
   }, [loadProfile]);
 
+  const adoptTokens = async (res: AuthResponse) => {
+    setTokens(res);
+    if (res.user) setSession({ user: { id: res.user.id, email: res.user.email ?? null } });
+    await loadProfile();
+  };
+
   const signIn = async (email: string, password: string) => {
-    // login passa pela Edge Function que limita tentativas no servidor
-    const tokens = await callFunction<{ access_token: string; refresh_token: string }>('login', { email, password }, { auth: false });
-    const { data, error } = await supabase.auth.setSession(tokens);
-    if (error) throw error;
-    await loadProfile(data.user?.id);
+    // o servidor limita tentativas de login (too_many_requests)
+    const res = await apiPost<AuthResponse>('/auth/login', { email: email.trim().toLowerCase(), password }, { auth: false });
+    await adoptTokens(res);
+  };
+
+  const signUp = async (email: string, password: string, metadata: Record<string, unknown>) => {
+    // v1 sem confirmação de e-mail: o cadastro já retorna logado
+    const res = await apiPost<AuthResponse>('/auth/signup', { email: email.trim().toLowerCase(), password, metadata }, { auth: false });
+    await adoptTokens(res);
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    try { await apiPost('/auth/logout'); } catch { /* sair localmente mesmo se o servidor falhar */ }
+    clearTokens();
+    setSession(null);
     setProfile(null);
   };
 
   return (
-    <Ctx.Provider value={{ session, profile, loading, signIn, signOut, refreshProfile: () => loadProfile(session?.user.id) }}>
+    <Ctx.Provider value={{
+      session, profile, loading, signIn, signUp, signOut,
+      refreshProfile: async () => { await loadProfile(); },
+    }}>
       {children}
     </Ctx.Provider>
   );

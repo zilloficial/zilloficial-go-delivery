@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { callFunction } from '@/lib/api';
-import { isConfigured } from '@/lib/supabase';
+import { apiGet, isConfigured } from '@/lib/api';
 
 export interface Capabilities {
   routes: boolean; payments: boolean; payments_environment: 'sandbox' | 'production'; payouts: boolean;
@@ -20,7 +19,7 @@ export function useCapabilities() {
     if (cache) return;
     listeners.add(setCaps);
     if (listeners.size === 1 && isConfigured) {
-      callFunction<Omit<Capabilities, 'maps_browser'>>('capabilities', undefined, { auth: false })
+      apiGet<Omit<Capabilities, 'maps_browser'>>('/capabilities', { auth: false })
         .then((c) => { cache = { ...c, maps_browser: !!mapsKey }; listeners.forEach((l) => l(cache!)); })
         .catch(() => setError(true));
     }

@@ -3,7 +3,7 @@ import { FileDown, FileSpreadsheet, Receipt } from 'lucide-react';
 import { BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
 import { EmptyState } from '@/components/brand';
 import { Badge, Button, Chips, Field, Input, Skeleton, Stat } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { apiGet, unwrapList } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, dateTime } from '@/lib/format';
@@ -40,10 +40,9 @@ export default function MerchantFinance() {
 
   useEffect(() => {
     if (!profile) return;
-    const since = new Date(); since.setMonth(since.getMonth() - 12);
-    supabase.from('payments').select('id, created_at, confirmed_at, amount_cents, method, status, receipt_url, invoice_url, environment, deliveries(code, recipient_name, dropoff_district)')
-      .gte('created_at', since.toISOString()).order('created_at', { ascending: false }).limit(1000)
-      .then(({ data }) => { setRows((data as unknown as PaymentRow[]) ?? []); setLoading(false); });
+    apiGet<unknown>('/merchant/payments')
+      .then((data) => { setRows(unwrapList<PaymentRow>(data, 'payments')); setLoading(false); })
+      .catch(() => setLoading(false));
   }, [profile]);
 
   const spent = (a: Date, b: Date) => rows.filter((r) => r.status === 'confirmed' && new Date(r.confirmed_at ?? r.created_at) >= a && new Date(r.confirmed_at ?? r.created_at) <= b)

@@ -10,7 +10,7 @@ import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
 import { useAuth } from '@/context/AuthProvider';
 import { startOfToday, useMerchant, useMerchantDeliveries } from '@/hooks/useMerchant';
-import { rpc } from '@/lib/api';
+import { apiGet } from '@/lib/api';
 import { publicUrl } from '@/lib/storage';
 import { ACTIVE_STATUSES, brl } from '@/lib/format';
 import RequestDeliverySheet from './RequestDeliverySheet';
@@ -35,8 +35,8 @@ export default function MerchantHome() {
   useEffect(() => {
     if (!address) return;
     let alive = true;
-    const tick = () => rpc<number>('available_couriers_near', { p_lat: address.lat, p_lng: address.lng, p_radius_m: 5000 })
-      .then((n) => alive && setAvailable(n)).catch(() => alive && setAvailable(null));
+    const tick = () => apiGet<{ count: number }>(`/merchant/available-couriers?lat=${address.lat}&lng=${address.lng}&radius_m=5000`)
+      .then((r) => alive && setAvailable(r.count)).catch(() => alive && setAvailable(null));
     tick();
     const t = setInterval(tick, 20000);
     return () => { alive = false; clearInterval(t); };

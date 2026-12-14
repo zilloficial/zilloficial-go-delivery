@@ -5,8 +5,7 @@ import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { useAuth } from '@/context/AuthProvider';
 import { useMerchant } from '@/hooks/useMerchant';
-import { supabase } from '@/lib/supabase';
-import { rpc } from '@/lib/api';
+import { apiPatch, apiPut } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { publicUrl, uploadFile } from '@/lib/storage';
 import { isValidPhone, maskCEP, maskPhone, onlyDigits } from '@/lib/format';
@@ -29,22 +28,24 @@ export default function MerchantProfile() {
     if (form.trade_name.trim().length < 2) return setMsg({ tone: 'red', text: 'Nome do estabelecimento inválido' });
     if (form.phone && !isValidPhone(form.phone)) return setMsg({ tone: 'red', text: 'WhatsApp inválido' });
     setSaving(true); setMsg(null);
-    const [a, b] = await Promise.all([
-      supabase.from('merchants').update({ trade_name: form.trade_name.trim(), business_phone: onlyDigits(form.business_phone) || null }).eq('id', profile!.id),
-      supabase.from('profiles').update({ full_name: form.full_name.trim(), phone: onlyDigits(form.phone) || null }).eq('id', profile!.id),
-    ]);
+    try {
+      await Promise.all([
+        apiPatch('/merchant/me', { trade_name: form.trade_name.trim(), business_phone: onlyDigits(form.business_phone) || null }),
+        apiPatch('/me', { full_name: form.full_name.trim(), phone: onlyDigits(form.phone) || null }),
+      ]);
+      setMsg({ tone: 'green', text: 'Dados atualizados.' });
+      reload(); refreshProfile();
+    } catch (e) {
+      setMsg({ tone: 'red', text: errorMessage(e) });
+    }
     setSaving(false);
-    if (a.error || b.error) return setMsg({ tone: 'red', text: errorMessage(a.error ?? b.error) });
-    setMsg({ tone: 'green', text: 'Dados atualizados.' });
-    reload(); refreshProfile();
   };
 
   const onLogo = async (file?: File) => {
     if (!file) return;
     try {
-      const path = `${profile!.id}/logo-${Date.now()}.jpg`;
-      await uploadFile('merchant-logos', path, file);
-      await supabase.from('merchants').update({ logo_path: path }).eq('id', profile!.id);
+      const path = await uploadFile('merchant-logos', `${profile!.id}/logo-${Date.now()}.jpg`, file);
+      await apiPatch('/merchant/me', { logo_path: path });
       reload();
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
   };
@@ -99,7 +100,11 @@ function AddressSheet({ open, onClose, initial, onSaved }: { open: boolean; onCl
     if (!point || onlyDigits(f.cep).length !== 8 || !f.street || !f.number || !f.district || !f.city || f.state.length !== 2) return setErr('Preencha todos os campos obrigatórios e marque no mapa.');
     setBusy(true); setErr(null);
     try {
-      await rpc('merchant_save_default_address', { p_cep: f.cep, p_street: f.street, p_number: f.number, p_district: f.district, p_city: f.city, p_state: f.state, p_complement: f.complement, p_reference: f.reference, p_lat: point.lat, p_lng: point.lng });
+      await apiPut('/merchant/me/address', {
+        cep: onlyDigits(f.cep), street: f.street.trim(), number: f.number.trim(), district: f.district.trim(),
+        city: f.city.trim(), state: f.state.toUpperCase(), complement: f.complement.trim() || null,
+        reference: f.reference.trim() || null, lat: point.lat, lng: point.lng,
+      });
       onSaved();
     } catch (e) { setErr(errorMessage(e)); }
     setBusy(false);

@@ -3,7 +3,7 @@ import { BottomNav, courierNav, Page, PageHeader } from '@/components/layout';
 import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
 import { Skeleton } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { apiGet, unwrapList } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 
 interface Row { id: string; code: string; status: string; created_at: string; pickup_name: string; dropoff_district: string; courier_payout_cents: number }
@@ -14,9 +14,9 @@ export default function CourierDeliveries() {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!profile) return;
-    supabase.from('deliveries').select('id, code, status, created_at, pickup_name, dropoff_district, courier_payout_cents')
-      .eq('courier_id', profile.id).order('created_at', { ascending: false }).limit(200)
-      .then(({ data }) => { setRows((data as Row[]) ?? []); setLoading(false); });
+    apiGet<unknown>('/deliveries?limit=200')
+      .then((data) => { setRows(unwrapList<Row>(data, 'deliveries')); setLoading(false); })
+      .catch(() => setLoading(false));
   }, [profile]);
   return (
     <div className="min-h-dvh bg-white">

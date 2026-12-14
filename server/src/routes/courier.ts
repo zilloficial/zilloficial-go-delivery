@@ -1,0 +1,217 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { requireAuth } from '../auth';
+import { config, env, verificationConfigured } from '../config';
+import { hitRateLimit, one, query, tx } from '../db';
+import { ApiError } from '../errors';
+import { fileUrl } from '../uploads';
+import { pagination, parseBody, uuidParam } from './helpers';
+
+/** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
+async function assertEditable(db: Parameters<Parameters<typeof tx>[1]>[0], uid: string): Promise<void> {
+  const c = await one<{ approval_status: string }>(db, 'select approval_status from public.couriers where id = $1', [uid]);
+  if (!c || !['pending', 'rejected'].includes(c.approval_status)) {
+    throw new ApiError(403, 'forbidden_role', 'Cadastro em análise ou aprovado não pode ser alterado por aqui.');
+  }
+}
+
+export function courierRoutes(app: FastifyInstance): void {
+  app.get('/courier/me', { preHandler: requireAuth('courier') }, async (req) => {
+    const uid = req.user!.id;
+    return tx(uid, async (db) => {
+      const profile = await one(db, 'select * from public.profiles where id = $1', [uid]);
+      const courier = await one(db, 'select * from public.couriers where id = $1', [uid]);
+      const vehicle = await one(db, 'select * from public.courier_vehicles where courier_id = $1', [uid]);
+      const wallet = await one(db, 'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1', [uid]);
+      const active = await one(db,
+        `select * from public.deliveries where courier_id = $1 and public.is_active_status(status)
+         order by created_at desc limit 1`, [uid]);
+      return { profile, courier, vehicle, wallet, active_delivery: active };
+    });
+  });
+
+  app.put('/courier/me/vehicle', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({
+      brand: z.string().trim().min(1).max(60),
+      model: z.string().trim().min(1).max(60),
+      year: z.number().int().min(1980).max(2100),
+      color: z.string().trim().min(1).max(40),
+      plate: z.string().transform((s) => s.replace(/[^A-Za-z0-9]/g, '').toUpperCase())
+        .pipe(z.string().regex(/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/)),
+    }), req);
+    const vehicle = await tx(req.user!.id, async (db) => {
+      await assertEditable(db, req.user!.id);
+      return one(db,
+        `insert into public.courier_vehicles(courier_id, brand, model, year, color, plate)
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (courier_id) do update set brand = excluded.brand, model = excluded.model,
+           year = excluded.year, color = excluded.color, plate = excluded.plate
+         returning *`,
+        [req.user!.id, b.brand, b.model, b.year, b.color, b.plate]);
+    });
+    return { vehicle };
+  });
+
+  app.put('/courier/me/payout-info', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({
+      key_type: z.enum(['cpf', 'cnpj', 'email', 'phone', 'evp']),
+      key: z.string().trim().min(1).max(200),
+      holder: z.string().trim().min(1).max(120),
+    }), req);
+    await tx(req.user!.id, (db) =>
+      query(db, 'select public.courier_update_payout_info($1, $2, $3)', [b.key_type, b.key, b.holder]));
+    return { ok: true };
+  });
+
+  app.get('/courier/me/documents', { preHandler: requireAuth('courier') }, async (req) => {
+    const documents = await tx(req.user!.id, (db) =>
+      query<{ storage_path: string }>(db,
+        'select * from public.courier_documents where courier_id = $1 order by created_at desc', [req.user!.id]));
+    return {
+      documents: documents.map((d) => ({ ...d, url: fileUrl('courier-documents', d.storage_path, true) })),
+    };
+  });
+
+  app.post('/courier/me/documents', { preHandler: requireAuth('courier') }, async (req, reply) => {
+    const b = parseBody(z.object({
+      doc_type: z.enum(['cnh', 'vehicle_document', 'selfie']),
+      storage_path: z.string().max(300),
+      cnh_expires_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    }), req);
+    if (b.doc_type === 'cnh' && !b.cnh_expires_at) {
+      throw new ApiError(400, 'invalid_body', 'Informe a validade da CNH.');
+    }
+    const document = await tx(req.user!.id, async (db) => {
+      await assertEditable(db, req.user!.id);
+      if (!b.storage_path.startsWith(`${req.user!.id}/`)) {
+        throw new ApiError(400, 'invalid_path', 'Documento inválido.');
+      }
+      const file = await one(db,
+        `select id from public.files where bucket = 'courier-documents' and path = $1 and owner_id = $2`,
+        [b.storage_path, req.user!.id]);
+      if (!file) throw new ApiError(400, 'proof_not_uploaded', 'O arquivo ainda não terminou de enviar.');
+      return one(db,
+        `insert into public.courier_documents(courier_id, doc_type, storage_path, cnh_expires_at)
+         values ($1, $2, $3, $4) returning *`,
+        [req.user!.id, b.doc_type, b.storage_path, b.cnh_expires_at ?? null]);
+    });
+    return reply.code(201).send({ document });
+  });
+
+  app.post('/courier/me/submit-for-review', { preHandler: requireAuth('courier') }, async (req) => {
+    const row = await tx(req.user!.id, (db) =>
+      one<{ status: string }>(db, 'select public.courier_submit_for_review() as status'));
+    return { approval_status: row?.status };
+  });
+
+  // Verificação de identidade (provedor externo). Sem env: 501 + capabilities
+  // identity_verification=false; nada é aprovado automaticamente.
+  app.post('/courier/me/verification', { preHandler: requireAuth('courier') }, async (req) => {
+    if (!verificationConfigured()) {
+      throw new ApiError(501, 'integration_not_configured', 'Verificação de identidade ainda não configurada.');
+    }
+    const uid = req.user!.id;
+    const payload = await tx(uid, async (db) => {
+      if (!(await hitRateLimit(db, `verify:${uid}`, 2))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const courier = await one<{ approval_status: string }>(db, 'select approval_status from public.couriers where id = $1', [uid]);
+      if (courier?.approval_status !== 'in_review') {
+        throw new ApiError(400, 'not_in_review', 'Envie o cadastro para análise primeiro');
+      }
+      const profile = await one<{ full_name: string; cpf: string | null; birth_date: string | null }>(
+        db, 'select full_name, cpf, birth_date from public.profiles where id = $1', [uid]);
+      const docs = await query<{ doc_type: string; storage_path: string }>(
+        db, 'select doc_type, storage_path from public.courier_documents where courier_id = $1 order by created_at', [uid]);
+      const files: Record<string, string> = {};
+      for (const d of docs) {
+        // URL com token HMAC de 1 h (substitui a URL assinada do Storage)
+        const url = fileUrl('courier-documents', d.storage_path, true, 3600);
+        files[d.doc_type] = config.publicBaseUrl ? `${config.publicBaseUrl}${url}` : url;
+      }
+      return { profile, files };
+    });
+    const callback = config.publicBaseUrl ? `${config.publicBaseUrl}/webhooks/verification` : '/webhooks/verification';
+    const res = await fetch(env('VERIFICATION_API_URL')!, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env('VERIFICATION_API_KEY')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        courier_id: uid, name: payload.profile?.full_name, cpf: payload.profile?.cpf,
+        birth_date: payload.profile?.birth_date, documents: payload.files, callback_url: callback,
+      }),
+    });
+    if (!res.ok) throw new ApiError(502, 'verification_provider_error', 'O provedor de verificação recusou o envio.');
+    const out = (await res.json().catch(() => ({}))) as { reference?: string; id?: string };
+    await tx(uid, (db) =>
+      query(db, `update public.couriers set verification_provider = 'external', verification_reference = $2 where id = $1`,
+        [uid, out.reference ?? out.id ?? null]));
+    return { submitted: true };
+  });
+
+  app.get('/courier/me/today-stats', { preHandler: requireAuth('courier') }, async (req) => {
+    const tz = (req.query as Record<string, string | undefined>).tz ?? 'America/Cuiaba';
+    const stats = await tx(req.user!.id, (db) =>
+      one(db, 'select * from public.courier_today_stats($1)', [tz]));
+    return { stats };
+  });
+
+  app.get('/courier/me/earnings', { preHandler: requireAuth('courier') }, async (req) => {
+    const { limit, offset } = pagination(req, 50);
+    return tx(req.user!.id, async (db) => {
+      const wallet = await one(db, 'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1', [req.user!.id]);
+      const transactions = await query(db,
+        `select id, kind, amount_cents, created_at, description, available_at, released_at, delivery_id
+         from public.financial_transactions
+         where courier_id = $1 and kind in ('courier_earning','earning_release','payout','payout_reversal')
+         order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]);
+      const payouts = await query(db,
+        'select * from public.payouts where courier_id = $1 order by created_at desc limit 50', [req.user!.id]);
+      return { wallet, transactions, payouts };
+    });
+  });
+
+  app.post('/courier/me/online', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({
+      online: z.boolean(),
+      lat: z.number().min(-90).max(90).optional(),
+      lng: z.number().min(-180).max(180).optional(),
+      accuracy: z.number().min(0).optional(),
+    }), req);
+    const row = await tx(req.user!.id, (db) =>
+      one<{ result: { online: boolean } }>(db, 'select public.courier_set_online($1, $2, $3, $4) as result',
+        [b.online, b.lat ?? null, b.lng ?? null, b.accuracy ?? null]));
+    return row?.result ?? { online: b.online };
+  });
+
+  app.post('/courier/me/location', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      accuracy: z.number().min(0).optional(),
+      heading: z.number().optional(),
+      speed: z.number().min(0).optional(),
+    }), req);
+    const row = await tx(req.user!.id, (db) =>
+      one<{ result: unknown }>(db, 'select public.courier_update_location($1, $2, $3, $4, $5) as result',
+        [b.lat, b.lng, b.accuracy ?? null, b.heading ?? null, b.speed ?? null]));
+    return row?.result ?? {};
+  });
+
+  app.get('/courier/offers', { preHandler: requireAuth('courier') }, async (req) => {
+    const offers = await tx(req.user!.id, (db) => query(db, 'select * from public.my_pending_offers()'));
+    return { offers };
+  });
+
+  app.post('/courier/offers/:id/accept', { preHandler: requireAuth('courier') }, async (req) => {
+    const offerId = uuidParam(req);
+    const row = await tx(req.user!.id, (db) =>
+      one<{ delivery_id: string }>(db, 'select public.accept_delivery_offer($1) as delivery_id', [offerId]));
+    return { delivery_id: row?.delivery_id };
+  });
+
+  app.post('/courier/offers/:id/reject', { preHandler: requireAuth('courier') }, async (req) => {
+    const offerId = uuidParam(req);
+    await tx(req.user!.id, (db) => query(db, 'select public.reject_delivery_offer($1)', [offerId]));
+    return { ok: true };
+  });
+}

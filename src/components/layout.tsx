@@ -5,7 +5,7 @@ import { Bell, Download, Home, Package, Plus, Share, User, Wallet, WifiOff, X } 
 import { homeFor, useAuth, type Role } from '@/context/AuthProvider';
 import { useOnline } from '@/hooks/useOnline';
 import { useNotifications } from '@/hooks/useNotifications';
-import { missingConfig } from '@/lib/supabase';
+import { missingConfig } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Logo, Mascot } from './brand';
 import { Button, Spinner } from './ui';
@@ -14,7 +14,7 @@ export function FullScreenLoader() {
   return <div className="grid h-dvh place-items-center bg-white"><Spinner className="h-8 w-8" /></div>;
 }
 
-/** Tela exibida quando as variáveis do Supabase não foram configuradas no deploy. */
+/** Tela exibida quando a URL da API não foi configurada no deploy. */
 export function ConfigMissing() {
   return (
     <div className="grid min-h-dvh place-items-center bg-brand-black p-6 text-white">
