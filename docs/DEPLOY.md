@@ -28,6 +28,27 @@
 
 É um site estático (pasta `dist`) com rotas de SPA.
 
+### ShardCloud (escolhido)
+O arquivo `.shardcloud` na raiz já está configurado (Vite + `serve -s`, porta 80, 1024 MB para o build, subdomínio `godelivery`).
+
+1. Crie na raiz do projeto um arquivo **`.env.production`** com as 4 variáveis públicas (são chaves públicas, feitas para o navegador):
+   ```
+   VITE_SUPABASE_URL=https://SEU-REF.supabase.co
+   VITE_SUPABASE_ANON_KEY=...
+   VITE_GOOGLE_MAPS_API_KEY=...
+   VITE_GOOGLE_MAP_ID=...
+   ```
+   Se o painel da ShardCloud tiver variáveis de ambiente, você pode cadastrá-las lá em vez do arquivo: elas precisam existir **durante o build**.
+2. Compacte o projeto **sem** `node_modules/`, `dist/` e `package-lock.json` e envie pelo painel da ShardCloud (ou use a integração com o GitHub deles).
+3. Depois que o endereço estiver no ar (`godelivery.shardweb.app` ou seu domínio), cadastre-o:
+   - no Supabase: Auth → URL Configuration (Site URL e Redirect URLs `/entrar` e `/nova-senha`);
+   - no secret `APP_ALLOWED_ORIGINS` das Edge Functions;
+   - nas restrições de referrer da chave do Google Maps.
+
+Sem o `.env.production`, o site sobe normalmente: a landing page funciona e as telas do app mostram "Configuração pendente".
+
+### Outras hospedagens
+
 - **Vercel**: importe o repositório. O `vercel.json` já faz o rewrite das rotas. Cadastre `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_GOOGLE_MAPS_API_KEY` e `VITE_GOOGLE_MAP_ID`.
 - **Netlify**: o `public/_redirects` já cuida das rotas.
 - **Hostinger / Apache**: envie o conteúdo de `dist/` e use o `public/.htaccess` incluso.

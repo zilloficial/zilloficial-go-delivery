@@ -1,0 +1,7 @@
+DISPLAY_NAME=GO Delivery
+DESCRIPTION=Você vende. A gente entrega.
+LANGUAGE=node
+MEMORY=1024
+VERSION=recommended
+SUBDOMAIN=godelivery
+CUSTOM_COMMAND=npm install --include=dev && npm run build && npx serve -s dist -l 80
