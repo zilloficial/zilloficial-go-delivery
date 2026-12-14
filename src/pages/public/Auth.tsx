@@ -74,7 +74,7 @@ export function Login() {
         <Button type="submit" size="lg" block loading={loading}>Entrar</Button>
       </form>
       <p className="mt-8 text-center text-sm text-brand-muted">Ainda não tem conta? <Link to="/boas-vindas" className="font-semibold text-brand-orange">Cadastre-se</Link></p>
-      <p className="mt-3 text-center text-xs text-brand-muted">Equipe GO Delivery: <Link to="/admin/primeiro-acesso" className="font-semibold text-brand-black underline">primeiro acesso</Link></p>
+      <p className="mt-3 text-center text-xs text-brand-muted">Equipe GO Delivery: <Link to="/admin/primeiro-acesso" className="font-semibold text-brand-black underline">primeiro acesso ou nova senha</Link></p>
     </AuthLayout>
   );
 }

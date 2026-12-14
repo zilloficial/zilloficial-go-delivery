@@ -40,14 +40,16 @@ export function adminRoutes(app: FastifyInstance): void {
   // ------------------------------------------------------------ primeiro acesso
   app.get('/admin/setup', async () => {
     const row = await tx(null, (db) => one<{ exists: boolean }>(db, 'select public.superadmin_exists() as exists'));
-    return { available: !row?.exists && !!config.superadminEmail && !!config.superadminSetupCode };
+    const configured = !!config.superadminEmail && !!config.superadminSetupCode;
+    // create = primeiro acesso; reset = superadmin já existe, troca a senha com o código de ativação
+    return { available: configured, configured, mode: row?.exists ? 'reset' : 'create' };
   });
 
   app.post('/admin/setup', async (req, reply) => {
     const b = parseBody(z.object({
       email: z.string().email().max(254),
       code: z.string().min(6).max(200),
-      full_name: z.string().trim().min(3).max(120),
+      full_name: z.string().trim().max(120).optional(),
       password: Password,
     }), req);
     const email = b.email.trim().toLowerCase();
@@ -61,16 +63,27 @@ export function adminRoutes(app: FastifyInstance): void {
       // trava contra dois primeiros acessos simultâneos
       await query(db, 'select pg_advisory_xact_lock($1)', [727_002]);
       const exists = await one<{ exists: boolean }>(db, 'select public.superadmin_exists() as exists');
-      if (exists?.exists) throw new ApiError(409, 'superadmin_exists', 'O primeiro acesso já foi feito. Entre com sua senha.');
       if (email !== config.superadminEmail || !safeEqual(b.code, config.superadminSetupCode)) {
         throw new ApiError(401, 'invalid_credentials', 'E-mail ou código de ativação incorretos.');
       }
+      if (exists?.exists) {
+        // Recuperação: o superadmin do servidor redefine a própria senha com o código de ativação.
+        const su = await one<{ id: string }>(db,
+          `select u.id from public.users u join public.admin_members m on m.user_id = u.id
+           where lower(u.email) = $1 and u.deleted_at is null and m.is_superadmin`, [email]);
+        if (!su) throw new ApiError(409, 'superadmin_exists', 'Já existe um superadmin com outro e-mail. Entre com a conta dele.');
+        await query(db, 'update public.users set password_hash = $2 where id = $1', [su.id, await hashPassword(b.password)]);
+        await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [su.id]);
+        const tokens = await issueTokens(db, { id: su.id, email, role: 'admin' });
+        return { id: su.id, tokens };
+      }
+      if (!b.full_name || b.full_name.length < 3) throw new ApiError(400, 'invalid_input', 'Informe seu nome.');
       const taken = await one(db, 'select 1 from public.users where lower(email) = $1 and deleted_at is null', [email]);
       if (taken) throw new ApiError(409, 'email_in_use', 'Este e-mail já tem conta na plataforma. Use outro e-mail para o superadmin.');
       const user = await one<{ id: string }>(db,
         `insert into public.users(email, password_hash, email_confirmed_at) values ($1, $2, now()) returning id`,
         [email, await hashPassword(b.password)]);
-      await query(db, 'select public.provision_admin($1, $2, true, $3)', [user!.id, b.full_name, []]);
+      await query(db, 'select public.provision_admin($1, $2, true, $3)', [user!.id, b.full_name!, []]);
       const tokens = await issueTokens(db, { id: user!.id, email, role: 'admin' });
       return { id: user!.id, tokens };
     });
