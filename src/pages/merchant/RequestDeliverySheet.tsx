@@ -14,7 +14,7 @@ import type { Merchant, MerchantAddress } from '@/hooks/useMerchant';
 
 type Category = 'food' | 'documents' | 'medicine' | 'small_parcel' | 'other';
 type Size = 'small' | 'medium' | 'large';
-interface Quote { id: string; distance_m: number; duration_s: number; route_polyline: string | null; total_cents: number; original_total_cents?: number | null; discount_cents?: number; expires_at: string }
+interface Quote { id: string; distance_m: number; duration_s: number; route_polyline: string | null; total_cents: number; expires_at: string }
 
 const fullAddress = (a: MerchantAddress) => `${a.street}, ${a.number}${a.complement ? ' - ' + a.complement : ''} - ${a.district}, ${a.city}/${a.state}`;
 
@@ -46,8 +46,6 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const [quoting, setQuoting] = useState(false);
   const [payment, setPayment] = useState<'pix' | 'credit_card'>('pix');
   const [creating, setCreating] = useState(false);
-  const [coupon, setCoupon] = useState('');
-  const [couponMsg, setCouponMsg] = useState<string | null>(null);
 
   useEffect(() => { if (!open) { setStep(0); setQuote(null); setGeneral(null); } }, [open]);
 
@@ -65,17 +63,16 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
     return !Object.keys(e).length;
   };
 
-  const goQuote = async (code?: string) => {
-    setStep(3); setQuote(null); setGeneral(null); setQuoting(true); setCouponMsg(null);
+  const goQuote = async () => {
+    setStep(3); setQuote(null); setGeneral(null); setQuoting(true);
     try {
-      const r = await apiPost<{ quote: Quote; coupon_error?: string | null }>('/deliveries/quote', { pickup: pickupPoint, dropoff: destPoint, coupon: code || undefined });
+      const r = await apiPost<{ quote: Quote }>('/deliveries/quote', { pickup: pickupPoint, dropoff: destPoint });
       setQuote(r.quote);
-      if (r.coupon_error) setCouponMsg(errorMessage(r.coupon_error));
     } catch (e) { setGeneral(errorMessage(e)); }
     setQuoting(false);
   };
 
-  const next = () => { if (!validate()) return; if (step === 2) goQuote(coupon); else setStep((s) => s + 1); };
+  const next = () => { if (!validate()) return; if (step === 2) goQuote(); else setStep((s) => s + 1); };
 
   const confirm = async () => {
     if (!quote) return;
@@ -186,14 +183,6 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                       { value: 'credit_card', label: 'Cartão de crédito', icon: <CreditCard className="h-4 w-4" /> },
                     ]} />
                   </Field>
-                  <Field label="Cupom de desconto">
-                    <div className="flex gap-2">
-                      <Input value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} placeholder="Ex.: BEMVINDO" className="font-mono uppercase" />
-                      <Button variant="outline" disabled={!coupon || quoting} onClick={() => goQuote(coupon)}>Aplicar</Button>
-                    </div>
-                  </Field>
-                  {couponMsg && <Alert tone="red">{couponMsg}</Alert>}
-                  {(quote.discount_cents ?? 0) > 0 && <Alert tone="green">Cupom aplicado: −{brl(quote.discount_cents)} (de {brl(quote.original_total_cents)} por {brl(quote.total_cents)})</Alert>}
                   {!caps?.payments && <Alert>Pagamentos ainda não configurados (Asaas). A solicitação fica disponível assim que a integração for ativada.</Alert>}
                   <div className="flex items-end justify-between rounded-3xl bg-brand-black p-5 text-white">
                     <div><p className="text-sm text-white/60">Valor da entrega</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
@@ -211,7 +200,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         {step < 3 && <Button size="lg" block onClick={next}>Continuar</Button>}
         {step === 3 && (quote
           ? <Button size="lg" block loading={creating} disabled={!caps?.payments} onClick={confirm}>Confirmar e buscar motoboy</Button>
-          : !quoting && <Button size="lg" block onClick={() => goQuote(coupon)}>Tentar novamente</Button>)}
+          : !quoting && <Button size="lg" block onClick={() => goQuote()}>Tentar novamente</Button>)}
       </div>
     </Sheet>
   );

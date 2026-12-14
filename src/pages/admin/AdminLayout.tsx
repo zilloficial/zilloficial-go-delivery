@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  CloudUpload, BadgePercent, Bike, Gauge, History, Image, LogOut, Megaphone, Package, Receipt, Settings2, Store, Users, Wallet,
+  CloudUpload, Bike, Gauge, History, LogOut, Megaphone, Package, Receipt, Settings2, Store, Users, Wallet,
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { FullScreenLoader } from '@/components/layout';
@@ -16,8 +16,6 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
   { to: '/admin/lojistas', label: 'Lojistas', perm: 'merchants', icon: <Store className="h-4 w-4" /> },
   { to: '/admin/entregas', label: 'Entregas', perm: 'deliveries', icon: <Package className="h-4 w-4" /> },
   { to: '/admin/financeiro', label: 'Financeiro', perm: 'finance', icon: <Wallet className="h-4 w-4" /> },
-  { to: '/admin/promocoes', label: 'Promoções', perm: 'promotions', icon: <BadgePercent className="h-4 w-4" /> },
-  { to: '/admin/banners', label: 'Banners', perm: 'banners', icon: <Image className="h-4 w-4" /> },
   { to: '/admin/avisos', label: 'Avisos', perm: 'broadcast', icon: <Megaphone className="h-4 w-4" /> },
   { to: '/admin/tarifas', label: 'Tarifas e regras', perm: 'pricing', icon: <Receipt className="h-4 w-4" /> },
   { to: '/admin/equipe', label: 'Equipe', perm: 'team', icon: <Users className="h-4 w-4" /> },

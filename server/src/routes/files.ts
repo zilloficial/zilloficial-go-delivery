@@ -65,7 +65,7 @@ export function fileRoutes(app: FastifyInstance): void {
     }
     if (bucket === 'banners') {
       const ok = user.role === 'admin' && (await tx(user.id, (db) =>
-        one<{ ok: boolean }>(db, `select public.has_admin_perm('banners') as ok`)))?.ok;
+        one<{ ok: boolean }>(db, `select (active and is_superadmin) as ok from public.my_admin()`)))?.ok;
       if (!ok) throw new ApiError(403, 'forbidden_permission', 'Você não tem permissão para esta ação.');
     }
 

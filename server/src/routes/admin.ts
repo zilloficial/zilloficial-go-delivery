@@ -20,9 +20,8 @@ import { pagination, parseBody, uuidParam } from './helpers';
  *  - Equipe: convite gera um link único (/admin/convite/<token>, 7 dias) que o
  *    superadmin copia e envia; a pessoa define a própria senha ao abrir.
  */
-type Perm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing' | 'promotions'
-  | 'banners' | 'broadcast' | 'settings' | 'audit' | 'team';
-const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'promotions', 'banners', 'broadcast', 'settings', 'audit', 'team'] as const;
+type Perm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing' | 'broadcast' | 'settings' | 'audit' | 'team';
+const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'broadcast', 'settings', 'audit', 'team'] as const;
 
 function adminTx<T>(req: FastifyRequest, perm: Perm | null, fn: (db: PoolClient) => Promise<T>): Promise<T> {
   return tx(req.user!.id, async (db) => {
@@ -239,7 +238,7 @@ export function adminRoutes(app: FastifyInstance): void {
       deliveries: await adminTx(req, 'deliveries', (db) => query(db,
         `select d.id, d.code, d.status, d.created_at, d.delivered_at, d.pickup_name, d.recipient_name, d.recipient_phone,
            d.dropoff_address, d.dropoff_number, d.dropoff_district, d.package_category, d.distance_m, d.price_total_cents,
-           d.platform_fee_cents, d.courier_payout_cents, d.discount_cents, d.payment_method, d.proof_method, d.cancel_reason,
+           d.platform_fee_cents, d.courier_payout_cents, d.payment_method, d.proof_method, d.cancel_reason,
            d.courier_id, cp.full_name as courier_name
          from public.deliveries d left join public.profiles cp on cp.id = d.courier_id
          order by d.created_at desc limit $1 offset $2`, [limit, offset])),
@@ -300,34 +299,6 @@ export function adminRoutes(app: FastifyInstance): void {
     const key = String((req.params as { key: string }).key).slice(0, 60);
     const b = parseBody(z.object({ value: z.number() }), req);
     await adminTx(req, null, (db) => query(db, 'select public.admin_update_setting($1, $2::jsonb)', [key, JSON.stringify(b.value)]));
-    return { ok: true };
-  });
-
-  // ------------------------------------------------------------ promoções
-  app.get('/admin/promotions', admin, async (req) => ({
-    promotions: await adminTx(req, 'promotions', (db) => query(db,
-      `select pr.*, public.promotion_uses(pr.id) as uses,
-         (select coalesce(sum(discount_cents), 0) from public.deliveries d where d.promotion_id = pr.id and d.status not in ('cancelled', 'payment_failed'))::bigint as discount_total_cents
-       from public.promotions pr order by pr.created_at desc`)),
-  }));
-  app.post('/admin/promotions', admin, async (req) => {
-    const b = parseBody(z.record(z.unknown()), req);
-    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_save_promotion($1::jsonb) as id', [JSON.stringify(b)]));
-    return { id: row?.id };
-  });
-
-  // ------------------------------------------------------------ banners
-  app.get('/admin/banners', admin, async (req) => ({
-    banners: await adminTx(req, 'banners', (db) => query(db, 'select * from public.banners order by sort, created_at desc')),
-  }));
-  app.post('/admin/banners', admin, async (req) => {
-    const b = parseBody(z.record(z.unknown()), req);
-    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_save_banner($1::jsonb) as id', [JSON.stringify(b)]));
-    return { id: row?.id };
-  });
-  app.delete('/admin/banners/:id', admin, async (req) => {
-    const id = uuidParam(req);
-    await adminTx(req, null, (db) => query(db, 'select public.admin_delete_banner($1)', [id]));
     return { ok: true };
   });
 

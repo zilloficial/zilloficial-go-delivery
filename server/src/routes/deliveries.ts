@@ -65,7 +65,6 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       pickup: z.object({ lat: z.number(), lng: z.number() }),
       dropoff: z.object({ lat: z.number(), lng: z.number() }),
-      coupon: z.string().trim().max(30).optional(),
     }), req);
     if (!validLatLng(b.pickup) || !validLatLng(b.dropoff)) {
       throw new ApiError(400, 'invalid_points', 'Pontos de coleta/entrega inválidos.');
@@ -95,20 +94,11 @@ export function deliveryRoutes(app: FastifyInstance): void {
          route.polyline, settings.id,
          JSON.stringify({ ...settings, breakdown: price, route_source: route.source }),
          price.total_cents, price.platform_fee_cents, price.courier_payout_cents]));
-    // Cupom (opcional): validado e aplicado no banco; se inválido, a cotação segue sem desconto
-    let coupon_error: string | null = null;
-    if (b.coupon) {
-      try {
-        await tx(uid, (db) => query(db, 'select public.quote_apply_promotion($1, $2)', [inserted!.id, b.coupon]));
-      } catch (e) {
-        coupon_error = e instanceof ApiError ? e.code : 'promotion_not_applicable';
-      }
-    }
     const quote = await tx(uid, (db) =>
       one(db,
-        `select id, distance_m, duration_s, route_polyline, total_cents, original_total_cents, discount_cents, expires_at
+        `select id, distance_m, duration_s, route_polyline, total_cents, expires_at
          from public.delivery_quotes where id = $1`, [inserted!.id]));
-    return { quote: { ...quote, route_source: route.source }, coupon_error };
+    return { quote: { ...quote, route_source: route.source } };
   });
 
   // Cria a entrega a partir da cotação. Com Asaas: gera a cobrança (busca só
@@ -132,7 +122,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
       const quote = await one<Record<string, unknown> & { expires_at: Date; total_cents: number }>(
         db, 'select * from public.delivery_quotes where id = $1 and merchant_id = $2', [b.quote_id, uid]);
       if (!quote) throw new ApiError(404, 'quote_not_found', 'Cotação não encontrada.');
-      if (new Date(quote.expires_at).getTime() < Date.now()) {
+      if (quote.promotion_id || Number(quote.discount_cents) > 0 || new Date(quote.expires_at).getTime() < Date.now()) {
         throw new ApiError(410, 'quote_expired', 'A cotação expirou. Calcule novamente.');
       }
       if (b.proof_method === 'code' && !whatsappConfigured()) {
@@ -173,8 +163,8 @@ export function deliveryRoutes(app: FastifyInstance): void {
            dropoff_city, dropoff_state, dropoff_reference, dropoff_lat, dropoff_lng,
            package_category, package_size, package_notes, merchant_order_number, proof_method,
            distance_m, duration_s, route_polyline, price_total_cents, platform_fee_cents, courier_payout_cents,
-           pricing_snapshot, payment_method, promotion_id, discount_cents)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32,$33,$34)
+           pricing_snapshot, payment_method)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32)
          returning id, code`,
         [uid, quote.id, b.pickup.name, b.pickup.phone ?? null, b.pickup.address, quote.pickup_lat, quote.pickup_lng,
          b.pickup.notes ?? null, b.recipient.name, b.recipient.phone, b.dropoff.address, b.dropoff.number,
@@ -182,8 +172,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
          b.dropoff.state?.toUpperCase() ?? null, b.dropoff.reference ?? null, quote.dropoff_lat, quote.dropoff_lng,
          b.package.category, b.package.size, b.package.notes ?? null, b.package.order_number ?? null, b.proof_method,
          quote.distance_m, quote.duration_s, quote.route_polyline, quote.total_cents, quote.platform_fee_cents,
-         quote.courier_payout_cents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
-         quote.promotion_id ?? null, quote.discount_cents ?? 0]);
+         quote.courier_payout_cents, JSON.stringify(quote.pricing_snapshot), b.payment_method]);
       await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
       await query(db,
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,

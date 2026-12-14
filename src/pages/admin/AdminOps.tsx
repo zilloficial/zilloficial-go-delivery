@@ -12,7 +12,7 @@ import { AdminPage } from './AdminLayout';
 interface DRow {
   id: string; code: string; status: string; created_at: string; delivered_at: string | null; pickup_name: string; recipient_name: string; recipient_phone: string;
   dropoff_address: string; dropoff_number: string; dropoff_district: string; package_category: string; distance_m: number; price_total_cents: number;
-  platform_fee_cents: number; courier_payout_cents: number; discount_cents: number; payment_method: string; proof_method: string; cancel_reason: string | null;
+  platform_fee_cents: number; courier_payout_cents: number; payment_method: string; proof_method: string; cancel_reason: string | null;
   courier_id: string | null; courier_name: string | null;
 }
 const tone = (s: string) => (s === 'delivered' || s === 'returned' ? 'green' : s === 'cancelled' || s === 'payment_failed' ? 'red' : s === 'no_courier' ? 'yellow' : 'orange');
@@ -48,7 +48,6 @@ function DeliverySheet({ d, onClose, onDone }: { d: DRow | null; onClose: () => 
         <Stat label="Motoboy recebe" value={brl(d.courier_payout_cents)} />
         <Stat label="GO recebe" value={brl(d.platform_fee_cents)} />
       </div>
-      {d.discount_cents > 0 && <p className="mt-2 text-xs text-brand-muted">Cupom aplicado: −{brl(d.discount_cents)}</p>}
       <div className="mt-4 space-y-1.5 text-sm">
         <p><span className="text-brand-muted">Coleta:</span> {d.pickup_name}</p>
         <p><span className="text-brand-muted">Destino:</span> {d.recipient_name} · {maskPhone(d.recipient_phone)} · {d.dropoff_address}, {d.dropoff_number} - {d.dropoff_district}</p>
@@ -94,10 +93,10 @@ export function AdminDeliveries() {
   return (
     <AdminPage title="Entregas" subtitle="Atualiza a cada 15 segundos · últimas 500"
       actions={<Button variant="outline" size="sm" disabled={!list.length} onClick={() => downloadCSV('entregas.csv',
-        ['Código', 'Data', 'Status', 'Lojista', 'Destinatário', 'Bairro', 'Total', 'Motoboy', 'GO', 'Desconto'],
+        ['Código', 'Data', 'Status', 'Lojista', 'Destinatário', 'Bairro', 'Total', 'Motoboy', 'GO'],
         list.map((d) => [d.code, dateTime(d.created_at), STATUS_LABEL[d.status], d.pickup_name, d.recipient_name, d.dropoff_district,
           (d.price_total_cents / 100).toFixed(2).replace('.', ','), (d.courier_payout_cents / 100).toFixed(2).replace('.', ','),
-          (d.platform_fee_cents / 100).toFixed(2).replace('.', ','), (d.discount_cents / 100).toFixed(2).replace('.', ',')]))}><FileSpreadsheet className="h-4 w-4" />CSV</Button>}>
+          (d.platform_fee_cents / 100).toFixed(2).replace('.', ',')]))}><FileSpreadsheet className="h-4 w-4" />CSV</Button>}>
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <Input placeholder="Buscar por código, lojista, cliente ou bairro" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-sm" />
         <Chips value={filter} onChange={setFilter} options={[{ value: 'active', label: 'Em andamento' }, { value: 'done', label: 'Concluídas' }, { value: 'cancelled', label: 'Canceladas' }, { value: 'all', label: 'Todas' }]} />

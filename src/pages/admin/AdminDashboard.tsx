@@ -12,7 +12,7 @@ import { AdminPage } from './AdminLayout';
 
 interface Dash {
   deliveries_today: number; active_now: number; searching_now: number; gmv_today: number; gmv_month: number; revenue_today: number;
-  revenue_month: number; discounts_month: number; couriers_online: number; couriers_pending: number; couriers_total: number;
+  revenue_month: number; couriers_online: number; couriers_pending: number; couriers_total: number;
   merchants_total: number; refunds_pending: number; series: { day: string; deliveries: number; revenue: number }[];
 }
 interface Online { courier_id: string; full_name: string; lat: number; lng: number; recorded_at: string; busy: boolean }
@@ -56,7 +56,7 @@ export default function AdminDashboard() {
             <Kpi icon={<Package className="h-4 w-4" />} label="Entregas hoje" value={d.deliveries_today} to="/admin/entregas" />
             <Kpi icon={<Radar className="h-4 w-4" />} label="Em andamento" value={d.active_now} hint={`${d.searching_now} procurando entregador`} to="/admin/entregas" />
             <Kpi icon={<Wallet className="h-4 w-4" />} label="Faturado hoje" value={brl(d.gmv_today)} hint={`Mês: ${brl(d.gmv_month)}`} />
-            <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Receita GO hoje" value={brl(d.revenue_today)} hint={`Mês: ${brl(d.revenue_month)} · descontos ${brl(d.discounts_month)}`} />
+            <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Receita GO hoje" value={brl(d.revenue_today)} hint={`Mês: ${brl(d.revenue_month)}`} />
             <Kpi icon={<Bike className="h-4 w-4" />} label="Motoboys online" value={d.couriers_online} hint={`${d.couriers_total} aprovados`} to="/admin/motoboys" />
             <Kpi icon={<Clock className="h-4 w-4" />} label="Aguardando aprovação" value={d.couriers_pending} to="/admin/motoboys" />
             <Kpi icon={<Store className="h-4 w-4" />} label="Lojistas" value={d.merchants_total} to="/admin/lojistas" />

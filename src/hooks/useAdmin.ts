@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { apiGet } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 
-export type AdminPerm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing' | 'promotions' | 'banners' | 'broadcast' | 'settings' | 'audit' | 'team';
+export type AdminPerm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing' | 'broadcast' | 'settings' | 'audit' | 'team';
 
 export const PERM_LABEL: Record<AdminPerm, string> = {
   dashboard: 'Visão geral', couriers: 'Motoboys', merchants: 'Lojistas', deliveries: 'Entregas', finance: 'Financeiro',
-  pricing: 'Tarifas', promotions: 'Promoções', banners: 'Banners', broadcast: 'Avisos', settings: 'Configurações',
+  pricing: 'Tarifas', broadcast: 'Avisos', settings: 'Configurações',
   audit: 'Auditoria', team: 'Equipe',
 };
 export const ALL_PERMS = Object.keys(PERM_LABEL) as AdminPerm[];

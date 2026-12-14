@@ -173,7 +173,7 @@ export function AdminTeam() {
   const saveMember = async () => {
     if (!edit) return;
     setBusy(true); setMsg(null);
-    try { await apiPatch(`/admin/members/${edit.user_id}`, { permissions: edit.permissions, is_superadmin: edit.is_superadmin, active: edit.active }); setEdit(null); load(); }
+    try { await apiPatch(`/admin/members/${edit.user_id}`, { permissions: edit.permissions.filter(p => ALL_PERMS.includes(p)), is_superadmin: edit.is_superadmin, active: edit.active }); setEdit(null); load(); }
     catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(false);
   };
@@ -190,7 +190,7 @@ export function AdminTeam() {
               <p className="font-semibold">{m.full_name} {m.user_id === profile?.id && <span className="text-xs text-brand-muted">(você)</span>}</p>
               <p className="truncate text-xs text-brand-muted">{m.email}</p>
               <div className="mt-1 flex flex-wrap gap-1">
-                {m.is_superadmin ? <Badge tone="dark"><ShieldCheck className="h-3 w-3" />Superadmin · acesso total</Badge> : m.permissions.map((p) => <Badge key={p} tone="orange">{PERM_LABEL[p]}</Badge>)}
+                {m.is_superadmin ? <Badge tone="dark"><ShieldCheck className="h-3 w-3" />Superadmin · acesso total</Badge> : m.permissions.filter(p => ALL_PERMS.includes(p)).map((p) => <Badge key={p} tone="orange">{PERM_LABEL[p]}</Badge>)}
                 {!m.active && <Badge tone="red">Desativado</Badge>}
               </div>
             </div>
