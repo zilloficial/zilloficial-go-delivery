@@ -1,18 +1,15 @@
-import { randomUUID } from 'node:crypto';
 /// <reference types="vitest" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 
-const releaseId = randomUUID();
+// Versão do app embutida no build (src/lib/version.ts), sempre a do package.json.
+const appVersion = JSON.parse(readFileSync(path.resolve(__dirname, './package.json'), 'utf8')).version as string;
+
 export default defineConfig({
-  define: { 'import.meta.env.GO_BUILD': JSON.stringify(releaseId) },
-  plugins: [react(), {
-    name: 'go-version',
-    generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'go-version.json', source: JSON.stringify({ id: releaseId }) });
-    },
-  }],
+  plugins: [react()],
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

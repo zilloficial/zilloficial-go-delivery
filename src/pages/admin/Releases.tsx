@@ -76,7 +76,7 @@ function SplashEditor() {
     try {
       if (slot && file) {
         setMsg('Enviando…');
-        const path = await uploadFile('banners', file.name, file, { compress: false });
+        const path = await uploadFile('splash', file.name, file, { compress: false });
         setImages({ ...images, [slot]: path });
         setMsg('Confira a prévia antes de atualizar.');
       } else {
@@ -91,7 +91,7 @@ function SplashEditor() {
     <p className="text-sm">Use JPG, PNG ou WebP. A atualização das imagens é independente da publicação do código.</p>
     {images && <fieldset disabled={busy} className="grid gap-4 md:grid-cols-3">
       {(Object.keys(labels) as Slot[]).map(slot => {
-        const url = publicUrl('banners', images[slot]);
+        const url = publicUrl('splash', images[slot]);
         return <div key={slot} className="min-w-0 space-y-2">
           <strong>{labels[slot]}</strong>
           <div className="grid h-44 place-items-center rounded-xl bg-black text-sm text-white">

@@ -21,8 +21,9 @@ import { pagination, parseBody, uuidParam } from './helpers';
  *  - Equipe: convite gera um link único (/admin/convite/<token>, 7 dias) que o
  *    superadmin copia e envia; a pessoa define a própria senha ao abrir.
  */
-type Perm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing' | 'broadcast' | 'settings' | 'audit' | 'team';
-const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'broadcast', 'settings', 'audit', 'team'] as const;
+type Perm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing'
+  | 'broadcast' | 'settings' | 'audit' | 'team' | 'releases';
+const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'broadcast', 'settings', 'audit', 'team', 'releases'] as const;
 
 function adminTx<T>(req: FastifyRequest, perm: Perm | null, fn: (db: PoolClient) => Promise<T>): Promise<T> {
   return tx(req.user!.id, async (db) => {
@@ -147,7 +148,7 @@ export function adminRoutes(app: FastifyInstance): void {
     const images = z.object({ mobile: path, tablet: path, desktop: path }).parse(req.body);
     await adminTx(req, null, async db => {
       for (const file of Object.values(images)) {
-        if (file && !await one(db, "select id from public.files where bucket='banners' and path=$1 and mime in ('image/jpeg','image/png','image/webp')", [file]))
+        if (file && !await one(db, "select id from public.files where bucket='splash' and path=$1 and mime in ('image/jpeg','image/png','image/webp')", [file]))
           throw new ApiError(400, 'invalid_image', 'Imagem inválida.');
       }
       await query(db, `insert into public.go_splash(images, updated_by) values ($1::jsonb, $2)
@@ -171,59 +172,6 @@ export function adminRoutes(app: FastifyInstance): void {
     req.log.info({ actor: req.user!.id, base, head }, 'GO: versão aprovada');
     return result;
   });
-
-  app.get('/admin/dashboard', admin, async (req) => {
-    const tz = String((req.query as Record<string, string>).tz ?? 'America/Cuiaba').slice(0, 60);
-    return adminTx(req, null, async (db) => (await one<{ d: unknown }>(db, 'select public.admin_dashboard($1) as d', [tz]))!.d);
-  });
-
-  app.get('/admin/online-couriers', admin, async (req) => ({
-    couriers: await adminTx(req, 'couriers', (db) => query(db,
-      `select c.id as courier_id, p.full_name, l.lat, l.lng, l.recorded_at,
-         exists (select 1 from public.deliveries d where d.courier_id = c.id and public.is_active_status(d.status)) as busy
-       from public.couriers c join public.profiles p on p.id = c.id join public.courier_locations l on l.courier_id = c.id
-       where c.is_online`)),
-  }));
-
-  // ------------------------------------------------------------ motoboys
-  app.get('/admin/couriers', admin, async (req) => ({
-    couriers: await adminTx(req, 'couriers', (db) => query(db,
-      `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
-         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
-         (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
-         (select row_to_json(w) from (select available_cents, pending_cents from public.wallets where courier_id = c.id) w) as wallet
-       from public.couriers c join public.profiles p on p.id = c.id
-       where p.deleted_at is null order by c.created_at desc limit 2000`)),
-  }));
-
-  app.get('/admin/couriers/:id/documents', admin, async (req) => {
-    const id = uuidParam(req);
-    return { documents: await adminTx(req, 'couriers', (db) => query(db,
-      `select doc_type, storage_path, cnh_expires_at, status, created_at from public.courier_documents
-       where courier_id = $1 order by created_at desc`, [id])) };
-  });
-
-  app.post('/admin/couriers/:id/decision', admin, async (req) => {
-    const id = uuidParam(req);
-    const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);
-    await adminTx(req, null, (db) => query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, b.status, b.notes ?? null]));
-    return { ok: true };
-  });
-
-  // ------------------------------------------------------------ lojistas
-  app.get('/admin/merchants', admin, async (req) => ({
-    merchants: await adminTx(req, 'merchants', (db) => query(db,
-      `select m.id, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
-         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
-         (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
-            where merchant_id = m.id and is_default) a) as address,
-         (select count(*) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::int as deliveries_done,
-         (select coalesce(sum(d.price_total_cents), 0) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::bigint as deliveries_total_cents
-       from public.merchants m join public.profiles p on p.id = m.id
-       where p.deleted_at is null order by m.created_at desc limit 2000`)),
-  }));
 
   const person = z.object({
     role: z.enum(['merchant','courier']),
@@ -296,6 +244,70 @@ export function adminRoutes(app: FastifyInstance): void {
     return {ok:true};
   });
 
+
+  app.get('/admin/dashboard', admin, async (req) => {
+    const tz = String((req.query as Record<string, string>).tz ?? 'America/Cuiaba').slice(0, 60);
+    return adminTx(req, null, async (db) => (await one<{ d: unknown }>(db, 'select public.admin_dashboard($1) as d', [tz]))!.d);
+  });
+
+  app.get('/admin/online-couriers', admin, async (req) => ({
+    couriers: await adminTx(req, 'couriers', (db) => query(db,
+      `select c.id as courier_id, p.full_name, l.lat, l.lng, l.recorded_at,
+         exists (select 1 from public.deliveries d where d.courier_id = c.id and public.is_active_status(d.status)) as busy
+       from public.couriers c join public.profiles p on p.id = c.id join public.courier_locations l on l.courier_id = c.id
+       where c.is_online`)),
+  }));
+
+  // ------------------------------------------------------------ motoboys
+  app.get('/admin/couriers', admin, async (req) => ({
+    couriers: await adminTx(req, 'couriers', (db) => query(db,
+      `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
+         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
+           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
+         (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
+         (select row_to_json(w) from (select available_cents, pending_cents from public.wallets where courier_id = c.id) w) as wallet
+       from public.couriers c join public.profiles p on p.id = c.id
+       where p.deleted_at is null order by c.created_at desc limit 2000`)),
+  }));
+
+  app.get('/admin/couriers/:id/documents', admin, async (req) => {
+    const id = uuidParam(req);
+    return { documents: await adminTx(req, 'couriers', (db) => query(db,
+      `select doc_type, storage_path, cnh_expires_at, status, created_at from public.courier_documents
+       where courier_id = $1 order by created_at desc`, [id])) };
+  });
+
+  app.post('/admin/couriers/:id/decision', admin, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);
+    await adminTx(req, null, (db) => query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, b.status, b.notes ?? null]));
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ lojistas
+  app.get('/admin/merchants', admin, async (req) => ({
+    merchants: await adminTx(req, 'merchants', (db) => query(db,
+      `select m.id, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
+         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
+           'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
+         (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
+            where merchant_id = m.id and is_default) a) as address,
+         (select count(*) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::int as deliveries_done,
+         (select coalesce(sum(d.price_total_cents), 0) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::bigint as deliveries_total_cents
+       from public.merchants m join public.profiles p on p.id = m.id
+       where p.deleted_at is null order by m.created_at desc limit 2000`)),
+  }));
+
+  app.post('/admin/users/:id/block', manager, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ blocked: z.boolean(), reason: z.string().max(300).nullable().optional() }), req);
+    await adminTx(req, null, async db => {
+      if (!await one(db,"select id from public.profiles where id=$1 and banned_at is null and suspended_until is null and deleted_at is null for update",[id]))
+        throw new ApiError(409,'managed_access','Use o controle de acesso do cadastro.');
+      await query(db, 'select public.admin_set_blocked($1, $2, $3)', [id, b.blocked, b.reason ?? null]);
+    });
+    return { ok: true };
+  });
 
   // ------------------------------------------------------------ entregas
   app.get('/admin/deliveries', admin, async (req) => {

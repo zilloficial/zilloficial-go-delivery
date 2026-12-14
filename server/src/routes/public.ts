@@ -22,4 +22,5 @@ export function publicRoutes(app: FastifyInstance): void {
     );
     return { pricing };
   });
+
 }

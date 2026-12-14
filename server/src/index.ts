@@ -15,6 +15,7 @@ import { eventRoutes } from './routes/events';
 import { fileRoutes } from './routes/files';
 import { merchantRoutes } from './routes/merchant';
 import { publicRoutes } from './routes/public';
+import { releaseRoutes } from './routes/releases';
 import { webhookRoutes } from './routes/webhooks';
 import { startWorkers } from './workers';
 
@@ -70,7 +71,7 @@ async function main(): Promise<void> {
   await app.register(multipart, { limits: { files: 1 } });
 
   app.addHook('onRequest', gate);
-  app.get('/access/check', async () => ({ ok: true }));
+  app.get('/access/check', async (_,reply) => { reply.header('Cache-Control','no-store'); return { ok: true }; });
   publicRoutes(app);
   authRoutes(app);
   accountRoutes(app);
@@ -81,6 +82,7 @@ async function main(): Promise<void> {
   fileRoutes(app);
   eventRoutes(app);
   adminRoutes(app);
+  releaseRoutes(app);
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await runMigrations((m) => app.log.info(m));

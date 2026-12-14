@@ -6,7 +6,8 @@ Legenda: ✅ validado por teste automatizado · 🟢 implementado e verificado (
 - 🟢 Landing page, splash (fundo preto, logo animada, slogan), boas-vindas com mascote
 - 🟢 Logo e mascote oficiais (recortes sem alteração do desenho), paleta e tipografia da marca
 - 🟢 Responsivo (celular, tablet, desktop), navegação inferior fixa, bottom sheets
-- 🟢 PWA: manifest, ícones oficiais, service worker sem cache de dados, tela offline, aviso de nova versão, instalação Android e instruções no iPhone
+- 🟢 PWA: manifest, ícones oficiais, service worker sem cache de dados, tela offline, instalação Android e instruções no iPhone
+- 🟢 Publicação de versão controlada pelo painel (Admin › Versão do app): prepara a próxima versão em preview só para a equipe e o aviso "Nova versão disponível" só aparece aos usuários depois do clique em "Publicar versão"; funcionalidades novas podem ficar atrás de `useFeatureReleased('x.y.z')` até a publicação
 - 🟢 Estados vazios elegantes e valores zerados reais (sem números inventados)
 
 ## Autenticação e segurança
@@ -66,7 +67,6 @@ Legenda: ✅ validado por teste automatizado · 🟢 implementado e verificado (
 - ✅ Motoboys: documentos, aprovar/reprovar com motivo, bloquear · Lojistas: dados, volume, bloquear
 - ✅ Entregas: lista, linha do tempo, comprovante, cancelamento pela equipe com estorno, CSV
 - ✅ Financeiro: pagamentos, estornos, repasses, comissão do mês, saldos a repassar
-- ✅ Promoções (cupons) com desconto limitado à comissão: o motoboy sempre recebe cheio
-- ✅ Banners por público no app do lojista, do motoboy e na landing · avisos em massa
+- ✅ Avisos em massa para lojistas e motoboys
 - ✅ Tarifas com simulação e histórico · configurações de operação · auditoria
 - ✅ Conta bloqueada não opera e perde as sessões abertas

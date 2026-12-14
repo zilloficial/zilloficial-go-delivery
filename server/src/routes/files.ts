@@ -63,12 +63,9 @@ export function fileRoutes(app: FastifyInstance): void {
     if ((bucket === 'courier-documents' || bucket === 'delivery-proofs') && user.role !== 'courier') {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
     }
-    if (bucket === 'banners') {
-      const ok = user.role === 'admin' && (await tx(user.id, (db) =>
-        one<{ ok: boolean }>(db, `select (active and is_superadmin) as ok from public.my_admin()`)))?.ok;
-      if (!ok) throw new ApiError(403, 'forbidden_permission', 'Você não tem permissão para esta ação.');
-    }
 
+    if (bucket==='splash' && !(user.role==='admin' && await tx(user.id,db=>one(db,'select 1 where public.is_superadmin()'))))
+      throw new ApiError(403,'forbidden','Apenas o Super Admin pode trocar a abertura.');
     const data = await req.file({ limits: { fileSize: cfg.maxBytes, files: 1 } });
     if (!data) throw new ApiError(400, 'invalid_body', 'Envie um arquivo (multipart, campo "file").');
     const fields = data.fields as Record<string, { value?: unknown } | undefined>;

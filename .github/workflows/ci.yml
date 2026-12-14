@@ -23,6 +23,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci && npm run build
         working-directory: server
+      - run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-16 postgresql-16-postgis-3
+      - run: GO_ACCESS_TEST=1 bash server/tests/run.sh
 
   edge-functions:
     runs-on: ubuntu-24.04

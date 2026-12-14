@@ -122,7 +122,7 @@ export async function loadUser(db: Db, userId: string): Promise<AuthedUser | nul
     db,
     `select u.id, u.email, p.role from public.users u
      join public.profiles p on p.id = u.id
-     where u.id = $1 and u.deleted_at is null and p.deleted_at is null and p.blocked_at is null`,
+     where u.id = $1 and u.deleted_at is null and p.deleted_at is null and p.suspended_until is null and p.banned_at is null`,
     [userId],
   );
   return row ?? null;

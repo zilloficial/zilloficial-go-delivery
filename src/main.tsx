@@ -48,26 +48,4 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
-if (import.meta.env.PROD) {
-  let notified = false;
-  async function checkVersion() {
-    if (notified || document.hidden || !navigator.onLine) return;
-    try {
-      const res = await fetch('/go-version.json', { cache: 'no-store' });
-      if (!res.ok) return;
-      const { id } = await res.json();
-      if (!id || id === import.meta.env.GO_BUILD || notified) return;
-      notified = true;
-      const button = document.createElement('button');
-      button.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-[100] rounded-xl bg-brand-orange px-4 py-3 text-sm font-bold text-white shadow-lg';
-      button.textContent = 'Nova versão disponível · Recarregar';
-      button.onclick = () => location.reload();
-      document.body.append(button);
-    } catch { /* Tentar novamente ao reconectar. */ }
-  }
-  setInterval(checkVersion, 120000);
-  window.addEventListener('online', checkVersion);
-  document.addEventListener('visibilitychange', checkVersion);
-}
-
 window.addEventListener('beforeinstallprompt', event => event.preventDefault());

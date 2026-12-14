@@ -106,7 +106,6 @@ export default function Landing() {
         </div>
       </section>
 
-
       {/* COMO FUNCIONA */}
       <section id="como-funciona" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
         <motion.div {...fade} className="max-w-2xl">

@@ -25,8 +25,9 @@
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:db": "bash tests/run.sh",
-    "test:api": "node tests/api_smoke.mjs"
+    "test:api": "node tests/api_smoke.mjs",
+    "test:unit": "npm run build && node --test tests/version_test.mjs"
   },
   "type": "commonjs",
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

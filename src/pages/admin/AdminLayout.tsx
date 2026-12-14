@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  CloudUpload, Bike, Gauge, History, LogOut, Megaphone, Package, Receipt, Settings2, Store, Users, Wallet,
+  Bike, Gauge, History, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet,
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { FullScreenLoader } from '@/components/layout';
@@ -21,6 +21,7 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
   { to: '/admin/equipe', label: 'Equipe', perm: 'team', icon: <Users className="h-4 w-4" /> },
   { to: '/admin/configuracoes', label: 'Configurações', perm: 'settings', icon: <Settings2 className="h-4 w-4" /> },
   { to: '/admin/auditoria', label: 'Auditoria', perm: 'audit', icon: <History className="h-4 w-4" /> },
+  { to: '/admin/versao', label: 'Versão do app', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
 ];
 
 export default function AdminLayout() {
@@ -31,7 +32,7 @@ export default function AdminLayout() {
     return <div className="grid min-h-dvh place-items-center p-6 text-center"><div><h1 className="text-xl font-bold">Acesso da equipe desativado</h1><button onClick={signOut} className="mt-4 font-semibold text-brand-orange">Sair</button></div></div>;
   }
   const items = NAV.filter((n) => can(n.perm));
-  if (info.is_superadmin) items.push({ to: '/admin/atualizacoes', label: 'Atualizações', perm: 'settings', icon: <CloudUpload className="h-4 w-4" /> });
+  if (info.is_superadmin) items.push({ to: '/admin/atualizacoes', label: 'Código e abertura', perm: 'releases', icon: <Rocket className="h-4 w-4" /> });
   const link = (n: (typeof NAV)[number], mobile = false) => (
     <NavLink key={n.to} to={n.to} end={n.to === '/admin'}
       className={({ isActive }) => cn('flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',

@@ -1,4 +1,5 @@
--- Painel administrativo, promoções e banners no backend próprio.
+-- Painel administrativo no backend próprio (tabelas antigas de promoções/banners
+-- continuam no banco sem rotas; a área nova é a publicação de versão).
 -- O usuário da "requisição" é definido como a API faz: set_config('app.user_id', ...).
 \set ON_ERROR_STOP 1
 set search_path = public;
@@ -143,5 +144,12 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000f2');
 select admin_cancel_delivery(:'pd1', 'Pedido duplicado');
 select pg_temp.ok((select status from deliveries where id = :'pd1') = 'cancelled', 'equipe cancela entrega com motivo');
 select pg_temp.ok(promotion_uses((select id from promotions where code = 'BEMVINDO')) = 0, 'entrega cancelada libera o uso do cupom');
+
+-- ===== Publicação de versão
+select pg_temp.ok((select published_version from app_releases where id = 1) = '1.0.0', 'versão publicada inicial semeada');
+select pg_temp.ok('releases' = any(public.admin_permission_list())
+  and not ('promotions' = any(public.admin_permission_list()))
+  and not ('banners' = any(public.admin_permission_list())), 'permissões: releases entra, promoções/banners saem');
+select pg_temp.expect_error($$update app_releases set preview_version = '1.1' where id = 1$$, 'app_releases_preview_version_check');
 
 \echo '✔ admin_test concluído'

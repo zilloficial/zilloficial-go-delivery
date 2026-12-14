@@ -17,7 +17,7 @@ export default function Splash() {
     apiGet<{ images: Record<string, string | null> }>('/public/splash', { auth: false })
       .then(({ images }) => {
         const slot = innerWidth < 768 ? 'mobile' : innerWidth < 1024 ? 'tablet' : 'desktop';
-        const url = publicUrl('banners', images[slot]);
+        const url = publicUrl('splash', images[slot]);
         if (!active || !url) return;
         const img = new Image();
         img.onload = () => { if (active) setArt(url); };

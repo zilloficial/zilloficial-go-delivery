@@ -5,6 +5,7 @@ import { apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { AdminPage } from './AdminLayout';
 
+// ======================= AVISOS
 export function AdminBroadcast() {
   const [audience, setAudience] = useState<'merchants' | 'couriers' | 'all'>('couriers');
   const [title, setTitle] = useState('');
@@ -23,7 +24,7 @@ export function AdminBroadcast() {
     <AdminPage title="Avisos" subtitle="Vai para a central de notificações e por push para quem ativou.">
       <div className="card max-w-xl space-y-4 p-5">
         <Field label="Para quem"><Chips value={audience} onChange={setAudience} options={[{ value: 'couriers', label: 'Motoboys' }, { value: 'merchants', label: 'Lojistas' }, { value: 'all', label: 'Todos' }]} /></Field>
-        <Field label="Título"><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Ex.: Alteração no horário de atendimento" /></Field>
+        <Field label="Título"><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Ex.: Horário de funcionamento" /></Field>
         <Field label="Mensagem"><Textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={500} /></Field>
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         <Button size="lg" loading={busy} disabled={title.trim().length < 3 || body.trim().length < 3} onClick={send}><Megaphone className="h-4 w-4" />Enviar aviso</Button>
