@@ -25,6 +25,7 @@ const CourierDeliveries = lazy(() => import('@/pages/courier/CourierDeliveries')
 const CourierEarnings = lazy(() => import('@/pages/courier/CourierEarnings'));
 const CourierProfile = lazy(() => import('@/pages/courier/CourierProfile'));
 const Notifications = lazy(() => import('@/pages/shared/Notifications'));
+const Releases = lazy(() => import('@/pages/admin/Releases'));
 const AdminLayout = lazy(() => import('@/pages/admin/AdminLayout'));
 const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
 const AdminFirstAccess = lazy(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminFirstAccess })));
@@ -91,6 +92,7 @@ function AppRoutes() {
             <Route path="/admin/financeiro" element={<RequirePerm perm="finance"><AdminFinance /></RequirePerm>} />
             <Route path="/admin/promocoes" element={<RequirePerm perm="promotions"><AdminPromotions /></RequirePerm>} />
             <Route path="/admin/banners" element={<RequirePerm perm="banners"><AdminBanners /></RequirePerm>} />
+            <Route path="/admin/atualizacoes" element={<Releases />} />
             <Route path="/admin/avisos" element={<RequirePerm perm="broadcast"><AdminBroadcast /></RequirePerm>} />
             <Route path="/admin/tarifas" element={<RequirePerm perm="pricing"><AdminPricing /></RequirePerm>} />
             <Route path="/admin/configuracoes" element={<RequirePerm perm="settings"><AdminSettings /></RequirePerm>} />

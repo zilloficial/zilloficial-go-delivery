@@ -1,10 +1,18 @@
+import { randomUUID } from 'node:crypto';
 /// <reference types="vitest" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
+const releaseId = randomUUID();
 export default defineConfig({
-  plugins: [react()],
+  define: { 'import.meta.env.GO_BUILD': JSON.stringify(releaseId) },
+  plugins: [react(), {
+    name: 'go-version',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'go-version.json', source: JSON.stringify({ id: releaseId }) });
+    },
+  }],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

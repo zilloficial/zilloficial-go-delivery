@@ -1,3 +1,4 @@
+import { publish, releases } from '../releases';
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
@@ -127,6 +128,28 @@ export function adminRoutes(app: FastifyInstance): void {
   // ------------------------------------------------------------ eu / visão geral
   app.get('/admin/me', admin, async (req) =>
     ({ admin: await adminTx(req, null, (db) => one(db, 'select * from public.my_admin()')) }));
+
+  async function requirePublisher(req: FastifyRequest) {
+    const user = await adminTx(req, null, db =>
+      one<{ active: boolean; is_superadmin: boolean }>(db, 'select * from public.my_admin()'));
+    if (!user?.active || !user.is_superadmin)
+      throw new ApiError(403, 'forbidden', 'Apenas o Super Admin pode gerenciar versões.');
+  }
+
+  app.get('/admin/releases', admin, async (req, reply) => {
+    await requirePublisher(req);
+    reply.header('Cache-Control', 'no-store');
+    return releases();
+  });
+
+  app.post('/admin/releases', admin, async req => {
+    await requirePublisher(req);
+    const sha = z.string().regex(/^[a-f0-9]{40}$/);
+    const { base, head } = z.object({ base: sha, head: sha }).parse(req.body);
+    const result = await publish(base, head);
+    req.log.info({ actor: req.user!.id, base, head }, 'GO: versão aprovada');
+    return result;
+  });
 
   app.get('/admin/dashboard', admin, async (req) => {
     const tz = String((req.query as Record<string, string>).tz ?? 'America/Cuiaba').slice(0, 60);
