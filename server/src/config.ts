@@ -26,7 +26,7 @@ export const config = {
   // de confirmação no signup (e o link no forgot-password).
   requireEmailConfirmation: env('REQUIRE_EMAIL_CONFIRMATION') === 'true',
   // Painel administrativo: primeiro acesso do superadmin (código de ativação apenas no ambiente)
-  superadminEmail: env('SUPERADMIN_EMAIL')?.toLowerCase() ?? 'zilglesio@gmail.com',
+  superadminEmail: env('SUPERADMIN_EMAIL')?.toLowerCase() ?? 'zilglezio@gmail.com',
   superadminSetupCode: env('SUPERADMIN_SETUP_CODE'),
   // Endereço público do app (links de convite da equipe)
   publicAppUrl: env('PUBLIC_APP_URL')?.replace(/\/$/, ''),
