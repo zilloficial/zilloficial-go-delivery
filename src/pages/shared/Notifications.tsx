@@ -1,0 +1,46 @@
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bell, CheckCheck } from 'lucide-react';
+import { EmptyState } from '@/components/brand';
+import { Page } from '@/components/layout';
+import { Button, Skeleton } from '@/components/ui';
+import { useNotifications } from '@/hooks/useNotifications';
+import { useAuth } from '@/context/AuthProvider';
+import { dateTime } from '@/lib/format';
+import { cn } from '@/lib/cn';
+
+export default function Notifications() {
+  const nav = useNavigate();
+  const { profile } = useAuth();
+  const { items, loading, unread, markAllRead } = useNotifications();
+  const base = profile?.role === 'courier' ? '/entregador' : '/lojista';
+  const open = (data: Record<string, string>) => {
+    if (!data?.delivery_id) return;
+    nav(profile?.role === 'courier' ? `${base}/entrega/${data.delivery_id}` : `${base}/entregas/${data.delivery_id}`);
+  };
+  return (
+    <div className="min-h-dvh bg-white">
+      <header className="mx-auto flex max-w-xl items-center gap-3 px-5 pb-3 pt-5 safe-top">
+        <button onClick={() => nav(-1)} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
+        <h1 className="flex-1 text-2xl font-bold">Notificações</h1>
+        {unread > 0 && <Button variant="ghost" size="sm" onClick={markAllRead}><CheckCheck className="h-4 w-4" />Marcar lidas</Button>}
+      </header>
+      <Page>
+        {loading ? <Skeleton className="h-40" /> : items.length === 0 ? <EmptyState title="Tudo em dia" text="Você ainda não tem notificações." /> : (
+          <div className="space-y-2">
+            {items.map((n) => (
+              <button key={n.id} onClick={() => open(n.data)} className={cn('flex w-full gap-3 rounded-2xl p-4 text-left', n.read_at ? 'bg-white' : 'bg-orange-50')}>
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white shadow-soft"><Bell className="h-4 w-4 text-brand-orange" /></div>
+                <div className="flex-1">
+                  <p className="font-semibold">{n.title}</p>
+                  <p className="text-sm text-brand-muted">{n.body}</p>
+                  <p className="mt-1 text-xs text-brand-muted">{dateTime(n.created_at)}</p>
+                </div>
+                {!n.read_at && <span className="mt-1 h-2.5 w-2.5 rounded-full bg-brand-orange" />}
+              </button>
+            ))}
+          </div>
+        )}
+      </Page>
+    </div>
+  );
+}

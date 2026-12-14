@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101010" />
+  <title>Sem conexão · GO Delivery</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #050505; color: #fff; font-family: Inter, system-ui, sans-serif; text-align: center; }
+    img { width: 96px; }
+    h1 { font-size: 22px; margin: 24px 0 8px; }
+    p { color: rgba(255,255,255,.65); margin: 0 24px; }
+    button { margin-top: 28px; border: 0; border-radius: 16px; padding: 14px 24px; font-weight: 700; font-size: 15px; color: #fff; background: linear-gradient(135deg, #FFC000, #FF6000); }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icons/icon-192.png" alt="GO Delivery" />
+    <h1>Você está sem conexão</h1>
+    <p>Verifique sua internet. O GO Delivery volta automaticamente quando a conexão retornar.</p>
+    <button onclick="location.reload()">Tentar novamente</button>
+  </main>
+  <script>window.addEventListener('online', () => location.reload());</script>
+</body>
+</html>

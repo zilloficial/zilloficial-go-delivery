@@ -1,0 +1,27 @@
+import { Link } from 'react-router-dom';
+import { ChevronRight, Package } from 'lucide-react';
+import { Badge } from './ui';
+import { brl, dateTime, STATUS_LABEL } from '@/lib/format';
+
+const tone = (s: string) =>
+  s === 'delivered' || s === 'returned' ? 'green' : s === 'cancelled' || s === 'payment_failed' ? 'red' : s === 'no_courier' ? 'yellow' : 'orange';
+
+export function DeliveryItem({ to, code, status, title, subtitle, amount, at }: { to: string; code: string; status: string; title: string; subtitle: string; amount: number; at: string }) {
+  return (
+    <Link to={to} className="flex items-center gap-3 rounded-2xl p-3 transition hover:bg-brand-bg">
+      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Package className="h-5 w-5" /></div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="truncate font-semibold">{title}</p>
+          <span className="text-[11px] text-brand-muted">{code}</span>
+        </div>
+        <p className="truncate text-xs text-brand-muted">{subtitle} · {dateTime(at)}</p>
+        <Badge tone={tone(status)} className="mt-1">{STATUS_LABEL[status] ?? status}</Badge>
+      </div>
+      <div className="text-right">
+        <p className="font-display font-bold">{brl(amount)}</p>
+        <ChevronRight className="ml-auto h-4 w-4 text-brand-muted" />
+      </div>
+    </Link>
+  );
+}

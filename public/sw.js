@@ -1,0 +1,70 @@
+/* GO Delivery — Service Worker
+ * - Cacheia SOMENTE o "app shell" (HTML, JS/CSS com hash, ícones). Nunca respostas da API/Supabase.
+ * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
+ * - Recebe Web Push e abre a tela certa ao tocar na notificação.
+ */
+const VERSION = 'go-v1';
+const SHELL = ['/offline.html', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return; // Supabase, Google, Asaas: sempre rede, nunca cache
+
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).catch(() => caches.match('/offline.html')));
+    return;
+  }
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+    e.respondWith(
+      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+        return res;
+      })),
+    );
+  }
+});
+
+self.addEventListener('push', (e) => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch { p = { title: 'GO Delivery', body: e.data && e.data.text() }; }
+  const urgent = p.type === 'new_offer';
+  e.waitUntil(self.registration.showNotification(p.title || 'GO Delivery', {
+    body: p.body || '',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/maskable-192.png',
+    tag: p.type === 'new_offer' ? 'offer' : p.id,
+    renotify: urgent,
+    requireInteraction: urgent,
+    vibrate: urgent ? [300, 120, 300, 120, 300] : [120],
+    data: p,
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  const id = d.data && d.data.delivery_id;
+  let url = '/app';
+  if (d.type === 'new_offer') url = '/entregador';
+  else if (id && String(d.type || '').startsWith('delivery_')) url = `/app?entrega=${id}`;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.navigate(url); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
+});

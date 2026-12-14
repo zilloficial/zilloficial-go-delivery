@@ -1,0 +1,35 @@
+project_id = "go-delivery"
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/nova-senha", "http://localhost:5173/entrar"]
+enable_signup = true
+
+[auth.email]
+enable_confirmations = true
+double_confirm_changes = true
+secure_password_change = true
+
+[auth.rate_limit]
+sign_in_sign_ups = 30
+token_verifications = 30
+email_sent = 4
+
+# Funções chamadas por terceiros: autenticação própria (token/assinatura), sem JWT do Supabase
+[functions.asaas-webhook]
+verify_jwt = false
+
+[functions.cron-jobs]
+verify_jwt = false
+
+[functions.send-push]
+verify_jwt = false
+
+[functions.login]
+verify_jwt = false
+
+[functions.capabilities]
+verify_jwt = false
+
+[functions.courier-verification]
+verify_jwt = false

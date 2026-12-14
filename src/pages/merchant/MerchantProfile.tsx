@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import { Camera, MapPin } from 'lucide-react';
+import { Avatar, BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
+import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
+import { LocationPicker } from '@/components/map/LocationPicker';
+import { useAuth } from '@/context/AuthProvider';
+import { useMerchant } from '@/hooks/useMerchant';
+import { supabase } from '@/lib/supabase';
+import { rpc } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
+import { publicUrl, uploadFile } from '@/lib/storage';
+import { isValidPhone, maskCEP, maskPhone, onlyDigits } from '@/lib/format';
+import type { LatLng } from '@/lib/geo';
+import { AccountSettings } from '../shared/AccountSettings';
+
+export default function MerchantProfile() {
+  const { profile, refreshProfile } = useAuth();
+  const { merchant, address, reload } = useMerchant();
+  const [form, setForm] = useState({ trade_name: '', business_phone: '', full_name: '', phone: '' });
+  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [addrOpen, setAddrOpen] = useState(false);
+
+  useEffect(() => {
+    if (merchant && profile) setForm({ trade_name: merchant.trade_name, business_phone: maskPhone(merchant.business_phone ?? ''), full_name: profile.full_name, phone: maskPhone(profile.phone ?? '') });
+  }, [merchant, profile]);
+
+  const save = async () => {
+    if (form.trade_name.trim().length < 2) return setMsg({ tone: 'red', text: 'Nome do estabelecimento inválido' });
+    if (form.phone && !isValidPhone(form.phone)) return setMsg({ tone: 'red', text: 'WhatsApp inválido' });
+    setSaving(true); setMsg(null);
+    const [a, b] = await Promise.all([
+      supabase.from('merchants').update({ trade_name: form.trade_name.trim(), business_phone: onlyDigits(form.business_phone) || null }).eq('id', profile!.id),
+      supabase.from('profiles').update({ full_name: form.full_name.trim(), phone: onlyDigits(form.phone) || null }).eq('id', profile!.id),
+    ]);
+    setSaving(false);
+    if (a.error || b.error) return setMsg({ tone: 'red', text: errorMessage(a.error ?? b.error) });
+    setMsg({ tone: 'green', text: 'Dados atualizados.' });
+    reload(); refreshProfile();
+  };
+
+  const onLogo = async (file?: File) => {
+    if (!file) return;
+    try {
+      const path = `${profile!.id}/logo-${Date.now()}.jpg`;
+      await uploadFile('merchant-logos', path, file);
+      await supabase.from('merchants').update({ logo_path: path }).eq('id', profile!.id);
+      reload();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+  };
+
+  return (
+    <div className="min-h-dvh bg-white">
+      <PageHeader title="Perfil" />
+      <Page>
+        <Card className="flex items-center gap-4">
+          <label className="relative cursor-pointer">
+            <Avatar url={publicUrl('merchant-logos', merchant?.logo_path)} name={merchant?.trade_name} size={72} />
+            <span className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full bg-brand-black text-white"><Camera className="h-3.5 w-3.5" /></span>
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => onLogo(e.target.files?.[0])} />
+          </label>
+          <div><p className="font-display text-lg font-bold">{merchant?.trade_name}</p><p className="text-sm text-brand-muted">{profile?.email}</p></div>
+        </Card>
+
+        <Card className="mt-4 space-y-4">
+          <Field label="Nome do estabelecimento"><Input value={form.trade_name} onChange={(e) => setForm({ ...form, trade_name: e.target.value })} /></Field>
+          <Field label="Telefone comercial"><Input value={form.business_phone} onChange={(e) => setForm({ ...form, business_phone: maskPhone(e.target.value) })} /></Field>
+          <Field label="Responsável"><Input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
+          <Field label="WhatsApp"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: maskPhone(e.target.value) })} /></Field>
+          {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+          <Button block loading={saving} onClick={save}>Salvar alterações</Button>
+        </Card>
+
+        <Card className="mt-4">
+          <div className="flex items-start gap-3">
+            <MapPin className="mt-0.5 h-5 w-5 text-brand-orange" />
+            <div className="flex-1">
+              <p className="font-semibold">Endereço de coleta padrão</p>
+              <p className="text-sm text-brand-muted">{address ? `${address.street}, ${address.number} - ${address.district}, ${address.city}/${address.state}` : 'Não cadastrado'}</p>
+            </div>
+          </div>
+          <Button variant="outline" block className="mt-3" onClick={() => setAddrOpen(true)}>{address ? 'Alterar endereço' : 'Cadastrar endereço'}</Button>
+        </Card>
+
+        <AccountSettings />
+      </Page>
+      <AddressSheet open={addrOpen} onClose={() => setAddrOpen(false)} initial={address ? { lat: address.lat, lng: address.lng } : null} onSaved={() => { setAddrOpen(false); reload(); }} />
+      <BottomNav items={merchantNav} action={{ to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
+    </div>
+  );
+}
+
+function AddressSheet({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial: LatLng | null; onSaved: () => void }) {
+  const [point, setPoint] = useState<LatLng | null>(initial);
+  const [f, setF] = useState({ cep: '', street: '', number: '', district: '', city: '', state: '', complement: '', reference: '' });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!point || onlyDigits(f.cep).length !== 8 || !f.street || !f.number || !f.district || !f.city || f.state.length !== 2) return setErr('Preencha todos os campos obrigatórios e marque no mapa.');
+    setBusy(true); setErr(null);
+    try {
+      await rpc('merchant_save_default_address', { p_cep: f.cep, p_street: f.street, p_number: f.number, p_district: f.district, p_city: f.city, p_state: f.state, p_complement: f.complement, p_reference: f.reference, p_lat: point.lat, p_lng: point.lng });
+      onSaved();
+    } catch (e) { setErr(errorMessage(e)); }
+    setBusy(false);
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Endereço de coleta" full>
+      <div className="space-y-3">
+        <LocationPicker value={point} onChange={setPoint} onPlace={(p) => setF((s) => ({ ...s, cep: maskCEP(p.cep), street: p.street, number: p.number, district: p.district, city: p.city, state: p.state }))} />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="CEP"><Input value={f.cep} onChange={(e) => setF({ ...f, cep: maskCEP(e.target.value) })} /></Field>
+          <Field label="Número"><Input value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></Field>
+        </div>
+        <Field label="Rua"><Input value={f.street} onChange={(e) => setF({ ...f, street: e.target.value })} /></Field>
+        <div className="grid grid-cols-[1fr_1fr_70px] gap-3">
+          <Field label="Bairro"><Input value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} /></Field>
+          <Field label="Cidade"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
+          <Field label="UF"><Input maxLength={2} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value.toUpperCase() })} /></Field>
+        </div>
+        <Field label="Complemento"><Input value={f.complement} onChange={(e) => setF({ ...f, complement: e.target.value })} /></Field>
+        <Field label="Ponto de referência"><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
+        {err && <Alert tone="red">{err}</Alert>}
+        <Button block size="lg" loading={busy} onClick={save}>Salvar como ponto padrão</Button>
+      </div>
+    </Sheet>
+  );
+}

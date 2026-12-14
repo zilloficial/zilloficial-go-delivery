@@ -1,0 +1,155 @@
+import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Loader2, X } from 'lucide-react';
+import { cn } from '@/lib/cn';
+
+// ---------------- Button
+const buttonVariants = cva(
+  'inline-flex items-center justify-center gap-2 font-semibold transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 select-none',
+  {
+    variants: {
+      variant: {
+        primary: 'bg-go-gradient text-white shadow-lift hover:brightness-105',
+        solid: 'bg-brand-orange text-white hover:bg-[#f05a00]',
+        dark: 'bg-brand-black text-white hover:bg-black',
+        outline: 'border border-black/10 bg-white text-brand-black hover:bg-brand-bg',
+        ghost: 'text-brand-black hover:bg-black/5',
+        danger: 'bg-red-50 text-red-600 hover:bg-red-100',
+      },
+      size: {
+        sm: 'h-9 rounded-xl px-3 text-sm',
+        md: 'h-12 rounded-2xl px-5 text-[15px]',
+        lg: 'h-14 rounded-2xl px-6 text-base',
+        icon: 'h-11 w-11 rounded-2xl',
+      },
+      block: { true: 'w-full' },
+    },
+    defaultVariants: { variant: 'primary', size: 'md' },
+  },
+);
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+  loading?: boolean;
+}
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ className, variant, size, block, loading, children, disabled, ...props }, ref) => (
+  <button ref={ref} className={cn(buttonVariants({ variant, size, block }), className)} disabled={disabled || loading} {...props}>
+    {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+    {children}
+  </button>
+));
+Button.displayName = 'Button';
+
+// ---------------- Inputs
+interface FieldProps { label?: string; error?: string | null; hint?: string; children: ReactNode; className?: string }
+export function Field({ label, error, hint, children, className }: FieldProps) {
+  return (
+    <div className={className}>
+      {label && <label className="label">{label}</label>}
+      {children}
+      {error ? <p className="mt-1 text-xs font-medium text-red-600">{error}</p> : hint ? <p className="mt-1 text-xs text-brand-muted">{hint}</p> : null}
+    </div>
+  );
+}
+
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
+  <input ref={ref} className={cn('input', className)} {...p} />
+));
+Input.displayName = 'Input';
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (
+  <textarea ref={ref} className={cn('input h-auto min-h-[88px] py-3', className)} {...p} />
+));
+Textarea.displayName = 'Textarea';
+
+export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(({ className, children, ...p }, ref) => (
+  <select ref={ref} className={cn('input appearance-none', className)} {...p}>{children}</select>
+));
+Select.displayName = 'Select';
+
+// ---------------- Card / Badge / Spinner / Skeleton
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('card p-5', className)}>{children}</div>;
+}
+
+const badgeTone: Record<string, string> = {
+  orange: 'bg-orange-50 text-brand-orange', green: 'bg-emerald-50 text-emerald-700', gray: 'bg-black/5 text-brand-muted',
+  red: 'bg-red-50 text-red-600', yellow: 'bg-amber-50 text-amber-700', dark: 'bg-brand-black text-white',
+};
+export function Badge({ tone = 'gray', children, className }: { tone?: keyof typeof badgeTone; children: ReactNode; className?: string }) {
+  return <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold', badgeTone[tone], className)}>{children}</span>;
+}
+
+export function Spinner({ className }: { className?: string }) {
+  return <Loader2 className={cn('h-6 w-6 animate-spin text-brand-orange', className)} />;
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn('animate-shimmer rounded-2xl bg-[linear-gradient(90deg,#f1f1f1,#fafafa,#f1f1f1)] bg-[length:200%_100%]', className)} />;
+}
+
+export function Stat({ label, value, icon }: { label: string; value: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="rounded-2xl bg-brand-bg p-3.5">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-brand-muted">{icon}{label}</div>
+      <div className="mt-1 font-display text-lg font-bold">{value}</div>
+    </div>
+  );
+}
+
+// ---------------- Bottom sheet
+export function Sheet({ open, onClose, title, children, full }: { open: boolean; onClose: () => void; title?: string; children: ReactNode; full?: boolean }) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div className="fixed inset-0 z-40 bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div
+            role="dialog" aria-modal="true"
+            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-[2rem] bg-white shadow-2xl', full ? 'h-[94dvh]' : 'max-h-[90dvh]')}
+            initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.4 }}
+            onDragEnd={(_, i) => { if (i.offset.y > 140) onClose(); }}
+          >
+            <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-black/10" />
+            <div className="flex items-center justify-between px-5 pb-2 pt-3">
+              <h3 className="text-lg font-bold">{title}</h3>
+              <button onClick={onClose} className="rounded-full p-2 hover:bg-black/5" aria-label="Fechar"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 pb-6 safe-bottom">{children}</div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// ---------------- Segmented / choice chips
+export function Chips<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: ReactNode }[] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((o) => (
+        <button type="button" key={o.value} onClick={() => onChange(o.value)}
+          className={cn('flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-sm font-medium transition',
+            value === o.value ? 'border-brand-orange bg-orange-50 text-brand-orange' : 'border-black/10 bg-white hover:bg-brand-bg')}>
+          {o.icon}{o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Steps({ total, current }: { total: number; current: number }) {
+  return (
+    <div className="flex gap-1.5">
+      {Array.from({ length: total }).map((_, i) => (
+        <div key={i} className={cn('h-1.5 flex-1 rounded-full transition-colors', i <= current ? 'bg-go-gradient' : 'bg-black/10')} />
+      ))}
+    </div>
+  );
+}
+
+export function Alert({ tone = 'orange', children, icon }: { tone?: 'orange' | 'red' | 'green' | 'gray'; children: ReactNode; icon?: ReactNode }) {
+  const t = { orange: 'bg-orange-50 text-orange-900', red: 'bg-red-50 text-red-700', green: 'bg-emerald-50 text-emerald-800', gray: 'bg-brand-bg text-brand-muted' }[tone];
+  return <div className={cn('flex gap-2.5 rounded-2xl p-3.5 text-sm', t)}>{icon}<div className="flex-1">{children}</div></div>;
+}

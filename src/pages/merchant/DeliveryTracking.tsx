@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { ArrowLeft, Check, Copy, ExternalLink, MessageCircle, Phone, RefreshCw, X } from 'lucide-react';
+import { Mascot } from '@/components/brand';
+import { Avatar, ErrorScreen, FullScreenLoader } from '@/components/layout';
+import { MapView, type MapMarker } from '@/components/map/MapView';
+import { Alert, Badge, Button, Card, Field, Sheet, Textarea } from '@/components/ui';
+import { supabase } from '@/lib/supabase';
+import { callFunction, rpc } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
+import { useSignedUrl } from '@/lib/storage';
+import { brl, CATEGORY_LABEL, dateTime, km, maskPhone, minutes, STATUS_LABEL, time } from '@/lib/format';
+import { haversine, whatsappLink, type LatLng } from '@/lib/geo';
+
+interface Delivery {
+  id: string; code: string; status: string; courier_id: string | null; created_at: string; pickup_name: string; pickup_address: string;
+  recipient_name: string; recipient_phone: string; dropoff_address: string; dropoff_number: string; dropoff_district: string;
+  package_category: string; distance_m: number; duration_s: number; route_polyline: string | null; price_total_cents: number;
+  payment_method: string; search_started_at: string | null; proof_method: string; cancel_reason: string | null; merchant_order_number: string | null;
+}
+interface Payment { id: string; status: string; method: string; pix_qr_code_base64: string | null; pix_copy_paste: string | null; invoice_url: string | null; receipt_url: string | null }
+interface HistoryRow { id: number; event: string; created_at: string; reason: string | null }
+interface CourierInfo { full_name: string; phone: string | null; avatar_path: string | null; vehicle: string | null; plate: string | null; color: string | null; lat: number | null; lng: number | null; location_at: string | null }
+
+const TIMELINE: { event: string; label: string }[] = [
+  { event: 'created', label: 'Solicitação criada' },
+  { event: 'searching', label: 'Procurando entregador' },
+  { event: 'courier_assigned', label: 'Entregador encontrado' },
+  { event: 'to_pickup', label: 'A caminho da coleta' },
+  { event: 'arrived_pickup', label: 'Chegou ao estabelecimento' },
+  { event: 'picked_up', label: 'Pedido coletado' },
+  { event: 'to_dropoff', label: 'A caminho do destino' },
+  { event: 'arrived_dropoff', label: 'Chegou ao destino' },
+  { event: 'delivered', label: 'Entrega concluída' },
+];
+
+function Radar({ startedAt }: { startedAt: string | null }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setElapsed(startedAt ? Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)) : 0), 1000);
+    return () => clearInterval(t);
+  }, [startedAt]);
+  return (
+    <div className="relative mx-auto grid h-56 w-56 place-items-center">
+      {[0, 0.8, 1.6].map((d) => (
+        <span key={d} className="absolute h-24 w-24 rounded-full border-2 border-brand-orange/60 animate-radar" style={{ animationDelay: `${d}s` }} />
+      ))}
+      <Mascot className="relative h-40" float />
+      <span className="absolute -bottom-2 rounded-full bg-brand-black px-3 py-1 font-mono text-sm text-white">
+        {String(Math.floor(elapsed / 60)).padStart(2, '0')}:{String(elapsed % 60).padStart(2, '0')}
+      </span>
+    </div>
+  );
+}
+
+export default function DeliveryTracking() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const [d, setD] = useState<Delivery | null>(null);
+  const [payment, setPayment] = useState<Payment | null>(null);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [courier, setCourier] = useState<CourierInfo | null>(null);
+  const [courierPos, setCourierPos] = useState<LatLng | null>(null);
+  const [points, setPoints] = useState<{ pickup: LatLng; dropoff: LatLng } | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('deliveries').select('*').eq('id', id).maybeSingle();
+    if (!data) { setNotFound(true); return; }
+    setD(data as Delivery);
+    const [{ data: p }, { data: h }, { data: pts }] = await Promise.all([
+      supabase.from('payments').select('*').eq('delivery_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      supabase.from('delivery_status_history').select('id, event, created_at, reason').eq('delivery_id', id).order('created_at'),
+      supabase.rpc('delivery_points', { p_delivery: id }),
+    ]);
+    setPayment(p as Payment | null);
+    setHistory((h as HistoryRow[]) ?? []);
+    const pt = (pts as { pickup_lat: number; pickup_lng: number; dropoff_lat: number; dropoff_lng: number }[])?.[0];
+    if (pt) setPoints({ pickup: { lat: pt.pickup_lat, lng: pt.pickup_lng }, dropoff: { lat: pt.dropoff_lat, lng: pt.dropoff_lng } });
+    if (data.courier_id) {
+      const { data: c } = await supabase.rpc('delivery_courier_info', { p_delivery: id });
+      const ci = (c as CourierInfo[])?.[0] ?? null;
+      setCourier(ci);
+      if (ci?.lat && ci?.lng) setCourierPos({ lat: ci.lat, lng: ci.lng });
+    } else { setCourier(null); setCourierPos(null); }
+  }, [id]);
+
+  useEffect(() => {
+    load();
+    const ch = supabase.channel(`tracking:${id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'deliveries', filter: `id=eq.${id}` }, () => load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `delivery_id=eq.${id}` }, () => load())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'delivery_status_history', filter: `delivery_id=eq.${id}` },
+        (p) => setHistory((h) => [...h, p.new as HistoryRow]))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'delivery_locations', filter: `delivery_id=eq.${id}` },
+        (p) => { const r = p.new as { lat: number; lng: number }; setCourierPos({ lat: r.lat, lng: r.lng }); })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [id, load]);
+
+  const proof = history.some((h) => h.event === 'delivered');
+  const [proofPath, setProofPath] = useState<string | null>(null);
+  useEffect(() => {
+    if (!proof || !d || d.proof_method !== 'photo') return;
+    supabase.from('delivery_proofs').select('storage_path').eq('delivery_id', d.id).maybeSingle().then(({ data }) => setProofPath(data?.storage_path ?? null));
+  }, [proof, d]);
+  const proofUrl = useSignedUrl('delivery-proofs', proofPath);
+  const avatarUrl = useSignedUrl('avatars', courier?.avatar_path);
+
+  const active = d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
+  const target = d && (['picked_up', 'arrived_dropoff'].includes(d.status) ? points?.dropoff : points?.pickup);
+  const eta = useMemo(() => {
+    if (!courierPos || !target) return null;
+    // previsão aproximada: distância restante a ~25 km/h em área urbana
+    return Math.round(haversine(courierPos, target) * 1.3 / 6.9);
+  }, [courierPos, target]);
+
+  if (notFound) return <ErrorScreen title="Entrega não encontrada" text="Ela pode ter sido removida ou não pertence à sua conta." />;
+  if (!d || !points) return <FullScreenLoader />;
+
+  const markers: MapMarker[] = [{ id: 'store', kind: 'store', position: points.pickup }, { id: 'dest', kind: 'dest', position: points.dropoff }];
+  if (active && courierPos) markers.push({ id: 'courier', kind: 'courier', position: courierPos });
+  const reached = new Set(history.map((h) => h.event));
+
+  const cancel = async (reason: string) => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await callFunction<{ refund: string }>('cancel-delivery', { delivery_id: d.id, reason });
+      setCancelOpen(false);
+      setMsg(r.refund === 'none' ? 'Entrega cancelada.' : 'Entrega cancelada. O estorno do pagamento foi solicitado.');
+      load();
+    } catch (e) { setMsg(errorMessage(e)); }
+    setBusy(false);
+  };
+  const act = async (fn: string) => {
+    setBusy(true); setMsg(null);
+    try { await rpc(fn, { p_delivery: d.id }); await load(); } catch (e) { setMsg(errorMessage(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="min-h-dvh bg-white">
+      <div className="relative">
+        <MapView center={points.pickup} markers={markers} polyline={d.route_polyline} className="h-[46dvh]" padding={70} />
+        <button onClick={() => nav(-1)} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft safe-top" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
+        <Badge tone="dark" className="absolute right-4 top-4">{d.code}</Badge>
+      </div>
+
+      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6">
+        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-black/10" />
+        <h1 className="text-2xl font-bold">{STATUS_LABEL[d.status]}</h1>
+        {msg && <div className="mt-3"><Alert tone="gray">{msg}</Alert></div>}
+
+        {/* PAGAMENTO */}
+        {d.status === 'awaiting_payment' && payment && (
+          <Card className="mt-4">
+            <p className="text-sm text-brand-muted">Pague para iniciarmos a busca pelo entregador. A confirmação é automática.</p>
+            {payment.method === 'pix' && payment.pix_qr_code_base64 && (
+              <>
+                <img src={`data:image/png;base64,${payment.pix_qr_code_base64}`} alt="QR Code Pix" className="mx-auto mt-4 h-52 w-52 rounded-2xl" />
+                <Button variant="outline" block className="mt-3" onClick={async () => { await navigator.clipboard.writeText(payment.pix_copy_paste ?? ''); setCopied(true); }}>
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Código copiado' : 'Copiar Pix copia e cola'}
+                </Button>
+              </>
+            )}
+            {payment.method === 'credit_card' && payment.invoice_url && (
+              <a href={payment.invoice_url} target="_blank" rel="noopener noreferrer"><Button block className="mt-4"><ExternalLink className="h-4 w-4" />Pagar com cartão (ambiente seguro Asaas)</Button></a>
+            )}
+            <p className="mt-3 text-center font-display text-2xl font-bold">{brl(d.price_total_cents)}</p>
+            <Badge tone="yellow" className="mx-auto mt-2 flex w-fit">Aguardando confirmação do pagamento</Badge>
+          </Card>
+        )}
+        {d.status === 'payment_failed' && <div className="mt-4"><Alert tone="red">O pagamento não foi aprovado. Você pode cancelar e solicitar novamente.</Alert></div>}
+
+        {/* BUSCANDO */}
+        {d.status === 'searching' && (
+          <div className="py-6 text-center">
+            <Radar startedAt={d.search_started_at} />
+            <p className="mt-6 font-semibold">Estamos procurando um entregador para você.</p>
+            <p className="text-sm text-brand-muted">Ampliamos o raio de busca automaticamente.</p>
+          </div>
+        )}
+        {d.status === 'no_courier' && (
+          <div className="py-4 text-center">
+            <Mascot className="mx-auto h-36" />
+            <p className="mt-3 font-semibold">Nenhum entregador aceitou agora.</p>
+            <p className="text-sm text-brand-muted">Busque novamente sem nova cobrança, ou cancele com estorno.</p>
+            <Button className="mt-4" loading={busy} onClick={() => act('merchant_retry_search')}><RefreshCw className="h-4 w-4" />Buscar novamente</Button>
+          </div>
+        )}
+
+        {/* ENTREGADOR */}
+        {courier && (
+          <Card className="mt-4">
+            <div className="flex items-center gap-3">
+              <Avatar url={avatarUrl} name={courier.full_name} size={56} />
+              <div className="flex-1">
+                <p className="font-bold">{courier.full_name}</p>
+                <p className="text-sm text-brand-muted">{courier.vehicle} · {courier.color}</p>
+                <span className="mt-1 inline-block rounded-lg bg-brand-black px-2 py-0.5 font-mono text-xs font-bold tracking-widest text-white">{courier.plate}</span>
+              </div>
+              {active && eta !== null && <div className="text-right"><p className="text-xs text-brand-muted">Previsão</p><p className="font-display text-xl font-bold">{minutes(eta)}</p></div>}
+            </div>
+            {active && courier.phone && (
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <a href={`tel:${courier.phone}`}><Button variant="outline" block><Phone className="h-4 w-4" />Ligar</Button></a>
+                <a href={whatsappLink(courier.phone)} target="_blank" rel="noopener noreferrer"><Button variant="outline" block><MessageCircle className="h-4 w-4" />WhatsApp</Button></a>
+              </div>
+            )}
+            {active && !courierPos && <p className="mt-3 text-xs text-brand-muted">Aguardando a localização do entregador…</p>}
+          </Card>
+        )}
+
+        {d.status === 'returning' && (
+          <Card className="mt-4">
+            <p className="font-semibold">O entregador está devolvendo o pedido.</p>
+            <p className="text-sm text-brand-muted">{history.filter((h) => h.event === 'incident').at(-1)?.reason}</p>
+            <Button block className="mt-4" loading={busy} onClick={() => act('merchant_confirm_return')}>Confirmar que recebi o pedido de volta</Button>
+          </Card>
+        )}
+        {d.status === 'cancelled' && <div className="mt-4"><Alert tone="gray">Cancelada: {d.cancel_reason}</Alert></div>}
+        {proofUrl && <Card className="mt-4"><p className="mb-2 text-sm font-semibold">Comprovante da entrega</p><img src={proofUrl} alt="Comprovante" className="w-full rounded-2xl" /></Card>}
+
+        {/* RESUMO */}
+        <Card className="mt-4 space-y-2 text-sm">
+          <Row k="Destinatário" v={`${d.recipient_name} · ${maskPhone(d.recipient_phone)}`} />
+          <Row k="Entrega" v={`${d.dropoff_address}, ${d.dropoff_number} - ${d.dropoff_district}`} />
+          <Row k="Encomenda" v={CATEGORY_LABEL[d.package_category]} />
+          {d.merchant_order_number && <Row k="Pedido" v={d.merchant_order_number} />}
+          <Row k="Distância" v={`${km(d.distance_m)} · ${minutes(d.duration_s)}`} />
+          <Row k="Valor" v={brl(d.price_total_cents)} />
+          <Row k="Pagamento" v={`${d.payment_method === 'pix' ? 'Pix' : 'Cartão'}${payment ? ` · ${payment.status === 'confirmed' ? 'confirmado' : payment.status === 'refunded' ? 'estornado' : payment.status === 'refund_requested' ? 'estorno solicitado' : payment.status === 'failed' ? 'recusado' : 'pendente'}` : ''}`} />
+          {payment?.receipt_url && <a href={payment.receipt_url} target="_blank" rel="noopener noreferrer" className="block font-semibold text-brand-orange">Ver comprovante de pagamento</a>}
+        </Card>
+
+        {/* LINHA DO TEMPO */}
+        <h2 className="mb-3 mt-6 text-lg font-bold">Linha do tempo</h2>
+        <ol className="relative space-y-4 border-l-2 border-black/5 pl-6">
+          {TIMELINE.map((s) => {
+            const ev = history.find((h) => h.event === s.event);
+            return (
+              <li key={s.event} className="relative">
+                <span className={`absolute -left-[31px] top-0.5 grid h-4 w-4 place-items-center rounded-full ${ev ? 'bg-brand-orange' : 'bg-black/10'}`}>
+                  {ev && <Check className="h-2.5 w-2.5 text-white" />}
+                </span>
+                <p className={ev ? 'font-semibold' : 'text-brand-muted'}>{s.label}</p>
+                {ev && <p className="text-xs text-brand-muted">{dateTime(ev.created_at)}</p>}
+              </li>
+            );
+          })}
+          {history.filter((h) => ['incident', 'courier_released', 'cancelled', 'no_courier', 'returning', 'returned', 'payment_confirmed', 'payment_failed'].includes(h.event)).map((h) => (
+            <li key={h.id} className="relative">
+              <span className="absolute -left-[31px] top-0.5 h-4 w-4 rounded-full bg-brand-yellow" />
+              <p className="text-sm font-semibold">{STATUS_LABEL[h.event] ?? { incident: 'Ocorrência', courier_released: 'Entregador desistiu — nova busca', payment_confirmed: 'Pagamento confirmado' }[h.event] ?? h.event}</p>
+              <p className="text-xs text-brand-muted">{time(h.created_at)}{h.reason ? ` · ${h.reason}` : ''}</p>
+            </li>
+          ))}
+        </ol>
+        {!reached.has('delivered') && ['awaiting_payment', 'payment_failed', 'searching', 'no_courier', 'courier_assigned', 'arrived_pickup'].includes(d.status) && (
+          <Button variant="danger" block className="mt-8" onClick={() => setCancelOpen(true)}><X className="h-4 w-4" />Cancelar entrega</Button>
+        )}
+        <Link to="/lojista/entregas" className="mt-4 block text-center text-sm font-semibold text-brand-muted">Ver todas as entregas</Link>
+      </motion.main>
+      <CancelSheet open={cancelOpen} onClose={() => setCancelOpen(false)} onConfirm={cancel} busy={busy} />
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return <div className="flex justify-between gap-4"><span className="text-brand-muted">{k}</span><span className="text-right font-medium">{v}</span></div>;
+}
+
+const REASONS = ['Cliente desistiu', 'Pedido com problema', 'Demora para encontrar entregador', 'Endereço incorreto', 'Outro motivo'];
+function CancelSheet({ open, onClose, onConfirm, busy }: { open: boolean; onClose: () => void; onConfirm: (r: string) => void; busy: boolean }) {
+  const [reason, setReason] = useState(REASONS[0]);
+  const [other, setOther] = useState('');
+  return (
+    <Sheet open={open} onClose={onClose} title="Cancelar entrega">
+      <div className="space-y-2">
+        {REASONS.map((r) => (
+          <label key={r} className="flex items-center gap-3 rounded-2xl border border-black/10 p-3.5">
+            <input type="radio" checked={reason === r} onChange={() => setReason(r)} className="h-5 w-5 accent-brand-orange" />{r}
+          </label>
+        ))}
+        {reason === 'Outro motivo' && <Field label="Descreva"><Textarea value={other} onChange={(e) => setOther(e.target.value)} maxLength={300} /></Field>}
+        <p className="pt-2 text-xs text-brand-muted">Se o pagamento já foi confirmado, o estorno é solicitado automaticamente.</p>
+        <Button variant="danger" block size="lg" loading={busy} disabled={reason === 'Outro motivo' && other.trim().length < 3}
+          onClick={() => onConfirm(reason === 'Outro motivo' ? other.trim() : reason)}>Confirmar cancelamento</Button>
+      </div>
+    </Sheet>
+  );
+}

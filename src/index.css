@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root { color-scheme: light; }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-white font-sans text-brand-black antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1, h2, h3, h4 { @apply font-display tracking-tight; }
+  input, select, textarea { font-size: 16px; } /* evita zoom no iOS */
+}
+
+@layer components {
+  .glass { @apply bg-white/80 backdrop-blur-xl border border-white/60; }
+  .card { @apply rounded-3xl bg-white shadow-soft border border-black/[0.04]; }
+  .label { @apply mb-1.5 block text-sm font-medium text-brand-black; }
+  .input {
+    @apply h-12 w-full rounded-2xl border border-black/10 bg-brand-bg px-4 text-[15px] outline-none transition
+      placeholder:text-brand-muted/70 focus:border-brand-orange focus:bg-white focus:ring-4 focus:ring-brand-orange/15;
+  }
+  .text-gradient { @apply bg-go-gradient bg-clip-text text-transparent; }
+  .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.75rem); }
+  .safe-top { padding-top: max(env(safe-area-inset-top), 0.5rem); }
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }

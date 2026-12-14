@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, MessageCircle, Navigation, Phone, Send, Undo2 } from 'lucide-react';
+import { Mascot } from '@/components/brand';
+import { ErrorScreen, FullScreenLoader } from '@/components/layout';
+import { MapView, type MapMarker } from '@/components/map/MapView';
+import { Alert, Badge, Button, Card, Field, Input, Sheet, Textarea } from '@/components/ui';
+import { supabase } from '@/lib/supabase';
+import { callFunction, rpc } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
+import { uploadFile } from '@/lib/storage';
+import { fetchTodayStats, type TodayStats } from '@/hooks/useCourier';
+import { useCourierTracking } from '@/hooks/useCourierTracking';
+import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
+import { openGoogleMaps, openWaze, whatsappLink, type LatLng } from '@/lib/geo';
+
+interface D {
+  id: string; code: string; status: string; pickup_name: string; pickup_phone: string | null; pickup_address: string; pickup_notes: string | null;
+  recipient_name: string; recipient_phone: string; dropoff_address: string; dropoff_number: string; dropoff_complement: string | null;
+  dropoff_district: string; dropoff_reference: string | null; package_category: string; package_size: string; package_notes: string | null;
+  merchant_order_number: string | null; proof_method: 'code' | 'photo'; distance_m: number; duration_s: number; route_polyline: string | null;
+  courier_payout_cents: number; assigned_at: string | null; delivered_at: string | null; cancel_reason: string | null;
+}
+
+export default function CourierDelivery() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const [d, setD] = useState<D | null>(null);
+  const [pts, setPts] = useState<{ pickup: LatLng; dropoff: LatLng } | null>(null);
+  const [gone, setGone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: 'red' | 'green' | 'gray'; text: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [codeSent, setCodeSent] = useState<string | null>(null);
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [stats, setStats] = useState<TodayStats | null>(null);
+  const active = !!d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
+  const tracking = useCourierTracking(active, true);
+
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('deliveries').select('*').eq('id', id).maybeSingle();
+    if (!data) { setGone(true); return; }
+    setD(data as D);
+    const { data: p } = await supabase.rpc('delivery_points', { p_delivery: id });
+    const r = (p as { pickup_lat: number; pickup_lng: number; dropoff_lat: number; dropoff_lng: number }[])?.[0];
+    if (r) setPts({ pickup: { lat: r.pickup_lat, lng: r.pickup_lng }, dropoff: { lat: r.dropoff_lat, lng: r.dropoff_lng } });
+  }, [id]);
+
+  useEffect(() => {
+    load();
+    const ch = supabase.channel(`courier-delivery:${id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'deliveries', filter: `id=eq.${id}` }, () => load())
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [id, load]);
+  useEffect(() => { if (d && ['delivered', 'returned'].includes(d.status)) fetchTodayStats().then(setStats); }, [d]);
+
+  if (gone) return <ErrorScreen title="Entrega indisponível" text="Esta entrega não está mais vinculada a você." onRetry={() => nav('/entregador')} />;
+  if (!d || !pts) return <FullScreenLoader />;
+
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true); setMsg(null);
+    try { await fn(); if (ok) setMsg({ tone: 'green', text: ok }); await load(); } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+  const advance = (to: string) => run(async () => {
+    await rpc('courier_advance', { p_delivery: d.id, p_to: to });
+    if (to === 'arrived_dropoff' && d.proof_method === 'code') await sendCode();
+  });
+  const sendCode = async () => {
+    const r = await callFunction<{ to_masked: string }>('send-delivery-code', { delivery_id: d.id });
+    setCodeSent(r.to_masked);
+  };
+  const confirmCode = () => run(async () => {
+    const ok = await rpc<boolean>('confirm_delivery_with_code', { p_delivery: d.id, p_code: code });
+    if (!ok) throw new Error('Código incorreto. Confira com o destinatário.');
+  });
+  const confirmPhoto = (file: File) => run(async () => {
+    const path = `${d.id}/comprovante-${Date.now()}.jpg`;
+    await uploadFile('delivery-proofs', path, file);
+    await rpc('confirm_delivery_with_photo', { p_delivery: d.id, p_path: path });
+  });
+
+  // ---------- SUCESSO
+  if (d.status === 'delivered' || d.status === 'returned') {
+    const took = d.assigned_at && d.delivered_at ? (new Date(d.delivered_at).getTime() - new Date(d.assigned_at).getTime()) / 1000 : 0;
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-brand-black px-6 text-center text-white">
+        <motion.div initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }}>
+          <Mascot className="h-64" float />
+        </motion.div>
+        <h1 className="mt-4 text-3xl font-extrabold">{d.status === 'delivered' ? 'Entrega concluída!' : 'Devolução concluída!'}</h1>
+        <p className="mt-6 font-display text-5xl font-extrabold text-gradient">{brl(d.courier_payout_cents)}</p>
+        <p className="text-white/60">ganho líquido</p>
+        <div className="mt-8 grid w-full max-w-sm grid-cols-3 gap-3">
+          <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Distância</p><p className="font-bold">{km(d.distance_m)}</p></div>
+          <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Tempo</p><p className="font-bold">{minutes(took)}</p></div>
+          <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Hoje</p><p className="font-bold">{brl(stats?.earnings_cents)}</p></div>
+        </div>
+        <Button size="lg" className="mt-10 w-full max-w-sm" onClick={() => nav('/entregador', { replace: true })}>Buscar próxima entrega</Button>
+      </div>
+    );
+  }
+  if (d.status === 'cancelled' || d.status === 'searching') {
+    return <ErrorScreen title="Solicitação cancelada" text={d.cancel_reason ?? 'Esta entrega não está mais com você.'} onRetry={() => nav('/entregador', { replace: true })} />;
+  }
+
+  const toPickup = ['courier_assigned', 'arrived_pickup', 'returning'].includes(d.status);
+  const target = toPickup ? pts.pickup : pts.dropoff;
+  const markers: MapMarker[] = [{ id: 's', kind: 'store', position: pts.pickup }, { id: 'd', kind: 'dest', position: pts.dropoff }];
+  if (tracking.position) markers.push({ id: 'me', kind: 'me', position: tracking.position });
+  const stepIdx = { courier_assigned: 1, arrived_pickup: 2, picked_up: 3, arrived_dropoff: 4, returning: 3 }[d.status] ?? 1;
+
+  return (
+    <div className="min-h-dvh bg-white">
+      <div className="relative">
+        <MapView center={target} markers={markers} polyline={d.route_polyline} className="h-[42dvh]" padding={60} />
+        <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
+        <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/5</Badge>
+      </div>
+      <main className="relative -mt-6 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6">
+        {tracking.error && <div className="mb-3"><Alert tone="orange">{tracking.error}</Alert></div>}
+
+        {(d.status === 'courier_assigned' || d.status === 'returning') && (
+          <>
+            <p className="text-sm font-semibold text-brand-orange">{d.status === 'returning' ? 'Devolver ao estabelecimento' : 'Etapa 1 · Vá até a coleta'}</p>
+            <h1 className="mt-1 text-2xl font-bold">{d.pickup_name}</h1>
+            <p className="text-sm text-brand-muted">{d.pickup_address}</p>
+            <NavButtons target={pts.pickup} />
+            {d.pickup_phone && <ContactButtons phone={d.pickup_phone} label="Falar com lojista" />}
+            {d.status === 'courier_assigned'
+              ? <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('arrived_pickup')}>Cheguei à coleta</Button>
+              : <Alert tone="gray">Ao entregar o pedido de volta, o lojista confirma o recebimento no app dele.</Alert>}
+          </>
+        )}
+
+        {d.status === 'arrived_pickup' && (
+          <>
+            <p className="text-sm font-semibold text-brand-orange">Etapa 2 · Retirada</p>
+            <h1 className="mt-1 text-2xl font-bold">Confira o pedido</h1>
+            <Card className="mt-4 space-y-2 text-sm">
+              <Row k="Encomenda" v={`${CATEGORY_LABEL[d.package_category]} · ${SIZE_LABEL[d.package_size]}`} />
+              {d.merchant_order_number && <Row k="Nº do pedido" v={d.merchant_order_number} />}
+              <Row k="Destinatário" v={d.recipient_name} />
+              {d.pickup_notes && <Row k="Retirada" v={d.pickup_notes} />}
+              {d.package_notes && <Row k="Observações" v={d.package_notes} />}
+            </Card>
+            <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('picked_up')}>Confirmar retirada</Button>
+          </>
+        )}
+
+        {d.status === 'picked_up' && (
+          <>
+            <p className="text-sm font-semibold text-brand-orange">Etapa 3 · Vá até o destino</p>
+            <h1 className="mt-1 text-2xl font-bold">{d.recipient_name}</h1>
+            <p className="text-sm text-brand-muted">{d.dropoff_address}, {d.dropoff_number}{d.dropoff_complement ? ` - ${d.dropoff_complement}` : ''} · {d.dropoff_district}</p>
+            {d.dropoff_reference && <p className="mt-1 text-sm">Referência: {d.dropoff_reference}</p>}
+            <NavButtons target={pts.dropoff} />
+            <ContactButtons phone={d.recipient_phone} label="Ligar para destinatário" />
+            <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('arrived_dropoff')}>Cheguei ao destino</Button>
+          </>
+        )}
+
+        {d.status === 'arrived_dropoff' && (
+          <>
+            <p className="text-sm font-semibold text-brand-orange">Etapa 4 · Confirme a entrega</p>
+            <h1 className="mt-1 text-2xl font-bold">{d.recipient_name}</h1>
+            <ContactButtons phone={d.recipient_phone} label="Ligar para destinatário" />
+            {d.proof_method === 'code' ? (
+              <Card className="mt-4">
+                <p className="text-sm text-brand-muted">Peça ao destinatário o código de 4 dígitos que ele recebeu{codeSent ? ` no WhatsApp ${codeSent}` : ''}.</p>
+                <Input inputMode="numeric" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  className="mt-3 h-16 text-center font-display text-3xl tracking-[0.6em]" placeholder="••••" />
+                <Button size="lg" block className="mt-3" disabled={code.length !== 4} loading={busy} onClick={confirmCode}>Confirmar entrega</Button>
+                <Button variant="ghost" block className="mt-1" disabled={busy} onClick={() => run(sendCode, 'Código reenviado.')}><Send className="h-4 w-4" />Reenviar código</Button>
+              </Card>
+            ) : (
+              <label className="mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-brand-orange/40 bg-orange-50 p-8 text-center">
+                <Camera className="h-10 w-10 text-brand-orange" />
+                <span className="font-semibold">{busy ? 'Enviando comprovante…' : 'Tirar foto do comprovante'}</span>
+                <span className="text-xs text-brand-muted">Fotografe a encomenda entregue no local</span>
+                <input type="file" accept="image/*" capture="environment" className="hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && confirmPhoto(e.target.files[0])} />
+              </label>
+            )}
+          </>
+        )}
+
+        {msg && <div className="mt-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+        <div className="mt-6 flex items-center justify-between rounded-2xl bg-brand-bg p-4 text-sm">
+          <span className="text-brand-muted">Você recebe</span><span className="font-display text-lg font-bold">{brl(d.courier_payout_cents)}</span>
+        </div>
+        {d.status !== 'returning' && (
+          <Button variant="ghost" block className="mt-3 text-red-600" onClick={() => setIncidentOpen(true)}><AlertTriangle className="h-4 w-4" />Registrar ocorrência</Button>
+        )}
+      </main>
+      <IncidentSheet open={incidentOpen} onClose={() => setIncidentOpen(false)} status={d.status}
+        onSubmit={(type, notes) => run(async () => {
+          if (type === 'release') await rpc('courier_release_delivery', { p_delivery: d.id, p_reason: notes || 'Desistência do entregador' });
+          else await rpc('courier_report_incident', { p_delivery: d.id, p_type: type, p_notes: notes });
+          setIncidentOpen(false);
+          if (type === 'release' || (type === 'vehicle_problem' && ['courier_assigned', 'arrived_pickup'].includes(d.status))) nav('/entregador', { replace: true });
+        }, 'Ocorrência registrada.')} busy={busy} />
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return <div className="flex justify-between gap-4"><span className="text-brand-muted">{k}</span><span className="text-right font-medium">{v}</span></div>;
+}
+function NavButtons({ target }: { target: LatLng }) {
+  return (
+    <div className="mt-4 grid grid-cols-2 gap-3">
+      <Button variant="outline" onClick={() => openGoogleMaps(target)}><Navigation className="h-4 w-4" />Google Maps</Button>
+      <Button variant="outline" onClick={() => openWaze(target)}><Navigation className="h-4 w-4" />Waze</Button>
+    </div>
+  );
+}
+function ContactButtons({ phone, label }: { phone: string; label: string }) {
+  return (
+    <div className="mt-3 grid grid-cols-2 gap-3">
+      <a href={`tel:${phone}`}><Button variant="outline" block><Phone className="h-4 w-4" />{label.startsWith('Falar') ? 'Ligar' : 'Ligar'}</Button></a>
+      <a href={whatsappLink(phone)} target="_blank" rel="noopener noreferrer"><Button variant="outline" block><MessageCircle className="h-4 w-4" />WhatsApp</Button></a>
+      <p className="col-span-2 -mt-1 text-center text-xs text-brand-muted">{label} · {maskPhone(phone)}</p>
+    </div>
+  );
+}
+
+function IncidentSheet({ open, onClose, status, onSubmit, busy }: { open: boolean; onClose: () => void; status: string; onSubmit: (t: string, n: string) => void; busy: boolean }) {
+  const beforePickup = ['courier_assigned', 'arrived_pickup'].includes(status);
+  const options = beforePickup
+    ? [{ v: 'release', l: 'Não consigo fazer esta entrega', icon: <Undo2 className="h-4 w-4" /> }, { v: 'vehicle_problem', l: 'Problema com a moto' }, { v: 'location_failure', l: 'Falha de GPS / localização' }, { v: 'other', l: 'Outra ocorrência' }]
+    : [{ v: 'recipient_absent', l: 'Destinatário ausente (devolver)' }, { v: 'wrong_address', l: 'Endereço incorreto (devolver)' }, { v: 'vehicle_problem', l: 'Problema com a moto' }, { v: 'location_failure', l: 'Falha de GPS / localização' }, { v: 'other', l: 'Outra ocorrência' }];
+  const [type, setType] = useState(options[0].v);
+  const [notes, setNotes] = useState('');
+  useEffect(() => { setType(options[0].v); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Sheet open={open} onClose={onClose} title="Registrar ocorrência">
+      <div className="space-y-2">
+        {options.map((o) => (
+          <label key={o.v} className="flex items-center gap-3 rounded-2xl border border-black/10 p-3.5 text-sm">
+            <input type="radio" checked={type === o.v} onChange={() => setType(o.v)} className="h-5 w-5 accent-brand-orange" />{o.l}
+          </label>
+        ))}
+        <Field label="Detalhes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} /></Field>
+        {beforePickup && <p className="text-xs text-brand-muted">Antes da coleta, a entrega volta automaticamente para a busca, sem nova cobrança ao lojista.</p>}
+        <Button block size="lg" loading={busy} onClick={() => onSubmit(type, notes.trim())}><CheckCircle2 className="h-4 w-4" />Enviar</Button>
+      </div>
+    </Sheet>
+  );
+}

@@ -1,0 +1,207 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Camera, Clock, CreditCard, FileText, KeyRound, Package, Pill, QrCode, Route, ShoppingBag, Store, Utensils } from 'lucide-react';
+import { Alert, Button, Chips, Field, Input, Sheet, Spinner, Steps, Textarea } from '@/components/ui';
+import { LocationPicker } from '@/components/map/LocationPicker';
+import { MapView } from '@/components/map/MapView';
+import { callFunction } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
+import { useCapabilities } from '@/hooks/useCapabilities';
+import { brl, isValidPhone, km, maskPhone, minutes, onlyDigits } from '@/lib/format';
+import type { LatLng } from '@/lib/geo';
+import type { Merchant, MerchantAddress } from '@/hooks/useMerchant';
+
+type Category = 'food' | 'documents' | 'medicine' | 'small_parcel' | 'other';
+type Size = 'small' | 'medium' | 'large';
+interface Quote { id: string; distance_m: number; duration_s: number; route_polyline: string | null; total_cents: number; expires_at: string }
+
+const fullAddress = (a: MerchantAddress) => `${a.street}, ${a.number}${a.complement ? ' - ' + a.complement : ''} - ${a.district}, ${a.city}/${a.state}`;
+
+export default function RequestDeliverySheet({ open, onClose, merchant, address, phone }: {
+  open: boolean; onClose: () => void; merchant: Merchant; address: MerchantAddress; phone: string | null;
+}) {
+  const nav = useNavigate();
+  const { caps } = useCapabilities();
+  const storePoint = { lat: address.lat, lng: address.lng };
+  const [step, setStep] = useState(0);
+  const [err, setErr] = useState<Record<string, string>>({});
+  const [general, setGeneral] = useState<string | null>(null);
+  // coleta
+  const [changePickup, setChangePickup] = useState(false);
+  const [pickupPoint, setPickupPoint] = useState<LatLng>(storePoint);
+  const [pickupAddr, setPickupAddr] = useState(fullAddress(address));
+  const [pickupNotes, setPickupNotes] = useState('');
+  // destino
+  const [dest, setDest] = useState({ name: '', phone: '', street: '', number: '', complement: '', district: '', city: address.city, state: address.state, reference: '' });
+  const [destPoint, setDestPoint] = useState<LatLng | null>(null);
+  // encomenda
+  const [category, setCategory] = useState<Category>('food');
+  const [size, setSize] = useState<Size>('small');
+  const [notes, setNotes] = useState('');
+  const [orderNumber, setOrderNumber] = useState('');
+  const [proof, setProof] = useState<'photo' | 'code'>('photo');
+  // resumo
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [payment, setPayment] = useState<'pix' | 'credit_card'>('pix');
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => { if (!open) { setStep(0); setQuote(null); setGeneral(null); } }, [open]);
+
+  const validate = () => {
+    const e: Record<string, string> = {};
+    if (step === 1) {
+      if (dest.name.trim().length < 2) e.name = 'Informe o nome';
+      if (!isValidPhone(dest.phone)) e.phone = 'Telefone inválido';
+      if (!dest.street) e.street = 'Obrigatório';
+      if (!dest.number) e.number = 'Obrigatório';
+      if (!dest.district) e.district = 'Obrigatório';
+      if (!destPoint) e.point = 'Marque o destino no mapa';
+    }
+    setErr(e);
+    return !Object.keys(e).length;
+  };
+
+  const goQuote = async () => {
+    setStep(3); setQuote(null); setGeneral(null); setQuoting(true);
+    try {
+      const r = await callFunction<{ quote: Quote }>('quote-delivery', { pickup: pickupPoint, dropoff: destPoint });
+      setQuote(r.quote);
+    } catch (e) { setGeneral(errorMessage(e)); }
+    setQuoting(false);
+  };
+
+  const next = () => { if (!validate()) return; if (step === 2) goQuote(); else setStep((s) => s + 1); };
+
+  const confirm = async () => {
+    if (!quote) return;
+    setCreating(true); setGeneral(null);
+    try {
+      const r = await callFunction<{ delivery_id: string }>('create-delivery', {
+        quote_id: quote.id,
+        pickup: { name: merchant.trade_name, phone: merchant.business_phone ?? phone ?? undefined, address: pickupAddr, notes: pickupNotes || undefined },
+        recipient: { name: dest.name.trim(), phone: onlyDigits(dest.phone) },
+        dropoff: { address: dest.street, number: dest.number, complement: dest.complement || undefined, district: dest.district, city: dest.city || undefined, state: dest.state || undefined, reference: dest.reference || undefined },
+        package: { category, size, notes: notes || undefined, order_number: orderNumber || undefined },
+        proof_method: proof, payment_method: payment,
+      });
+      onClose();
+      nav(`/lojista/entregas/${r.delivery_id}`);
+    } catch (e) { setGeneral(errorMessage(e)); }
+    setCreating(false);
+  };
+
+  const titles = ['Coleta', 'Destino', 'Encomenda', 'Resumo'];
+  return (
+    <Sheet open={open} onClose={onClose} title={titles[step]} full>
+      <Steps total={4} current={step} />
+      <AnimatePresence mode="wait">
+        <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} className="mt-5 space-y-4">
+          {step === 0 && (
+            <>
+              <div className="card flex items-start gap-3 p-4">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-go-gradient text-white"><Store className="h-5 w-5" /></div>
+                <div className="flex-1">
+                  <p className="font-semibold">{merchant.trade_name}</p>
+                  <p className="text-sm text-brand-muted">{pickupAddr}</p>
+                </div>
+              </div>
+              <button className="text-sm font-semibold text-brand-orange" onClick={() => setChangePickup((v) => !v)}>
+                {changePickup ? 'Usar endereço do estabelecimento' : 'Alterar endereço de coleta'}
+              </button>
+              {changePickup && (
+                <LocationPicker value={pickupPoint} bias={storePoint} onChange={setPickupPoint}
+                  onPlace={(p) => setPickupAddr(p.formatted)} />
+              )}
+              <Field label="Observações para retirada"><Textarea value={pickupNotes} onChange={(e) => setPickupNotes(e.target.value)} placeholder="Ex.: retirar no balcão dos fundos" maxLength={500} /></Field>
+            </>
+          )}
+          {step === 1 && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Destinatário" error={err.name}><Input value={dest.name} onChange={(e) => setDest({ ...dest, name: e.target.value })} /></Field>
+                <Field label="Telefone" error={err.phone}><Input inputMode="tel" value={dest.phone} onChange={(e) => setDest({ ...dest, phone: maskPhone(e.target.value) })} /></Field>
+              </div>
+              <LocationPicker kind="dest" value={destPoint} bias={storePoint} onChange={setDestPoint}
+                onPlace={(p) => setDest((d) => ({ ...d, street: p.street || d.street, number: p.number || d.number, district: p.district || d.district, city: p.city || d.city, state: p.state || d.state }))} />
+              {err.point && <p className="text-xs font-medium text-red-600">{err.point}</p>}
+              <div className="grid grid-cols-[1fr_100px] gap-3">
+                <Field label="Rua" error={err.street}><Input value={dest.street} onChange={(e) => setDest({ ...dest, street: e.target.value })} /></Field>
+                <Field label="Número" error={err.number}><Input value={dest.number} onChange={(e) => setDest({ ...dest, number: e.target.value })} /></Field>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Bairro" error={err.district}><Input value={dest.district} onChange={(e) => setDest({ ...dest, district: e.target.value })} /></Field>
+                <Field label="Complemento"><Input value={dest.complement} onChange={(e) => setDest({ ...dest, complement: e.target.value })} /></Field>
+              </div>
+              <Field label="Ponto de referência"><Input value={dest.reference} onChange={(e) => setDest({ ...dest, reference: e.target.value })} /></Field>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <Field label="Tipo de encomenda">
+                <Chips value={category} onChange={setCategory} options={[
+                  { value: 'food', label: 'Alimentação', icon: <Utensils className="h-4 w-4" /> },
+                  { value: 'documents', label: 'Documentos', icon: <FileText className="h-4 w-4" /> },
+                  { value: 'medicine', label: 'Medicamentos', icon: <Pill className="h-4 w-4" /> },
+                  { value: 'small_parcel', label: 'Pequenos volumes', icon: <Package className="h-4 w-4" /> },
+                  { value: 'other', label: 'Outros', icon: <ShoppingBag className="h-4 w-4" /> },
+                ]} />
+              </Field>
+              <Field label="Tamanho">
+                <Chips value={size} onChange={setSize} options={[{ value: 'small', label: 'Pequeno' }, { value: 'medium', label: 'Médio' }, { value: 'large', label: 'Grande (cabe no baú)' }]} />
+              </Field>
+              <Field label="Nº do pedido no seu sistema (opcional)"><Input value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} maxLength={60} /></Field>
+              <Field label="Observações"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Ex.: frágil, manter na horizontal" /></Field>
+              <Field label="Confirmação da entrega">
+                <Chips value={proof} onChange={setProof} options={[
+                  { value: 'photo', label: 'Foto do comprovante', icon: <Camera className="h-4 w-4" /> },
+                  ...(caps?.delivery_code ? [{ value: 'code' as const, label: 'Código para o cliente', icon: <KeyRound className="h-4 w-4" /> }] : []),
+                ]} />
+              </Field>
+              {!caps?.delivery_code && <p className="text-xs text-brand-muted">Código por WhatsApp indisponível até a integração ser configurada.</p>}
+            </>
+          )}
+          {step === 3 && (
+            <>
+              {quoting && <div className="grid h-64 place-items-center"><div className="text-center"><Spinner className="mx-auto" /><p className="mt-2 text-sm text-brand-muted">Calculando a rota real…</p></div></div>}
+              {quote && (
+                <>
+                  <MapView center={pickupPoint} polyline={quote.route_polyline} className="h-56 rounded-3xl" padding={40}
+                    markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', position: destPoint! }]} />
+                  <div className="card space-y-3 p-4 text-sm">
+                    <div><p className="text-xs text-brand-muted">Coleta</p><p className="font-medium">{pickupAddr}</p></div>
+                    <div><p className="text-xs text-brand-muted">Entrega</p><p className="font-medium">{dest.street}, {dest.number} - {dest.district} · {dest.name}</p></div>
+                    <div className="grid grid-cols-2 gap-3 border-t border-black/5 pt-3">
+                      <div className="flex items-center gap-2"><Route className="h-4 w-4 text-brand-orange" />{km(quote.distance_m)}</div>
+                      <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-brand-orange" />{minutes(quote.duration_s)}</div>
+                    </div>
+                  </div>
+                  <Field label="Forma de pagamento">
+                    <Chips value={payment} onChange={setPayment} options={[
+                      { value: 'pix', label: 'Pix', icon: <QrCode className="h-4 w-4" /> },
+                      { value: 'credit_card', label: 'Cartão de crédito', icon: <CreditCard className="h-4 w-4" /> },
+                    ]} />
+                  </Field>
+                  {!caps?.payments && <Alert>Pagamentos ainda não configurados (Asaas). A solicitação fica disponível assim que a integração for ativada.</Alert>}
+                  <div className="flex items-end justify-between rounded-3xl bg-brand-black p-5 text-white">
+                    <div><p className="text-sm text-white/60">Valor da entrega</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
+                    <p className="text-xs text-white/50">calculado pela rota</p>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </motion.div>
+      </AnimatePresence>
+      {general && <div className="mt-4"><Alert tone="red">{general}</Alert></div>}
+      <div className="sticky bottom-0 mt-6 flex gap-3 bg-white pt-2">
+        {step > 0 && <Button variant="outline" size="lg" onClick={() => setStep((s) => s - 1)} disabled={creating}>Voltar</Button>}
+        {step < 3 && <Button size="lg" block onClick={next}>Continuar</Button>}
+        {step === 3 && (quote
+          ? <Button size="lg" block loading={creating} disabled={!caps?.payments} onClick={confirm}>Confirmar e buscar motoboy</Button>
+          : !quoting && <Button size="lg" block onClick={goQuote}>Tentar novamente</Button>)}
+      </div>
+    </Sheet>
+  );
+}

@@ -1,0 +1,34 @@
+import { Link, Navigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Bike, Store } from 'lucide-react';
+import { Logo, Mascot } from '@/components/brand';
+import { Button } from '@/components/ui';
+import { homeFor, useAuth } from '@/context/AuthProvider';
+
+export default function Welcome() {
+  const { session, profile } = useAuth();
+  if (session && profile) return <Navigate to={homeFor(profile.role)} replace />;
+  return (
+    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-white">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-yellow/30 blur-3xl" />
+      <div className="pointer-events-none absolute -left-24 top-1/3 h-72 w-72 rounded-full bg-brand-orange/20 blur-3xl" />
+      <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pt-6 safe-top">
+        <Logo size={34} />
+        <div className="flex flex-1 items-center justify-center py-4">
+          <Mascot float className="h-[38dvh] max-h-[360px]" />
+        </div>
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+          <h1 className="text-[32px] font-extrabold leading-tight">Vamos mais longe juntos.</h1>
+          <p className="mt-2 text-brand-muted">Entregas rápidas para quem vende e oportunidades para quem entrega.</p>
+        </motion.div>
+        <div className="mt-7 space-y-3">
+          <Link to="/cadastro/lojista" className="block"><Button size="lg" block><Store className="h-5 w-5" />Sou lojista</Button></Link>
+          <Link to="/cadastro/entregador" className="block"><Button size="lg" variant="dark" block><Bike className="h-5 w-5" />Sou entregador</Button></Link>
+        </div>
+        <p className="mt-6 pb-8 text-center text-sm text-brand-muted safe-bottom">
+          Já possui uma conta? <Link to="/entrar" className="font-semibold text-brand-orange">Entrar</Link>
+        </p>
+      </div>
+    </div>
+  );
+}
