@@ -1,7 +1,7 @@
 // Teste unitário da comparação de versão (rode: npm run test:unit, dentro de server/).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareVersions, isNewerVersion, isValidVersion, parseVersion } from '../dist/version.js';
+import { compareVersions, isNewerVersion, isValidVersion, nextPatchVersion, parseVersion } from '../dist/version.js';
 
 test('formato x.y.z', () => {
   assert.equal(isValidVersion('1.0.0'), true);
@@ -24,4 +24,11 @@ test('comparação', () => {
   assert.equal(isNewerVersion('1.1.0', '1.0.0'), true);
   assert.equal(isNewerVersion('1.0.0', '1.0.0'), false);
   assert.equal(isNewerVersion('0.9.0', '1.0.0'), false);
+});
+
+test('próxima versão automática (botão Atualizar)', () => {
+  assert.equal(nextPatchVersion('1.0.0', null, '1.1.0'), '1.1.1');
+  assert.equal(nextPatchVersion('1.1.0', '1.2.0', '1.1.0'), '1.2.1');
+  assert.equal(nextPatchVersion('1.1.9'), '1.1.10');
+  assert.equal(nextPatchVersion(null, undefined, 'abc'), '1.0.1');
 });

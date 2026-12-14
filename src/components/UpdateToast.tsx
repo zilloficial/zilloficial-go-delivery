@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Button } from './ui';
 import { usePublishedVersion } from '@/hooks/useAppVersion';
-import { APP_VERSION, isNewerVersion } from '@/lib/version';
+import { APP_VERSION, compareVersions, isNewerVersion } from '@/lib/version';
 
 const DISMISS_KEY = 'go-delivery.update-dismissed';
+const UPDATED_KEY = 'go-delivery.updated-to';
 
 /**
  * Aviso "Nova versão disponível" — só aparece depois que o dono clica em
@@ -29,6 +30,12 @@ export function UpdateToast() {
 
   if (!published || !isNewerVersion(published.version, APP_VERSION)) return null;
   if (dismissed === published.version) return null;
+  // Já clicou em Atualizar para esta (ou uma mais nova) versão: não avisa de
+  // novo mesmo se o número publicado ficou à frente do build implantado.
+  try {
+    const updatedTo = localStorage.getItem(UPDATED_KEY);
+    if (updatedTo && compareVersions(updatedTo, published.version) >= 0) return null;
+  } catch { /* sem storage */ }
 
   const dismiss = () => {
     try { sessionStorage.setItem(DISMISS_KEY, published.version); } catch { /* sem storage */ }
@@ -37,6 +44,7 @@ export function UpdateToast() {
 
   const update = async () => {
     setUpdating(true);
+    try { localStorage.setItem(UPDATED_KEY, published.version); } catch { /* sem storage */ }
     try {
       // Service worker novo esperando: ativa e o main.tsx recarrega no controllerchange.
       if (waiting) { waiting.postMessage({ type: 'SKIP_WAITING' }); return; }

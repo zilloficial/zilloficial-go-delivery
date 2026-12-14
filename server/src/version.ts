@@ -1,4 +1,14 @@
 /** Versões do aplicativo no formato simples x.y.z (semver sem sufixos). */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+/** Versão do servidor implantado (server/package.json). */
+export const APP_VERSION: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    return isValidVersion(pkg.version) ? pkg.version : '1.0.0';
+  } catch { return '1.0.0'; }
+})();
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
@@ -24,3 +34,17 @@ export function compareVersions(a: string, b: string): number {
 
 export const isNewerVersion = (candidate: string, current: string): boolean =>
   compareVersions(candidate, current) > 0;
+
+/**
+ * Próxima versão automática do botão "Atualizar": pega a maior entre as
+ * candidatas (publicada, em preparação, app implantado) e sobe o patch.
+ * Ex.: maior 1.1.0 -> 1.1.1. Candidatas inválidas/nulas são ignoradas.
+ */
+export function nextPatchVersion(...candidates: Array<string | null | undefined>): string {
+  let best: [number, number, number] = [1, 0, 0];
+  for (const c of candidates) {
+    const p = c ? parseVersion(c) : null;
+    if (p && compareVersions(c!, `${best[0]}.${best[1]}.${best[2]}`) > 0) best = p;
+  }
+  return `${best[0]}.${best[1]}.${best[2] + 1}`;
+}

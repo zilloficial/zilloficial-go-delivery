@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { one, pool, query, tx } from '../db';
 import { ApiError } from '../errors';
-import { compareVersions, isValidVersion } from '../version';
+import { APP_VERSION, compareVersions, isValidVersion, nextPatchVersion } from '../version';
 import { parseBody } from './helpers';
 
 /**
@@ -16,6 +16,11 @@ import { parseBody } from './helpers';
  *                                  a versão em preparação — só a equipe vê.
  * - POST /admin/app-release/publish promove a preparação a publicada e registra
  *                                  quem publicou e quando (auditoria).
+ * - POST /admin/app-release/publish-next
+ *                                  botão "Atualizar" de um clique: calcula a
+ *                                  próxima versão sozinho (patch+1 da maior
+ *                                  entre publicada/preparação/app implantado)
+ *                                  e publica na hora, sem notas nem preparação.
  *
  * O botão controla quando os usuários são avisados/liberados para atualizar;
  * o deploy do código em si continua sendo o push (front) e a aplicação do
@@ -137,6 +142,29 @@ export function releaseRoutes(app: FastifyInstance): void {
         [req.user!.id]);
       await query(db, `select public.audit('admin.publish_release', 'app_releases', '1', $1::jsonb)`,
         [JSON.stringify({ from: cur.published_version, to: cur.preview_version, notes: cur.preview_notes })]);
+      return state(db);
+    });
+    return { release };
+  });
+  app.post('/admin/app-release/publish-next', admin, async (req) => {
+    const b = parseBody(z.object({
+      app_version: z.string().trim().max(20).nullable().optional(),
+    }), req);
+    const release = await adminTx(req, async (db) => {
+      await query(db, 'select id from public.app_releases where id = 1 for update');
+      const cur = await state(db);
+      const next = nextPatchVersion(cur.published_version, cur.preview_version, APP_VERSION, b.app_version);
+      await query(db,
+        `update public.app_releases
+            set published_version = $1,
+                published_notes = null,
+                published_by = $2,
+                published_at = now(),
+                preview_version = null, preview_notes = null, preview_by = null, preview_updated_at = null
+          where id = 1`,
+        [next, req.user!.id]);
+      await query(db, `select public.audit('admin.publish_release', 'app_releases', '1', $1::jsonb)`,
+        [JSON.stringify({ from: cur.published_version, to: next, one_click: true })]);
       return state(db);
     });
     return { release };

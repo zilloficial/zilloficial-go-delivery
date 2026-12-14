@@ -111,6 +111,12 @@ r = await call('POST', '/admin/app-release/publish', {}, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.1.0' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'publicar promove a preparação e registra quem publicou', r);
 r = await call('GET', '/app-version');
 ok(r.data.version === '1.1.0' && r.data.notes === 'Novidades do painel.' && !!r.data.published_at, 'versão publicada passa a ser a nova', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.1.0' }, ops);
+ok(r.status === 403, 'operador sem a área de versão não atualiza em um clique', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.1.0' }, sa);
+ok(r.status === 200 && r.data.release.published_version === '1.1.1' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'botão Atualizar publica a próxima versão sozinho (1.1.0 -> 1.1.1)', r);
+r = await call('GET', '/app-version');
+ok(r.data.version === '1.1.1', 'usuário recebe a versão do clique único', r);
 
 console.log(failures ? `\n${failures} falha(s)` : '\n✔ API do painel OK');
 process.exit(failures ? 1 : 0);
