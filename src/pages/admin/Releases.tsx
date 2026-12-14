@@ -1,3 +1,4 @@
+import { publicUrl, uploadFile } from '@/lib/storage';
 import { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAdmin } from '@/hooks/useAdmin';
@@ -54,4 +55,54 @@ export default function Releases() {
       </>}
     </div>
   </AdminPage>;
+}
+
+const labels = { mobile: 'Celular', tablet: 'Tablet', desktop: 'Desktop' };
+type Slot = keyof typeof labels;
+type Images = Record<Slot, string | null>;
+function SplashEditor() {
+  const [images, setImages] = useState<Images>();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    apiGet<{ images: Partial<Images> }>('/public/splash', { auth: false })
+      .then(r => setImages({ mobile: null, tablet: null, desktop: null, ...r.images }))
+      .catch(() => setMsg('Falha ao carregar as imagens. Reabra o painel.'));
+  }, []);
+  async function change(slot?: Slot, file?: File) {
+    if (!images || busy) return;
+    setBusy(true);
+    try {
+      if (slot && file) {
+        setMsg('Enviando…');
+        const path = await uploadFile('banners', file.name, file, { compress: false });
+        setImages({ ...images, [slot]: path });
+        setMsg('Confira a prévia antes de atualizar.');
+      } else {
+        await apiPost('/admin/splash', images);
+        setMsg('Imagens publicadas para a próxima abertura do app.');
+      }
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'Falha ao atualizar imagens.'); }
+    finally { setBusy(false); }
+  }
+  return <section className="card mt-6 space-y-4 p-5">
+    <h2 className="text-xl font-bold">Imagens de abertura</h2>
+    <p className="text-sm">Use JPG, PNG ou WebP. A atualização das imagens é independente da publicação do código.</p>
+    {images && <fieldset disabled={busy} className="grid gap-4 md:grid-cols-3">
+      {(Object.keys(labels) as Slot[]).map(slot => {
+        const url = publicUrl('banners', images[slot]);
+        return <div key={slot} className="min-w-0 space-y-2">
+          <strong>{labels[slot]}</strong>
+          <div className="grid h-44 place-items-center rounded-xl bg-black text-sm text-white">
+            {url ? <img className="h-44 w-full object-contain" src={url} alt={labels[slot]} /> : 'Abertura padrão'}
+          </div>
+          <input aria-label={labels[slot]} type="file" className="w-full text-xs" accept="image/jpeg,image/png,image/webp"
+            onChange={e => { const file = e.target.files?.[0]; if (file) void change(slot, file); e.target.value = ''; }} />
+          {url && <button className="text-sm underline" onClick={() => { setImages({ ...images, [slot]: null }); setMsg('Clique em Atualizar imagens para confirmar.'); }}>Restaurar padrão</button>}
+        </div>;
+      })}
+    </fieldset>}
+    <p role="status" className="text-sm">{msg}</p>
+    <button disabled={!images || busy} onClick={() => change()} className="rounded-xl bg-brand-orange px-5 py-3 font-bold text-white disabled:opacity-50">Atualizar imagens</button>
+  </section>;
 }

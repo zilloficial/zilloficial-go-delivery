@@ -136,6 +136,27 @@ export function adminRoutes(app: FastifyInstance): void {
       throw new ApiError(403, 'forbidden', 'Apenas o Super Admin pode gerenciar versões.');
   }
 
+  app.get('/public/splash', async (_, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return (await tx(null, db => one(db, 'select images from public.go_splash'))) ?? { images: {} };
+  });
+
+  app.post('/admin/splash', admin, async req => {
+    await requirePublisher(req);
+    const path = z.string().min(1).max(512).nullable();
+    const images = z.object({ mobile: path, tablet: path, desktop: path }).parse(req.body);
+    await adminTx(req, null, async db => {
+      for (const file of Object.values(images)) {
+        if (file && !await one(db, "select id from public.files where bucket='banners' and path=$1 and mime in ('image/jpeg','image/png','image/webp')", [file]))
+          throw new ApiError(400, 'invalid_image', 'Imagem inválida.');
+      }
+      await query(db, `insert into public.go_splash(images, updated_by) values ($1::jsonb, $2)
+        on conflict (singleton) do update set images=excluded.images, updated_by=excluded.updated_by, updated_at=now()`,
+        [JSON.stringify(images), req.user!.id]);
+    });
+    return { images };
+  });
+
   app.get('/admin/releases', admin, async (req, reply) => {
     await requirePublisher(req);
     reply.header('Cache-Control', 'no-store');

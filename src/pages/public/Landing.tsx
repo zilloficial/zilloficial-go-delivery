@@ -58,8 +58,8 @@ export default function Landing() {
             <a href="#precos" className="hover:text-white">Preços</a>
           </nav>
           <div className="flex items-center gap-2">
-            <Link to="/entrar" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 sm:block">Entrar</Link>
-            <Link to="/boas-vindas"><Button size="sm">Começar</Button></Link>
+            <Link to="/app" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 sm:block">Entrar</Link>
+            <Link to="/app"><Button size="sm">Começar</Button></Link>
           </div>
         </div>
       </header>
@@ -218,7 +218,7 @@ export default function Landing() {
           <div className="flex gap-5">
             <Link to="/termos" className="hover:text-brand-black">Termos de uso</Link>
             <Link to="/privacidade" className="hover:text-brand-black">Privacidade</Link>
-            <Link to="/entrar" className="hover:text-brand-black">Entrar</Link>
+            <Link to="/app" className="hover:text-brand-black">Entrar</Link>
           </div>
           <p>© {new Date().getFullYear()} GO Delivery</p>
         </div>

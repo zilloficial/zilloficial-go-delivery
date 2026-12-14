@@ -70,6 +70,15 @@ export function OfflineBanner() {
 // --------- Instalação PWA (Android: prompt nativo · iPhone: instruções)
 interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 export function InstallPrompt() {
+  const welcome = useLocation().pathname.replace(/\/+$/, '') === '/boas-vindas';
+  useEffect(() => {
+    if (!welcome) return;
+    const manifest = document.createElement('link');
+    manifest.rel = 'manifest';
+    manifest.href = '/manifest.json';
+    document.head.appendChild(manifest);
+    return () => manifest.remove();
+  }, [welcome]);
   const [evt, setEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [ios, setIos] = useState(false);
   const [hidden, setHidden] = useState(() => sessionStorage.getItem('go-install-dismissed') === '1');
@@ -81,10 +90,10 @@ export function InstallPrompt() {
     if (/iphone|ipad|ipod/i.test(navigator.userAgent)) setIos(true);
     return () => window.removeEventListener('beforeinstallprompt', h);
   }, []);
-  if (hidden || (!evt && !ios)) return null;
+  if (!welcome || hidden || (!evt && !ios)) return null;
   const close = () => { sessionStorage.setItem('go-install-dismissed', '1'); setHidden(true); };
   return (
-    <div className="fixed inset-x-3 bottom-24 z-30 mx-auto max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl">
+    <div className="relative mx-auto mt-4 max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl">
       <button onClick={close} className="absolute right-3 top-3 rounded-full p-1 text-white/60" aria-label="Fechar"><X className="h-4 w-4" /></button>
       <p className="pr-6 font-semibold">Instale o GO Delivery</p>
       {evt ? (

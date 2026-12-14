@@ -46,3 +46,5 @@ if (import.meta.env.PROD) {
   window.addEventListener('online', checkVersion);
   document.addEventListener('visibilitychange', checkVersion);
 }
+
+window.addEventListener('beforeinstallprompt', event => event.preventDefault());
