@@ -22,7 +22,7 @@ import { startWorkers } from './workers';
 async function main(): Promise<void> {
   const app = Fastify({
     logger: true,
-    trustProxy: Number(process.env.GO_PROXY_HOPS ?? 1), // Shard Cloud fica atrás de proxy; req.ip = X-Forwarded-For
+    trustProxy: (_address: string, hop: number) => hop < Number(process.env.GO_PROXY_HOPS ?? 1), // Shard Cloud fica atrás de proxy; req.ip = X-Forwarded-For
     bodyLimit: 1024 * 1024,
   });
 
