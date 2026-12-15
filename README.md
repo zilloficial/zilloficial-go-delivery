@@ -10,7 +10,7 @@ Plataforma de logística urbana que conecta **lojistas** a **motoboys** disponí
 |---|---|
 | Frontend | React 18 · TypeScript · Vite · Tailwind CSS · componentes no padrão shadcn/ui · Framer Motion · Lucide |
 | Backend | Supabase (PostgreSQL + PostGIS, Auth, Realtime, Storage, Edge Functions em Deno) |
-| Mapas | Google Maps JavaScript API · Places API (New) · Routes API (distância real) |
+| Mapas | MapLibre GL + OpenStreetMap/OpenFreeMap · rotas OSRM (maplibre-gl-directions) · busca Nominatim |
 | Pagamentos | Asaas (Pix e cartão), webhooks autenticados e idempotentes |
 | Notificações | Web Push (VAPID) + central interna em tempo real |
 | App | PWA instalável (Android e iPhone), com estrutura pronta para Capacitor |

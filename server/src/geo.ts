@@ -1,13 +1,12 @@
-import { env } from './config';
-import { ApiError } from './errors';
+import { env, osrmProfile, osrmUrl } from './config';
 
 export interface LatLng { lat: number; lng: number }
 export interface RouteResult {
   distance_m: number;
   duration_s: number;
   polyline: string | null;
-  /** 'google' = distância real pelas vias; 'estimate' = haversine × fator viário. */
-  source: 'google' | 'estimate';
+  /** 'osrm'/'google' = distância real pelas vias; 'estimate' = haversine × fator viário. */
+  source: 'osrm' | 'google' | 'estimate';
 }
 
 export function validLatLng(p: unknown): p is LatLng {
@@ -24,9 +23,8 @@ export function haversineM(a: LatLng, b: LatLng): number {
   return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
 }
 
-// Sem GOOGLE_ROUTES_API_KEY: estimativa documentada — linha reta × 1,3 (fator
-// viário típico urbano) e duração a 30 km/h médios de moto na cidade.
-// capabilities.routes=false avisa o front que é estimativa, não rota real.
+// Fallback honesto quando nenhum motor de rotas responde: linha reta × 1,3
+// (fator viário típico urbano) e duração a 30 km/h médios de moto na cidade.
 const ROAD_FACTOR = 1.3;
 const AVG_SPEED_MPS = 30_000 / 3600;
 
@@ -40,10 +38,64 @@ function estimateRoute(origin: LatLng, destination: LatLng): RouteResult {
   };
 }
 
-/** Google Routes API (portado de _shared/routes.ts); sem chave, estimativa. */
-export async function computeRoute(origin: LatLng, destination: LatLng): Promise<RouteResult> {
+/** Codifica coordenadas [lng,lat] no formato encoded polyline (precisão 5). */
+export function encodePolyline(coords: Array<[number, number]>): string {
+  let out = '';
+  let prevLat = 0;
+  let prevLng = 0;
+  const encodeValue = (v: number) => {
+    let value = v < 0 ? ~(v << 1) : v << 1;
+    let s = '';
+    while (value >= 0x20) {
+      s += String.fromCharCode((0x20 | (value & 0x1f)) + 63);
+      value >>= 5;
+    }
+    return s + String.fromCharCode(value + 63);
+  };
+  for (const [lng, lat] of coords) {
+    const iLat = Math.round(lat * 1e5);
+    const iLng = Math.round(lng * 1e5);
+    out += encodeValue(iLat - prevLat) + encodeValue(iLng - prevLng);
+    prevLat = iLat;
+    prevLng = iLng;
+  }
+  return out;
+}
+
+/**
+ * Rota pelo OSRM (padrão: servidor público; OSRM_URL aponta para um
+ * osrm-backend próprio). Retorna null se o serviço falhar — quem chama
+ * decide o fallback, a cotação nunca trava por causa do roteador.
+ */
+export async function osrmRoute(origin: LatLng, destination: LatLng): Promise<RouteResult | null> {
+  const base = osrmUrl();
+  if (!base) return null;
+  const url = `${base}/${osrmProfile()}/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      code?: string;
+      routes?: Array<{ distance?: number; duration?: number; geometry?: { coordinates?: Array<[number, number]> } }>;
+    } | null;
+    const route = data?.code === 'Ok' ? data.routes?.[0] : undefined;
+    if (!route || typeof route.distance !== 'number') return null;
+    const coords = route.geometry?.coordinates ?? [];
+    return {
+      distance_m: Math.round(route.distance),
+      duration_s: Math.round(route.duration ?? 0),
+      polyline: coords.length > 1 ? encodePolyline(coords) : null,
+      source: 'osrm',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Google Routes API (opcional, se houver chave); null em qualquer falha. */
+async function googleRoute(origin: LatLng, destination: LatLng): Promise<RouteResult | null> {
   const key = env('GOOGLE_ROUTES_API_KEY');
-  if (!key) return estimateRoute(origin, destination);
+  if (!key) return null;
   const body = {
     origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
     destination: { location: { latLng: { latitude: destination.lat, longitude: destination.lng } } },
@@ -60,25 +112,31 @@ export async function computeRoute(origin: LatLng, destination: LatLng): Promise
         'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
       },
       body: JSON.stringify({ ...body, travelMode: mode }),
+      signal: AbortSignal.timeout(8000),
     });
     const data = (await res.json().catch(() => ({}))) as {
       routes?: Array<{ distanceMeters?: number; duration?: string; polyline?: { encodedPolyline?: string } }>;
-      error?: { message?: string };
     };
     return { ok: res.ok, data };
   };
-  // Moto (TWO_WHEELER) tem cobertura no Brasil; se a região não suportar, cai para DRIVE.
-  let r = await call('TWO_WHEELER');
-  if (!r.ok || !r.data?.routes?.length) r = await call('DRIVE');
-  if (!r.ok) throw new ApiError(502, 'routes_error', r.data?.error?.message ?? 'Falha ao calcular rota');
-  const route = r.data?.routes?.[0];
-  if (!route || typeof route.distanceMeters !== 'number') {
-    throw new ApiError(422, 'route_not_found', 'Não encontramos uma rota entre os endereços');
+  try {
+    // Moto (TWO_WHEELER) tem cobertura no Brasil; se a região não suportar, cai para DRIVE.
+    let r = await call('TWO_WHEELER');
+    if (!r.ok || !r.data?.routes?.length) r = await call('DRIVE');
+    const route = r.ok ? r.data?.routes?.[0] : undefined;
+    if (!route || typeof route.distanceMeters !== 'number') return null;
+    return {
+      distance_m: route.distanceMeters,
+      duration_s: parseInt(String(route.duration ?? '0s').replace('s', ''), 10) || 0,
+      polyline: route.polyline?.encodedPolyline ?? null,
+      source: 'google',
+    };
+  } catch {
+    return null;
   }
-  return {
-    distance_m: route.distanceMeters,
-    duration_s: parseInt(String(route.duration ?? '0s').replace('s', ''), 10) || 0,
-    polyline: route.polyline?.encodedPolyline ?? null,
-    source: 'google',
-  };
+}
+
+/** OSRM primeiro, Google se houver chave, estimativa como último recurso. */
+export async function computeRoute(origin: LatLng, destination: LatLng): Promise<RouteResult> {
+  return (await osrmRoute(origin, destination)) ?? (await googleRoute(origin, destination)) ?? estimateRoute(origin, destination);
 }

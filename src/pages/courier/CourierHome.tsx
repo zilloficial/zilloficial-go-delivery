@@ -158,7 +158,7 @@ export default function CourierHome() {
 
   return (
     <div className="relative h-dvh overflow-hidden bg-white">
-        <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline}
+        <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline} routePoints={offer ? [{ lat: offer.pickup_lat, lng: offer.pickup_lng }, { lat: offer.dropoff_lat, lng: offer.dropoff_lng }] : undefined}
           fit={!!offer} padding={80} className="absolute inset-0 h-full">
           <PanTo target={me} nonce={recenter} />
         </MapView>

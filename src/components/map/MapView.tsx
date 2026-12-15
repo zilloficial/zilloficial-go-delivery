@@ -1,19 +1,24 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo, type ReactNode } from 'react';
-import { AdvancedMarker, APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import * as maplibregl from 'maplibre-gl';
+import MapLibreGlDirections from '@maplibre/maplibre-gl-directions';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { Bike, MapPinOff, Navigation, Store, MapPin } from 'lucide-react';
-import { decodePolyline, type LatLng } from '@/lib/geo';
-import { mapsKey } from '@/hooks/useCapabilities';
+import { decodePolyline, haversine, type LatLng } from '@/lib/geo';
 import { cn } from '@/lib/cn';
 
 export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy';
 export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void }
+export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
 
-const MAP_ID = (import.meta.env.VITE_GOOGLE_MAP_ID as string | undefined) || 'DEMO_MAP_ID';
+const STYLE_URL = (import.meta.env.VITE_MAP_STYLE_URL as string | undefined) || 'https://tiles.openfreemap.org/styles/liberty';
+const OSRM_URL = (import.meta.env.VITE_OSRM_URL as string | undefined) || 'https://router.project-osrm.org/route/v1';
+const ORANGE = '#FF5A00';
+
+const MapCtx = createContext<maplibregl.Map | null>(null);
 
 export function MapsProvider({ children }: { children: ReactNode }) {
-  if (!mapsKey) return <>{children}</>;
-  return <APIProvider apiKey={mapsKey} language="pt-BR" region="BR" libraries={['places', 'geometry']}>{children}</APIProvider>;
+  return <>{children}</>;
 }
 
 function Pin({ kind }: { kind: MarkerKind }) {
@@ -35,71 +40,221 @@ function Pin({ kind }: { kind: MarkerKind }) {
   );
 }
 
-function RouteLine({ path }: { path: LatLng[] }) {
-  const map = useMap();
-  useEffect(() => {
-    if (!map || path.length < 2) return;
-    const g = (window as any).google;
-    const halo = new g.maps.Polyline({ path, strokeColor: '#FFFFFF', strokeWeight: 9, strokeOpacity: 1, map });
-    const line = new g.maps.Polyline({ path, strokeColor: '#FF5A00', strokeWeight: 5, strokeOpacity: 1, map });
-    return () => { halo.setMap(null); line.setMap(null); };
-  }, [map, path]);
-  return null;
-}
-
-function FitBounds({ points, padding }: { points: LatLng[]; padding: number }) {
-  const map = useMap();
-  const key = points.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|');
-  useEffect(() => {
-    if (!map || points.length === 0) return;
-    if (points.length === 1) { map.panTo(points[0]); return; }
-    const g = (window as any).google;
-    const b = new g.maps.LatLngBounds();
-    points.forEach((p) => b.extend(p));
-    map.fitBounds(b, padding);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key]);
-  return null;
-}
-
 export function MapUnavailable({ className, reason }: { className?: string; reason?: string }) {
   return (
     <div className={cn('grid place-items-center bg-[radial-gradient(circle_at_30%_20%,#fff3e8,transparent_60%),#F6F6F6] text-center', className)}>
       <div className="max-w-xs px-6">
         <MapPinOff className="mx-auto h-8 w-8 text-brand-muted" />
         <p className="mt-2 text-sm font-semibold">Mapa indisponível</p>
-        <p className="mt-1 text-xs text-brand-muted">{reason ?? 'Configure VITE_GOOGLE_MAPS_API_KEY para ativar o Google Maps.'}</p>
+        <p className="mt-1 text-xs text-brand-muted">{reason ?? 'Não foi possível carregar o mapa agora.'}</p>
       </div>
     </div>
   );
 }
 
+const FALLBACK_SRC = 'go-route-fallback';
+
+function drawFallbackLine(map: maplibregl.Map, pts: LatLng[], dashed: boolean) {
+  const data = {
+    type: 'Feature' as const,
+    geometry: { type: 'LineString' as const, coordinates: pts.map((p) => [p.lng, p.lat]) },
+    properties: {},
+  };
+  const src = map.getSource(FALLBACK_SRC) as maplibregl.GeoJSONSource | undefined;
+  if (src) { src.setData(data as never); return; }
+  map.addSource(FALLBACK_SRC, { type: 'geojson', data: data as never });
+  map.addLayer({
+    id: `${FALLBACK_SRC}-casing`, type: 'line', source: FALLBACK_SRC,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#FFFFFF', 'line-width': 9 },
+  });
+  map.addLayer({
+    id: FALLBACK_SRC, type: 'line', source: FALLBACK_SRC,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ORANGE, 'line-width': 5, ...(dashed ? { 'line-dasharray': [1.5, 1.5] } : {}) },
+  });
+}
+
+function removeFallbackLine(map: maplibregl.Map) {
+  for (const id of [FALLBACK_SRC, `${FALLBACK_SRC}-casing`]) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(FALLBACK_SRC)) map.removeSource(FALLBACK_SRC);
+}
+
 export function MapView({
-  center, markers = [], polyline, path, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged,
+  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged,
 }: {
-  center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[]; className?: string; zoom?: number;
-  fit?: boolean; padding?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void;
+  center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[];
+  /** Pontos coleta→entrega: desenha a rota real pelas ruas (OSRM via maplibre-gl-directions). */
+  routePoints?: LatLng[]; onRouteInfo?: (info: RouteInfo) => void;
+  className?: string; zoom?: number; fit?: boolean; padding?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void;
 }) {
-  const route = useMemo(() => path ?? decodePolyline(polyline), [polyline, path]);
-  if (!mapsKey) return <MapUnavailable className={className} />;
-  const fitPoints = fit ? [...markers.map((m) => m.position), ...(route.length ? [route[0], route[route.length - 1]] : [])] : [];
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markersRef = useRef<Map<string, { marker: maplibregl.Marker; root: Root }>>(new Map());
+  const directionsRef = useRef<MapLibreGlDirections | null>(null);
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
+  const [failed, setFailed] = useState(false);
+  const centerRef = useRef(center);
+  const onCenterRef = useRef(onCenterChanged);
+  onCenterRef.current = onCenterChanged;
+  const onRouteRef = useRef(onRouteInfo);
+  onRouteRef.current = onRouteInfo;
+
+  const fallbackPath = useMemo(() => path ?? decodePolyline(polyline), [polyline, path]);
+  const routeKey = routePoints && routePoints.length >= 2
+    ? routePoints.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|') : '';
+  const fallbackKey = fallbackPath.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+
+  // cria o mapa uma vez
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    let m: maplibregl.Map;
+    try {
+      m = new maplibregl.Map({
+        container: containerRef.current,
+        style: STYLE_URL,
+        center: [centerRef.current.lng, centerRef.current.lat],
+        zoom,
+        attributionControl: { compact: true },
+      });
+    } catch { setFailed(true); return; }
+    mapRef.current = m;
+    m.on('error', () => { if (!m.loaded()) setFailed(true); });
+    m.on('load', () => setMap(m));
+    m.on('moveend', () => {
+      const c = m.getCenter();
+      onCenterRef.current?.({ lat: c.lat, lng: c.lng });
+    });
+    const markersMap = markersRef.current;
+    return () => {
+      markersMap.forEach(({ marker, root }) => { marker.remove(); root.unmount(); });
+      markersMap.clear();
+      directionsRef.current?.destroy();
+      directionsRef.current = null;
+      m.remove();
+      mapRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // marcadores
+  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}`).join('|');
+  useEffect(() => {
+    if (!map) return;
+    const current = markersRef.current;
+    const seen = new Set<string>();
+    for (const mk of markers) {
+      seen.add(mk.id);
+      const existing = current.get(mk.id);
+      if (existing) {
+        existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
+        existing.root.render(<Pin kind={mk.kind} />);
+      } else {
+        const el = document.createElement('div');
+        const root = createRoot(el);
+        root.render(<Pin kind={mk.kind} />);
+        const marker = new maplibregl.Marker({ element: el, draggable: !!mk.draggable })
+          .setLngLat([mk.position.lng, mk.position.lat])
+          .addTo(map);
+        if (mk.onDragEnd) {
+          marker.on('dragend', () => {
+            const ll = marker.getLngLat();
+            mk.onDragEnd?.({ lat: ll.lat, lng: ll.lng });
+          });
+        }
+        current.set(mk.id, { marker, root });
+      }
+    }
+    for (const [id, entry] of current) {
+      if (!seen.has(id)) { entry.marker.remove(); entry.root.unmount(); current.delete(id); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, markersKey]);
+
+  // rota real pelas ruas (OSRM público) com fallback honesto
+  useEffect(() => {
+    if (!map) return;
+    let cancelled = false;
+    if (!routeKey) {
+      directionsRef.current?.clear();
+      if (fallbackPath.length > 1) drawFallbackLine(map, fallbackPath, false);
+      else removeFallbackLine(map);
+      return;
+    }
+    const pts = routeKey.split('|').map((s) => {
+      const [lat, lng] = s.split(',').map(Number);
+      return { lat, lng };
+    });
+    if (!directionsRef.current) {
+      const directions = new MapLibreGlDirections(map, {
+        api: OSRM_URL,
+        profile: 'driving',
+        requestOptions: { overview: 'full', geometries: 'geojson' },
+        requestTimeout: 8000,
+      });
+      directions.interactive = false;
+      // identidade GO: linha laranja com contorno branco; pontos do plugin ocultos (usamos os pinos do app)
+      const paint: [string, string, unknown][] = [
+        ['maplibre-gl-directions-routeline', 'line-color', ORANGE],
+        ['maplibre-gl-directions-routeline', 'line-width', 5],
+        ['maplibre-gl-directions-routeline-casing', 'line-color', '#FFFFFF'],
+        ['maplibre-gl-directions-routeline-casing', 'line-width', 9],
+        ['maplibre-gl-directions-alt-routeline', 'line-opacity', 0],
+        ['maplibre-gl-directions-alt-routeline-casing', 'line-opacity', 0],
+        ['maplibre-gl-directions-snapline', 'line-opacity', 0],
+        ['maplibre-gl-directions-waypoint', 'circle-opacity', 0],
+        ['maplibre-gl-directions-waypoint', 'circle-stroke-opacity', 0],
+        ['maplibre-gl-directions-waypoint-casing', 'circle-opacity', 0],
+        ['maplibre-gl-directions-snappoint', 'circle-opacity', 0],
+        ['maplibre-gl-directions-snappoint', 'circle-stroke-opacity', 0],
+        ['maplibre-gl-directions-snappoint-casing', 'circle-opacity', 0],
+        ['maplibre-gl-directions-hoverpoint', 'circle-opacity', 0],
+        ['maplibre-gl-directions-hoverpoint-casing', 'circle-opacity', 0],
+      ];
+      for (const [layer, prop, value] of paint) {
+        if (map.getLayer(layer)) map.setPaintProperty(layer, prop as never, value as never);
+      }
+      directions.on('fetchroutesend', (e) => {
+        if (cancelled) return;
+        const route = e.data?.directions?.routes?.[0] as { distance?: number; duration?: number } | undefined;
+        if (route && typeof route.distance === 'number') {
+          removeFallbackLine(map);
+          onRouteRef.current?.({ distance_m: route.distance, duration_s: route.duration ?? 0, source: 'osrm' });
+        } else {
+          // OSRM falhou: linha da cotação se houver, senão reta tracejada + estimativa
+          const line = fallbackPath.length > 1 ? fallbackPath : pts;
+          drawFallbackLine(map, line, fallbackPath.length <= 1);
+          const straight = pts.slice(1).reduce((acc, p, i) => acc + haversine(pts[i], p), 0);
+          const est = Math.round(straight * 1.3);
+          onRouteRef.current?.({ distance_m: est, duration_s: Math.round(est / 8.3), source: 'estimate' });
+        }
+      });
+      directionsRef.current = directions;
+    }
+    directionsRef.current.setWaypoints(pts.map((p) => [p.lng, p.lat] as [number, number])).catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, routeKey, fallbackKey]);
+
+  // enquadramento
+  const fitPoints = fit
+    ? [...markers.map((m) => m.position), ...(routePoints ?? []), ...(fallbackPath.length ? [fallbackPath[0], fallbackPath[fallbackPath.length - 1]] : [])]
+    : [];
+  const fitKey = fitPoints.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|');
+  useEffect(() => {
+    if (!map || !fit || fitPoints.length === 0) return;
+    if (fitPoints.length === 1) { map.panTo([fitPoints[0].lng, fitPoints[0].lat]); return; }
+    const b = new maplibregl.LngLatBounds();
+    fitPoints.forEach((p) => b.extend([p.lng, p.lat]));
+    map.fitBounds(b, { padding, duration: 400 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, fitKey]);
+
+  if (failed) return <MapUnavailable className={className} />;
   return (
     <div className={cn('relative overflow-hidden', className)}>
-      <Map
-        mapId={MAP_ID} defaultCenter={center} defaultZoom={zoom} gestureHandling="greedy" disableDefaultUI clickableIcons={false}
-        className="h-full w-full"
-        onCameraChanged={onCenterChanged ? (e) => onCenterChanged(e.detail.center) : undefined}
-      >
-        {markers.map((m) => (
-          <AdvancedMarker key={m.id} position={m.position} draggable={m.draggable}
-            onDragEnd={(e) => { const ll = e.latLng; if (ll && m.onDragEnd) m.onDragEnd({ lat: ll.lat(), lng: ll.lng() }); }}>
-            <Pin kind={m.kind} />
-          </AdvancedMarker>
-        ))}
-        {route.length > 1 && <RouteLine path={route} />}
-        {fit && <FitBounds points={fitPoints} padding={padding} />}
-      </Map>
-      {children}
+      <div ref={containerRef} className="h-full w-full" />
+      <MapCtx.Provider value={map}>{children}</MapCtx.Provider>
     </div>
   );
 }
@@ -114,7 +269,7 @@ export function CenterButton({ onClick }: { onClick: () => void }) {
 
 /** Recentraliza o mapa quando `target` muda (usado no painel do motoboy). */
 export function PanTo({ target, nonce }: { target: LatLng | null; nonce: number }) {
-  const map = useMap();
-  useEffect(() => { if (map && target) { map.panTo(target); map.setZoom(16); } }, [map, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  const map = useContext(MapCtx);
+  useEffect(() => { if (map && target) { map.panTo([target.lng, target.lat]); map.setZoom(16); } }, [map, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

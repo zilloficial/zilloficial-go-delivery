@@ -49,7 +49,7 @@ export function verificationConfigured(): boolean {
 /** Booleanos das integrações configuradas (nunca segredos) — GET /capabilities. */
 export function capabilities() {
   return {
-    routes: !!env('GOOGLE_ROUTES_API_KEY'),
+    routes: osrmConfigured() || !!env('GOOGLE_ROUTES_API_KEY'),
     payments: asaasConfigured(),
     payments_environment: asaasEnvironment(),
     payouts: asaasConfigured() && env('PAYOUTS_ENABLED') === 'true',
@@ -58,4 +58,22 @@ export function capabilities() {
     delivery_code: whatsappConfigured(),
     identity_verification: verificationConfigured(),
   };
+}
+
+/**
+ * OSRM (motor de rotas). Padrão: servidor público do projeto, funciona já.
+ * Para hospedar o próprio (osrm-backend), aponte OSRM_URL para ele — ex.:
+ * OSRM_URL=https://osrm.seudominio.com.br/route/v1 — sem mudar código.
+ * OSRM_URL=off desliga e volta para Google (se houver chave) ou estimativa.
+ */
+export function osrmUrl(): string | undefined {
+  const v = env('OSRM_URL');
+  if (v && v.toLowerCase() === 'off') return undefined;
+  return (v ?? 'https://router.project-osrm.org/route/v1').replace(/\/$/, '');
+}
+export function osrmProfile(): string {
+  return env('OSRM_PROFILE') ?? 'driving';
+}
+export function osrmConfigured(): boolean {
+  return !!osrmUrl();
 }

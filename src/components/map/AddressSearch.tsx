@@ -1,64 +1,71 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from 'react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import { MapPin, Search } from 'lucide-react';
-import { mapsKey } from '@/hooks/useCapabilities';
 import type { LatLng } from '@/lib/geo';
 
 export interface PlaceResult {
   formatted: string; street: string; number: string; district: string; city: string; state: string; cep: string; location: LatLng;
 }
 
-function component(comps: any[], type: string, short = false): string {
-  const c = comps?.find((x: any) => x.types?.includes(type));
-  return c ? (short ? c.shortText : c.longText) ?? '' : '';
+interface NominatimItem {
+  display_name: string; lat: string; lon: string;
+  address?: Record<string, string | undefined>;
 }
 
-/** Autocomplete de endereços com a Places API (New): AutocompleteSuggestion + Place.fetchFields */
+const UF: Record<string, string> = {
+  Acre: 'AC', Alagoas: 'AL', Amapá: 'AP', Amazonas: 'AM', Bahia: 'BA', Ceará: 'CE', 'Distrito Federal': 'DF',
+  'Espírito Santo': 'ES', Goiás: 'GO', Maranhão: 'MA', 'Mato Grosso': 'MT', 'Mato Grosso do Sul': 'MS',
+  'Minas Gerais': 'MG', Pará: 'PA', Paraíba: 'PB', Paraná: 'PR', Pernambuco: 'PE', Piauí: 'PI',
+  'Rio de Janeiro': 'RJ', 'Rio Grande do Norte': 'RN', 'Rio Grande do Sul': 'RS', Rondônia: 'RO', Roraima: 'RR',
+  'Santa Catarina': 'SC', 'São Paulo': 'SP', Sergipe: 'SE', Tocantins: 'TO',
+};
+
+/** Busca de endereços via Nominatim (OpenStreetMap), sem chave. */
 export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço' }: { onSelect: (p: PlaceResult) => void; bias?: LatLng | null; placeholder?: string }) {
-  const places = useMapsLibrary('places') as any;
   const [q, setQ] = useState('');
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<NominatimItem[]>([]);
   const [open, setOpen] = useState(false);
-  const token = useRef<any>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!places || q.trim().length < 3) { setItems([]); return; }
+    if (q.trim().length < 3) { setItems([]); return; }
     const t = setTimeout(async () => {
-      token.current ??= new places.AutocompleteSessionToken();
-      const req: any = { input: q, sessionToken: token.current, includedRegionCodes: ['br'], language: 'pt-BR' };
-      if (bias) req.locationBias = { center: bias, radius: 30000 };
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      const params = new URLSearchParams({
+        format: 'jsonv2', addressdetails: '1', countrycodes: 'br', limit: '6', 'accept-language': 'pt-BR', q: q.trim(),
+      });
+      if (bias) {
+        const d = 0.35;
+        params.set('viewbox', `${bias.lng - d},${bias.lat + d},${bias.lng + d},${bias.lat - d}`);
+      }
       try {
-        const { suggestions } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions(req);
-        setItems(suggestions.filter((s: any) => s.placePrediction));
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: ctrl.signal });
+        if (!res.ok) { setItems([]); return; }
+        const data = (await res.json()) as NominatimItem[];
+        setItems(Array.isArray(data) ? data : []);
         setOpen(true);
-      } catch { setItems([]); }
-    }, 250);
+      } catch { /* busca cancelada ou rede fora: mantém preenchimento manual/CEP */ }
+    }, 450);
     return () => clearTimeout(t);
-  }, [q, places, bias]);
+  }, [q, bias]);
 
-  const pick = async (s: any) => {
-    const place = s.placePrediction.toPlace();
-    await place.fetchFields({ fields: ['location', 'addressComponents', 'formattedAddress'] });
-    token.current = null;
-    const comps = place.addressComponents ?? [];
+  const pick = (s: NominatimItem) => {
+    const a = s.address ?? {};
     onSelect({
-      formatted: place.formattedAddress ?? '',
-      street: component(comps, 'route'),
-      number: component(comps, 'street_number'),
-      district: component(comps, 'sublocality_level_1') || component(comps, 'sublocality') || component(comps, 'neighborhood'),
-      city: component(comps, 'administrative_area_level_2') || component(comps, 'locality'),
-      state: component(comps, 'administrative_area_level_1', true),
-      cep: component(comps, 'postal_code').replace(/\D/g, ''),
-      location: { lat: place.location.lat(), lng: place.location.lng() },
+      formatted: s.display_name,
+      street: a.road ?? a.pedestrian ?? '',
+      number: a.house_number ?? '',
+      district: a.suburb ?? a.neighbourhood ?? a.city_district ?? '',
+      city: a.city ?? a.town ?? a.municipality ?? a.village ?? '',
+      state: a.state ? (UF[a.state] ?? a.state) : '',
+      cep: (a.postcode ?? '').replace(/\D/g, ''),
+      location: { lat: Number(s.lat), lng: Number(s.lon) },
     });
-    setQ(place.formattedAddress ?? '');
+    setQ(s.display_name);
     setOpen(false);
   };
 
-  if (!mapsKey) {
-    return <p className="rounded-2xl bg-brand-bg p-3 text-xs text-brand-muted">Busca de endereço indisponível: configure VITE_GOOGLE_MAPS_API_KEY. Preencha pelo CEP.</p>;
-  }
   return (
     <div className="relative">
       <Search className="pointer-events-none absolute left-4 top-3.5 h-5 w-5 text-brand-muted" />
@@ -69,8 +76,8 @@ export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço'
             <button type="button" key={i} onClick={() => pick(s)} className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-brand-bg">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand-orange" />
               <span className="text-sm">
-                <span className="font-medium">{s.placePrediction.mainText?.text ?? s.placePrediction.text?.text}</span>
-                <span className="block text-xs text-brand-muted">{s.placePrediction.secondaryText?.text}</span>
+                <span className="font-medium">{s.display_name.split(',').slice(0, 2).join(',')}</span>
+                <span className="block text-xs text-brand-muted">{s.display_name.split(',').slice(2).join(',').trim()}</span>
               </span>
             </button>
           ))}

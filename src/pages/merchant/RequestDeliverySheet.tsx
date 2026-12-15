@@ -169,7 +169,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
               {quoting && <div className="grid h-64 place-items-center"><div className="text-center"><Spinner className="mx-auto" /><p className="mt-2 text-sm text-brand-muted">Calculando a rota real…</p></div></div>}
               {quote && (
                 <>
-                  <MapView center={pickupPoint} polyline={quote.route_polyline} className="h-56 rounded-3xl" padding={40}
+                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!]} className="h-56 rounded-3xl" padding={40}
                     markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', position: destPoint! }]} />
                   <div className="card space-y-3 p-4 text-sm">
                     <div><p className="text-xs text-brand-muted">Coleta</p><p className="font-medium">{pickupAddr}</p></div>

@@ -10,7 +10,8 @@ export interface Capabilities {
 let cache: Capabilities | null = null;
 const listeners = new Set<(c: Capabilities) => void>();
 
-export const mapsKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
+/** Mapa MapLibre/OpenStreetMap: funciona sem chave. */
+export const mapsKey = 'maplibre';
 
 export function useCapabilities() {
   const [caps, setCaps] = useState<Capabilities | null>(cache);
@@ -20,7 +21,7 @@ export function useCapabilities() {
     listeners.add(setCaps);
     if (listeners.size === 1 && isConfigured) {
       apiGet<Omit<Capabilities, 'maps_browser'>>('/capabilities', { auth: false })
-        .then((c) => { cache = { ...c, maps_browser: !!mapsKey }; listeners.forEach((l) => l(cache!)); })
+        .then((c) => { cache = { ...c, maps_browser: true }; listeners.forEach((l) => l(cache!)); })
         .catch(() => setError(true));
     }
     return () => { listeners.delete(setCaps); };

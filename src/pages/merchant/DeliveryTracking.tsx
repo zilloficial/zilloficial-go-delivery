@@ -140,7 +140,7 @@ export default function DeliveryTracking() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="relative">
-        <MapView center={points.pickup} markers={markers} polyline={d.route_polyline} className="h-[46dvh]" padding={70} />
+        <MapView center={points.pickup} markers={markers} polyline={d.route_polyline} routePoints={[points.pickup, points.dropoff]} className="h-[46dvh]" padding={70} />
         <button onClick={() => nav(-1)} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft safe-top" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code}</Badge>
       </div>

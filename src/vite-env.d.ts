@@ -8,8 +8,10 @@ declare const __BUILD_ID__: string;
 
 interface ImportMetaEnv {
   readonly VITE_API_URL: string;
-  readonly VITE_GOOGLE_MAPS_API_KEY?: string;
-  readonly VITE_GOOGLE_MAP_ID?: string;
+  /** URL do OSRM (padrão: servidor público). Aponte para um osrm-backend próprio quando houver. */
+  readonly VITE_OSRM_URL?: string;
+  /** Estilo do mapa MapLibre (padrão: OpenFreeMap Liberty). */
+  readonly VITE_MAP_STYLE_URL?: string;
 }
 interface ImportMeta {
   readonly env: ImportMetaEnv;

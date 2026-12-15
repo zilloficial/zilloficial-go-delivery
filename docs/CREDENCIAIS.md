@@ -5,8 +5,8 @@ Sem estas credenciais, cada recurso abaixo aparece **indisponível** no app. A f
 | # | Serviço | Variáveis | Onde obter | O que libera |
 |---|---|---|---|---|
 | 1 | **Supabase** (obrigatório) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | supabase.com → Project Settings → API | Todo o app (login, banco, realtime) |
-| 2 | **Google Maps (navegador)** | `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAP_ID` | Google Cloud Console: ativar *Maps JavaScript API*, *Places API (New)* e *Geocoding API*; criar um Map ID (Map Management) | Mapas, busca de endereço, marcadores |
-| 3 | **Google Routes (servidor)** | `GOOGLE_ROUTES_API_KEY` | Google Cloud: ativar *Routes API*; chave restrita só a essa API | Cotação com distância real (**sem ela não há como solicitar entregas**) |
+| 2 | **Mapas (navegador)** | nenhuma (opcional: `VITE_OSRM_URL`, `VITE_MAP_STYLE_URL`) | MapLibre GL + OpenFreeMap/OpenStreetMap, busca via Nominatim — sem chave | Mapas, busca de endereço, marcadores, rota no mapa |
+| 3 | **OSRM (servidor)** | nenhuma (opcional: `OSRM_URL`, `OSRM_PROFILE`; reserva: `GOOGLE_ROUTES_API_KEY`) | Padrão: servidor público do OSRM. Próprio: osrm-backend com extrato OSM da região, apontar `OSRM_URL` | Cotação com distância/tempo/geometria reais pelas ruas |
 | 4 | **Asaas** | `ASAAS_ENVIRONMENT`, `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN` | asaas.com → Integrações → Chave de API. Configure o webhook para `https://SEU-PROJETO.supabase.co/functions/v1/asaas-webhook` com o mesmo token (32+ caracteres), eventos de Cobrança e Transferência | Pagamento Pix/cartão, estornos |
 | 5 | **Repasses Pix (Asaas)** | `PAYOUTS_ENABLED=true` | Conta Asaas aprovada para transferências; valide a regra de autorização de saques | Repasse semanal automático |
 | 6 | **Web Push** | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_WEBHOOK_SECRET` | `npx web-push generate-vapid-keys` | Notificações com o app fechado |
