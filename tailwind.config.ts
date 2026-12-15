@@ -8,8 +8,8 @@ export default {
     extend: {
       colors: {
         brand: {
-          DEFAULT: '#FF6000',
-          orange: '#FF6000',
+          DEFAULT: '#FF5A00',
+          orange: '#FF5A00',
           orange2: '#FF8A00',
           yellow: '#FFC000',
           black: '#101010',
@@ -22,11 +22,11 @@ export default {
         sans: ['Inter', 'system-ui', 'sans-serif'],
       },
       backgroundImage: {
-        'go-gradient': 'linear-gradient(135deg, #FFC000, #FF6000)',
+        'go-gradient': 'linear-gradient(135deg, #FFC000, #FF5A00)',
       },
       boxShadow: {
         soft: '0 8px 30px -12px rgba(16,16,16,0.18)',
-        lift: '0 18px 50px -20px rgba(255,96,0,0.55)',
+        lift: '0 18px 50px -20px rgba(255,90,0,0.55)',
       },
       borderRadius: { '4xl': '2rem' },
       keyframes: {

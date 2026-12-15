@@ -34,16 +34,24 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
   return (
     <motion.div initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: 'spring', damping: 26 }}
       className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-xl rounded-t-[2rem] bg-white p-5 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom">
-      <div className="h-1.5 overflow-hidden rounded-full bg-black/5">
+      <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-[2rem] bg-brand-black px-5 py-3 text-white">
+        <p className="font-display text-base font-extrabold uppercase tracking-wide">Nova entrega</p>
+        <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-sm font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>
+          <Clock className="h-4 w-4 text-brand-yellow" />{Math.ceil(left)}s
+        </span>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5">
         <motion.div className="h-full bg-go-gradient" style={{ width: `${(left / total) * 100}%` }} />
       </div>
-      <div className="mt-4 flex items-end justify-between">
+      <div className="mt-4 flex items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-brand-orange">Nova entrega</p>
           <p className="font-display text-5xl font-extrabold tracking-tight">{brl(offer.payout_cents)}</p>
           <p className="font-medium text-brand-muted">Você recebe</p>
         </div>
-        <div className="grid h-14 w-14 place-items-center rounded-full border-4 border-brand-orange font-display text-xl font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>{Math.ceil(left)}</div>
+        <div className="text-right">
+          <p className="font-display text-3xl font-extrabold tracking-tight">{km(offer.distance_to_pickup_m + offer.trip_distance_m)}</p>
+          <p className="font-medium text-brand-muted">Distância total</p>
+        </div>
       </div>
       <div className="mt-5">
         <RouteTimeline
@@ -59,8 +67,8 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
         <span className="flex items-center gap-1.5 rounded-full bg-brand-bg px-3 py-1.5"><Package className="h-3.5 w-3.5 text-brand-orange" />{CATEGORY_LABEL[offer.package_category] ?? offer.package_category}</span>
       </div>
       <div className="mt-5 grid grid-cols-[1fr_2fr] gap-3">
-        <Button variant="outline" size="lg" onClick={onReject} disabled={busy}>Recusar</Button>
-        <Button size="lg" onClick={onAccept} loading={busy}>Aceitar entrega</Button>
+        <Button variant="outline" size="lg" className="rounded-3xl border-transparent bg-black/5 text-brand-black hover:bg-black/10" onClick={onReject} disabled={busy}>Recusar</Button>
+        <Button size="lg" className="h-14 rounded-3xl text-base" onClick={onAccept} loading={busy}>Aceitar</Button>
       </div>
     </motion.div>
   );
@@ -189,7 +197,7 @@ export default function CourierHome() {
                 <p className="text-xs text-brand-muted">{online ? 'Recebendo ofertas perto de você' : 'Fique online para receber entregas'}</p>
               </div>
               <button type="button" role="switch" aria-checked={online} aria-label="Ficar online" disabled={busy} onClick={toggle}
-                className={`relative h-9 w-16 shrink-0 rounded-full transition disabled:opacity-50 ${online ? 'bg-brand-orange' : 'bg-black/15'}`}>
+                className={`relative h-9 w-16 shrink-0 rounded-full transition disabled:opacity-50 ${online ? 'bg-emerald-500' : 'bg-black/15'}`}>
                 <span className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all ${online ? 'left-8' : 'left-1'}`} />
               </button>
             </div>
@@ -206,7 +214,7 @@ export default function CourierHome() {
                 <Button variant="outline" size="sm" loading={busy} onClick={toggle}><Power className="h-4 w-4" />Offline</Button>
               </div>
             ) : (
-              <Button size="lg" block loading={busy} onClick={toggle} className="mt-4 h-14">
+              <Button size="lg" block loading={busy} onClick={toggle} className="mt-4 h-14 rounded-3xl bg-brand-black text-white hover:bg-black">
                 <Radar className="h-5 w-5" />Buscar entregas
               </Button>
             )}
@@ -238,6 +246,11 @@ export default function CourierHome() {
               <SoonRow icon={<Backpack className="h-5 w-5" />} label="Mochila térmica" />
               <SoonRow icon={<Trophy className="h-5 w-5" />} label="Taxa de aceitação" />
             </ul>
+            {!!vehicle && courier.approval_status === 'approved' && !!courier.pix_key && !!me && (
+              <Button size="lg" block loading={busy} onClick={toggle} className="mt-3 h-14 rounded-3xl bg-emerald-500 text-white hover:bg-emerald-600">
+                <BadgeCheck className="h-5 w-5" />Tudo pronto — ficar online
+              </Button>
+            )}
           </section>
         )}
         {!activeId && online && (

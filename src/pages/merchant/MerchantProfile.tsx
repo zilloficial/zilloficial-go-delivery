@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Camera, MapPin } from 'lucide-react';
-import { Avatar, BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
+import { Avatar, BottomNav, merchantNav, Page } from '@/components/layout';
+import { CourierHero as GoHero } from '@/pages/courier/ui';
 import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { useAuth } from '@/context/AuthProvider';
@@ -52,7 +53,7 @@ export default function MerchantProfile() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <PageHeader title="Perfil" />
+      <GoHero title="Minha conta" subtitle="Dados da loja e endereço de coleta" />
       <Page>
         <Card className="flex items-center gap-4">
           <label className="relative cursor-pointer">

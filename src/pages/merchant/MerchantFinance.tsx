@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FileDown, FileSpreadsheet, Receipt } from 'lucide-react';
-import { BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
+import { BottomNav, merchantNav, Page } from '@/components/layout';
+import { CourierHero as GoHero } from '@/pages/courier/ui';
 import { EmptyState } from '@/components/brand';
 import { Badge, Button, Chips, Field, Input, Skeleton, Stat } from '@/components/ui';
 import { apiGet, unwrapList } from '@/lib/api';
@@ -61,7 +62,7 @@ export default function MerchantFinance() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <PageHeader title="Financeiro" subtitle={caps && !caps.payments ? 'Pagamentos ainda não configurados' : caps?.payments_environment === 'sandbox' ? 'Ambiente de testes (sandbox)' : undefined} />
+      <GoHero title="Financeiro" subtitle={caps && !caps.payments ? 'Pagamentos ainda não configurados' : caps?.payments_environment === 'sandbox' ? 'Ambiente de testes (sandbox)' : 'O que você pagou pelas entregas'} />
       <Page>
         <div className="grid grid-cols-3 gap-3">
           <Stat label="Hoje" value={brl(totals.today)} />

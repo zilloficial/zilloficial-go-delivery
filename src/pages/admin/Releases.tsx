@@ -2,12 +2,12 @@ import { publicUrl, uploadFile } from '@/lib/storage';
 import { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAdmin } from '@/hooks/useAdmin';
-import { AdminPage } from './AdminLayout';
 
 type Version = { base: string; head: string; total: number; ready: boolean; url: string;
   changes: { sha: string; message: string }[] };
 
-export default function Releases() {
+/** Código (revisão de alterações) e imagens de abertura — seção da aba Versão do app. */
+export function CodeAndSplash() {
   const { info, loading } = useAdmin();
   const allowed = info?.active && info.is_superadmin;
   const [data, setData] = useState<Version>();
@@ -32,9 +32,13 @@ export default function Releases() {
   useEffect(() => { if (allowed) void refresh(); }, [allowed]);
   if (loading) return null;
   if (!allowed) return <p>Área exclusiva do Super Admin.</p>;
-  return <AdminPage title="Atualizações" subtitle="Revise o que vai mudar para lojistas e motoboys."
-    actions={<button disabled={busy} onClick={() => refresh()} className="font-semibold text-brand-orange">Consultar alterações</button>}>
+  return <div className="max-w-2xl">
     <div className="card space-y-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold">Código e abertura</h2>
+        <button disabled={busy} onClick={() => refresh()} className="font-semibold text-brand-orange">Consultar alterações</button>
+      </div>
+      <p className="text-sm text-brand-muted">Revise o que vai mudar para lojistas e motoboys.</p>
       <p role="status">{busy ? 'Aguarde…' : notice}</p>
       {data && <>
         <div className="flex flex-wrap gap-6">
@@ -49,13 +53,13 @@ export default function Releases() {
             {data.total > data.changes.length && <p>Exibindo os últimos {data.changes.length} commits.</p>}
             <ul className="max-h-96 divide-y overflow-auto">{data.changes.map(c =>
               <li key={c.sha} className="whitespace-pre-wrap break-words py-3"><code>{c.sha.slice(0, 8)}</code> {c.message}</li>)}</ul>
-            <p className="text-sm text-brand-muted">Para liberar a atualização aos usuários, use o botão <strong>Atualizar</strong> em <strong>Versão do app</strong>.</p>
+            <p className="text-sm text-brand-muted">Para liberar a atualização aos usuários, use o botão <strong>Atualizar</strong> acima, nesta mesma aba.</p>
           </>}
       </>}
     </div>
     <SplashEditor />
     <SplashEditor shop />
-  </AdminPage>;
+  </div>;
 }
 
 const labels = { mobile: 'Celular', tablet: 'Tablet', desktop: 'Desktop' };

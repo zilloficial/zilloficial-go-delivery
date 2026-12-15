@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, CheckCheck } from 'lucide-react';
 import { EmptyState } from '@/components/brand';
@@ -12,6 +13,9 @@ export default function Notifications() {
   const nav = useNavigate();
   const { profile } = useAuth();
   const { items, loading, unread, markAllRead } = useNotifications();
+  const [tab, setTab] = useState<'all' | 'deliveries' | 'system'>('all');
+  const isDelivery = (n: (typeof items)[number]) => !!n.data?.delivery_id || n.type.startsWith('delivery') || n.type.startsWith('offer');
+  const visible = items.filter((n) => tab === 'all' || (tab === 'deliveries' ? isDelivery(n) : !isDelivery(n)));
   const base = profile?.role === 'courier' ? '/entregador' : '/lojista';
   const open = (data: Record<string, string>) => {
     if (!data?.delivery_id) return;
@@ -28,9 +32,17 @@ export default function Notifications() {
         {unread > 0 && <Button variant="ghost" size="sm" onClick={markAllRead}><CheckCheck className="h-4 w-4" />Marcar lidas</Button>}
       </header>
       <Page>
-        {loading ? <Skeleton className="h-40" /> : items.length === 0 ? <EmptyState title="Tudo em dia" text="Você ainda não tem notificações." /> : (
+        <div className="mb-4 flex gap-2" role="tablist" aria-label="Filtrar notificações">
+          {([['all', 'Todas'], ['deliveries', 'Entregas'], ['system', 'Sistema']] as const).map(([value, label]) => (
+            <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)}
+              className={cn('rounded-full px-4 py-2 text-sm font-bold transition', tab === value ? 'bg-brand-orange text-white' : 'bg-brand-bg text-brand-muted')}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {loading ? <Skeleton className="h-40" /> : visible.length === 0 ? <EmptyState title="Tudo em dia" text="Nenhuma notificação aqui." /> : (
           <div className="space-y-2">
-            {items.map((n) => (
+            {visible.map((n) => (
               <button key={n.id} onClick={() => open(n.data)} className={cn('flex w-full gap-3 rounded-2xl p-4 text-left', n.read_at ? 'bg-white' : 'bg-orange-50')}>
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white shadow-soft"><Bell className="h-4 w-4 text-brand-orange" /></div>
                 <div className="flex-1">

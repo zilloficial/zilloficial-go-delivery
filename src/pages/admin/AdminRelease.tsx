@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/errors';
 import { dateTime } from '@/lib/format';
 import { APP_VERSION, BUILD_ID, hasUpdateAvailable } from '@/lib/version';
 import { AdminPage } from './AdminLayout';
+import { CodeAndSplash } from './Releases';
 
 interface ReleaseState {
   previous_version: string | null;
@@ -107,7 +108,7 @@ export function AdminRelease() {
           </div>
         </div>
       )}
-
+      <div className="mt-6"><CodeAndSplash /></div>
     </AdminPage>
   );
 }

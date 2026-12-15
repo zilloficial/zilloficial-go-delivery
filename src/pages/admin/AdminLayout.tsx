@@ -53,7 +53,6 @@ export default function AdminLayout() {
   // Versão do app (botão Atualizar) é exclusiva do Super Admin.
   if (info.is_superadmin) items.push(
     { to: '/admin/versao', label: 'Versão do app', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
-    { to: '/admin/atualizacoes', label: 'Código e abertura', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
   );
   const link = (n: (typeof NAV)[number], mobile = false) => {
     const collapsed = !mobile && sidebarCollapsed;

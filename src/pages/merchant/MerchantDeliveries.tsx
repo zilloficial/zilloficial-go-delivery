@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
+import { BottomNav, merchantNav, Page } from '@/components/layout';
+import { CourierHero as GoHero } from '@/pages/courier/ui';
 import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
 import { Chips, Input, Skeleton } from '@/components/ui';
@@ -22,7 +23,7 @@ export default function MerchantDeliveries() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <PageHeader title="Entregas" subtitle={`${rows.length} no histórico`} />
+      <GoHero title="Entregas" subtitle={`${rows.length} no histórico — acompanhe e veja o que foi entregue`} />
       <Page>
         <Input placeholder="Buscar por código, cliente, bairro ou pedido" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="no-scrollbar mt-3 overflow-x-auto">

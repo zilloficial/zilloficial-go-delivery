@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
 import { ConfigMissing, FullScreenLoader, InstallPrompt, OfflineBanner, RequireRole } from '@/components/layout';
 import { MapsProvider } from '@/components/map/MapView';
@@ -34,7 +34,6 @@ const AdminMerchants = lazy(() => import('@/pages/admin/AdminPeople').then((m) =
 const AdminDeliveries = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminDeliveries })));
 const AdminFinance = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminFinance })));
 const AdminBroadcast = lazy(() => import('@/pages/admin/AdminBroadcast').then((m) => ({ default: m.AdminBroadcast })));
-const Releases = lazy(() => import('@/pages/admin/Releases'));
 const AdminRelease = lazy(() => import('@/pages/admin/AdminRelease').then((m) => ({ default: m.AdminRelease })));
 const AdminPricing = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
@@ -95,7 +94,7 @@ function AppRoutes() {
             <Route path="/admin/configuracoes" element={<RequirePerm perm="settings"><AdminSettings /></RequirePerm>} />
             <Route path="/admin/equipe" element={<RequirePerm perm="team"><AdminTeam /></RequirePerm>} />
             <Route path="/admin/auditoria" element={<RequirePerm perm="audit"><AdminAudit /></RequirePerm>} />
-            <Route path="/admin/atualizacoes" element={<Releases />} />
+            <Route path="/admin/atualizacoes" element={<Navigate to="/admin/versao" replace />} />
             <Route path="/admin/versao" element={<RequireSuperAdmin><AdminRelease /></RequireSuperAdmin>} />
           </Route>
         </Route>
