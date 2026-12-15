@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertTriangle, Backpack, BadgeCheck, Bike, ChevronRight, Clock, Flame, KeyRound, MapPin, Package, Power, Radar, Route, Signal, Trophy, Wallet } from 'lucide-react';
+import { AlertTriangle, Backpack, BadgeCheck, Bike, ChevronDown, ChevronRight, ChevronUp, Clock, Flame, KeyRound, MapPin, Package, Power, Radar, Route, Signal, Trophy, Wallet } from 'lucide-react';
 import { CenterButton, MapView, PanTo, type MapMarker } from '@/components/map/MapView';
 import { Avatar, BottomNav, courierAction, courierNav, FullScreenLoader, NotificationBell } from '@/components/layout';
 import { Alert, Button } from '@/components/ui';
@@ -122,6 +122,13 @@ export default function CourierHome() {
   const [realtimeOk, setRealtimeOk] = useState(true);
   const [recenter, setRecenter] = useState(0);
   const [fallbackPos, setFallbackPos] = useState<LatLng | null>(null);
+  // Painel inferior recolhível para ver o mapa inteiro; preferência lembrada.
+  // Minimizado não esconde oferta: o cartão Aceitar/Recusar abre por cima.
+  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('go-courier-panel-open') !== '0');
+  const togglePanel = () => setPanelOpen((open) => {
+    localStorage.setItem('go-courier-panel-open', open ? '0' : '1');
+    return !open;
+  });
   const seen = useRef(new Set<string>());
   const avatarUrl = useSignedUrl('avatars', profile?.avatar_path);
 
@@ -217,8 +224,28 @@ export default function CourierHome() {
 
       <div className="absolute right-4 top-24 z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
 
-      {/* painel inferior */}
-      <div className="absolute inset-x-0 bottom-0 z-10 mx-auto max-h-[68dvh] w-full max-w-xl overflow-y-auto rounded-t-[2rem] bg-white px-5 pb-24 pt-4 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)]">
+      {/* painel inferior recolhível: minimizado, o mapa fica inteiro e a
+          oferta continua aparecendo por cima (OfferCard, z-40) */}
+      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto pb-24' : 'pb-20'}`}>
+        <button type="button" onClick={togglePanel} aria-expanded={panelOpen}
+          aria-label={panelOpen ? 'Minimizar painel e ver o mapa inteiro' : 'Expandir painel'}
+          className="mx-auto flex w-full flex-col items-center gap-0.5 py-1.5 text-brand-muted">
+          <span aria-hidden className="h-1.5 w-12 rounded-full bg-black/15" />
+          <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide">
+            {panelOpen ? <><ChevronDown className="h-3.5 w-3.5" />Minimizar</> : <><ChevronUp className="h-3.5 w-3.5" />Expandir</>}
+          </span>
+        </button>
+        {!panelOpen ? (
+          <div className="pb-1">
+            <p className="flex items-center justify-center gap-2 text-sm font-bold">
+              <span className={`h-2.5 w-2.5 rounded-full ${activeId ? 'bg-brand-orange' : online ? 'bg-emerald-500' : 'bg-black/25'}`} />
+              {activeId ? 'Entrega em andamento' : online ? 'Você está online · buscando entregas…' : 'Você está offline'}
+            </p>
+            {msg && (
+              <div className="mt-2"><Alert tone="red" icon={<AlertTriangle className="h-4 w-4" />}>{msg}</Alert></div>
+            )}
+          </div>
+        ) : (<>
         {activeId ? (
           <Link to={`/entregador/entrega/${activeId}`} className="flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
             <Package className="h-6 w-6 text-brand-yellow" /><span className="flex-1 font-semibold">Entrega em andamento</span><ChevronRight className="h-5 w-5" />
@@ -301,6 +328,7 @@ export default function CourierHome() {
             </div>
           </section>
         )}
+        </>)}
       </div>
 
       <AnimatePresence>{offer && !activeId && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>

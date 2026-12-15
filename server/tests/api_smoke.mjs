@@ -247,6 +247,7 @@ r = await call('POST', '/deliveries', {
   payment_method: 'app_credits',
 }, shop2);
 ok(r.status === 201 && r.data.delivery_id, 'chamada direta (sem paradas) entra em busca', r);
+const directDeliveryId = r.data.delivery_id;
 r = await call('GET', '/courier/offers', undefined, moto2);
 const directOffer = r.data.offers?.find((o) => o.stops_count === 1);
 ok(!!directOffer && directOffer.dropoff_address === 'Rua D' && directOffer.dropoff_city === 'Sorriso'
@@ -256,6 +257,9 @@ ok(!JSON.stringify(r.data.offers ?? []).includes('6699999000'),
   'oferta não expõe telefone do cliente antes do aceite', r.data.offers);
 r = await call('POST', `/courier/offers/${directOffer.offer_id}/reject`, undefined, moto2);
 ok(r.status === 200, 'motoboy recusa a oferta direta', r);
+// encerra a direta para ela não ocupar a segunda motoboy na disputa abaixo
+r = await call('POST', `/deliveries/${directDeliveryId}/cancel`, { reason: 'Fim do teste da oferta direta' }, shop2);
+ok(r.status === 200, 'lojista cancela a chamada direta recusada', r);
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 }, stops: [{ lat: -12.58, lng: -55.73 }] }, shop2);
 const offerQuote = r.data.quote;
 r = await call('POST', '/deliveries', {
@@ -278,6 +282,37 @@ ok(!!multiOffer && multiOffer.dropoff_address === 'Rua A' && multiOffer.stops?.l
   'oferta com paradas mostra destino e paradas 01/02 na ordem', r.data.offers);
 ok(!JSON.stringify(r.data.offers ?? []).includes('6699999000'),
   'oferta com paradas também não expõe telefone antes do aceite', r.data.offers);
+
+// ---- aceite exclusivo: dois motoboys, só um leva; o outro é avisado
+r = await call('POST', '/auth/signup', { email: 'moto3@teste.dev', password: 'moto12345',
+  metadata: { role: 'courier', full_name: 'Maria Entregadora', cpf: '11144477735' } });
+ok(r.status === 201, 'segunda motoboy se cadastra para disputar a corrida', r);
+const moto3 = r.data.access_token; const moto3Id = r.data.user.id;
+await call('PUT', '/courier/me/payout-info', { key_type: 'cpf', key: '11144477735', holder: 'Maria Entregadora' }, moto3);
+await call('POST', `/admin/couriers/${moto3Id}/documents/cnh/replace`, undefined, sa, docForm());
+await call('POST', `/admin/couriers/${moto3Id}/decision`, { status: 'approved' }, sa);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto3);
+ok(r.status === 200, 'segunda motoboy fica online', r);
+let rivalOffer = null;
+for (let i = 0; i < 15 && !rivalOffer; i++) {
+  r = await call('GET', '/courier/offers', undefined, moto3);
+  rivalOffer = r.data.offers?.find((o) => o.delivery_id === multiOffer.delivery_id);
+  if (!rivalOffer) await new Promise((res) => setTimeout(res, 1000));
+}
+ok(!!rivalOffer, 'a mesma corrida é ofertada aos dois motoboys', r.data.offers);
+r = await call('POST', `/courier/offers/${multiOffer.offer_id}/accept`, undefined, moto2);
+ok(r.status === 200 && r.data.delivery_id === multiOffer.delivery_id, 'primeiro motoboy aceita e leva a corrida', r);
+r = await call('POST', `/courier/offers/${rivalOffer.offer_id}/accept`, undefined, moto3);
+ok(r.status === 409 && r.data.error === 'already_taken',
+  'quem tenta depois recebe already_taken (Outro entregador já aceitou esta entrega)', r);
+r = await call('GET', '/courier/offers', undefined, moto3);
+ok(!r.data.offers?.some((o) => o.delivery_id === multiOffer.delivery_id),
+  'oferta some para quem perdeu a corrida', r.data.offers);
+r = await call('GET', `/deliveries/${multiOffer.delivery_id}`, undefined, moto3);
+ok(r.status === 404, 'quem perdeu não vê os dados da entrega/cliente', r);
+r = await call('GET', `/deliveries/${multiOffer.delivery_id}`, undefined, moto2);
+ok(r.status === 200 && r.data.delivery?.courier_id === moto2Id,
+  'quem aceitou vê a entrega como sua', r.data.delivery?.status);
 
 
 // ---- publicação de versão
@@ -324,6 +359,13 @@ r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0'
 ok(r.status === 200 && r.data.release.published_version === '1.3.2' && r.data.release.published_build_id === 'build-b', 'próximo deploy publica de novo subindo o número (1.3.2)', r);
 
 // ---- assinatura de push (web-push/VAPID): grava, atualiza e remove
+// Sem VAPID no ambiente, o servidor gera o par uma vez e guarda no banco:
+r = await call('GET', '/capabilities');
+ok(r.data.push === true && typeof r.data.vapid_public_key === 'string' && r.data.vapid_public_key.length > 40,
+  'capabilities.push ativo sem cadastro manual, com chave pública VAPID', r);
+const vapidKey1 = r.data.vapid_public_key;
+r = await call('GET', '/capabilities');
+ok(r.data.vapid_public_key === vapidKey1, 'chave VAPID reutilizada, não regenera a cada chamada', r);
 const sub = { endpoint: 'https://push.example.test/sub/abc', p256dh: 'chave-p256dh-teste', auth: 'auth-teste' };
 r = await call('POST', '/push-subscriptions', sub);
 ok(r.status === 401, 'assinatura de push sem login é recusada', r);

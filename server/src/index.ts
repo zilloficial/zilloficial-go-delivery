@@ -6,6 +6,7 @@ import { config } from './config';
 import { runMigrations } from './db';
 import { ApiError } from './errors';
 import { startEventListener } from './events';
+import { vapidPublicKey } from './push';
 import { accountRoutes } from './routes/account';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
@@ -86,6 +87,9 @@ async function main(): Promise<void> {
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await runMigrations((m) => app.log.info(m));
+  // Push sem cadastro manual: gera/guarda o par VAPID já na subida (só o
+  // fato de estar ativo vai para o log, nunca as chaves).
+  app.log.info(`web push ${await vapidPublicKey() ? 'ativo' : 'indisponível nesta subida'}`);
   startEventListener((m) => app.log.info(m));
   startWorkers((m) => app.log.info(m));
 

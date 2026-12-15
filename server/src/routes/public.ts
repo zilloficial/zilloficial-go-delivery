@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { capabilities } from '../config';
 import { one, pool } from '../db';
+import { vapidPublicKey } from '../push';
 
 export function publicRoutes(app: FastifyInstance): void {
   app.get('/health', async (_req, reply) => {
@@ -12,7 +13,7 @@ export function publicRoutes(app: FastifyInstance): void {
     }
   });
 
-  app.get('/capabilities', async () => capabilities());
+  app.get('/capabilities', async () => capabilities(await vapidPublicKey()));
 
   app.get('/pricing', async () => {
     const pricing = await one(

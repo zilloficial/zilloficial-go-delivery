@@ -43,15 +43,18 @@ export function verificationConfigured(): boolean {
   return !!env('VERIFICATION_API_URL') && !!env('VERIFICATION_API_KEY') && !!env('VERIFICATION_WEBHOOK_SECRET');
 }
 
-/** Booleanos das integrações configuradas (nunca segredos) — GET /capabilities. */
-export function capabilities() {
+/** Booleanos das integrações configuradas (nunca segredos) — GET /capabilities.
+ *  Push: a chave pública vem resolvida de push.ts (ambiente ou par gerado e
+ *  guardado no banco); sem ela, cai para o que houver no ambiente. */
+export function capabilities(pushPublicKey?: string | null) {
+  const vapidPublicKey = pushPublicKey ?? env('VAPID_PUBLIC_KEY') ?? null;
   return {
     routes: osrmConfigured() || !!env('GOOGLE_ROUTES_API_KEY'),
     payments: asaasConfigured(),
     payments_environment: asaasEnvironment(),
     payouts: asaasConfigured() && env('PAYOUTS_ENABLED') === 'true',
-    push: !!env('VAPID_PUBLIC_KEY') && !!env('VAPID_PRIVATE_KEY'),
-    vapid_public_key: env('VAPID_PUBLIC_KEY') ?? null,
+    push: !!vapidPublicKey,
+    vapid_public_key: vapidPublicKey,
     identity_verification: verificationConfigured(),
   };
 }

@@ -18,7 +18,7 @@ const MESSAGES: Record<string, string> = {
   quote_expired: 'A cotação expirou. Calcule novamente.',
   quote_not_found: 'Cotação não encontrada.',
   courier_not_found: 'Entregador escolhido não encontrado.',
-  already_taken: 'Outro entregador aceitou primeiro.',
+  already_taken: 'Outro entregador já aceitou esta entrega.',
   offer_expired: 'Essa oferta expirou.',
   offer_not_found: 'Oferta não encontrada.',
   courier_busy: 'Você já tem uma entrega em andamento.',

@@ -6,7 +6,8 @@ import { cn } from '@/lib/cn';
 export type MascotArt =
   | 'original' | 'scooter' | 'acenando' | 'encomenda' | 'comemoracao'
   | 'rastreamento' | 'atendimento' | 'coracao' | 'chuva' | 'cupom'
-  | 'natal' | 'pizza' | 'mercado' | 'bracos-cruzados' | 'estrela' | 'corrida';
+  | 'natal' | 'pizza' | 'mercado' | 'bracos-cruzados' | 'estrela' | 'corrida'
+  | 'entregador-perfil';
 
 const MASCOT_SRC: Record<MascotArt, string> = {
   original: '/mascote/go_01_original.webp',
@@ -25,6 +26,7 @@ const MASCOT_SRC: Record<MascotArt, string> = {
   'bracos-cruzados': '/mascote/go_14_bracos_cruzados.webp',
   estrela: '/mascote/go_15_estrela.webp',
   corrida: '/mascote/go_16_corrida.webp',
+  'entregador-perfil': '/mascote/go_entregador_perfil.webp',
 };
 
 /** Logo oficial (símbolo enviado pela marca, sem alterações) + nome. */

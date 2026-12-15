@@ -3,16 +3,56 @@ import { env } from './config';
 import { query, tx } from './db';
 
 /** Web Push (VAPID) — substitui a Edge Function send-push: disparado pelo
- *  LISTEN/NOTIFY quando uma linha entra em notifications (ver events.ts). */
-let configured = false;
-function ensureConfigured(): boolean {
-  if (configured) return true;
-  const pub = env('VAPID_PUBLIC_KEY');
-  const priv = env('VAPID_PRIVATE_KEY');
-  if (!pub || !priv) return false;
-  webpush.setVapidDetails(env('VAPID_SUBJECT') ?? 'mailto:contato@levaedelivery.com.br', pub, priv);
-  configured = true;
-  return true;
+ *  LISTEN/NOTIFY quando uma linha entra em notifications (ver events.ts).
+ *
+ *  Sem cadastro manual: se VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY não estiverem
+ *  no ambiente, o servidor gera o par uma única vez e guarda em
+ *  public.server_secrets (nunca exposta em API/log), reutilizando nas
+ *  próximas subidas. Variáveis de ambiente, se existirem, têm prioridade. */
+let vapidPromise: Promise<string | null> | null = null;
+
+async function resolveVapid(): Promise<string | null> {
+  const subject = env('VAPID_SUBJECT') ?? 'mailto:contato@levaedelivery.com.br';
+  const envPub = env('VAPID_PUBLIC_KEY');
+  const envPriv = env('VAPID_PRIVATE_KEY');
+  if (envPub && envPriv) {
+    webpush.setVapidDetails(subject, envPub, envPriv);
+    return envPub;
+  }
+  const stored = await tx(null, async (db) => {
+    const rows = await query<{ key: string; value: string }>(
+      db, `select key, value from public.server_secrets
+            where key in ('vapid_public_key', 'vapid_private_key')`,
+    );
+    const found = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    if (found.vapid_public_key && found.vapid_private_key) return found;
+    const pair = webpush.generateVAPIDKeys();
+    // on conflict do nothing: se outra instância gerou primeiro, vale a dela.
+    await query(db, `insert into public.server_secrets(key, value) values
+                       ('vapid_public_key', $1), ('vapid_private_key', $2)
+                     on conflict (key) do nothing`, [pair.publicKey, pair.privateKey]);
+    const after = await query<{ key: string; value: string }>(
+      db, `select key, value from public.server_secrets
+            where key in ('vapid_public_key', 'vapid_private_key')`,
+    );
+    return Object.fromEntries(after.map((r) => [r.key, r.value]));
+  });
+  if (!stored.vapid_public_key || !stored.vapid_private_key) return null;
+  webpush.setVapidDetails(subject, stored.vapid_public_key, stored.vapid_private_key);
+  return stored.vapid_public_key;
+}
+
+/** Chave pública VAPID (gera e guarda o par na primeira vez). Null se o
+ *  banco estiver indisponível — tenta de novo na próxima chamada. */
+export function vapidPublicKey(): Promise<string | null> {
+  if (!vapidPromise) {
+    vapidPromise = resolveVapid().catch(() => { vapidPromise = null; return null; });
+  }
+  return vapidPromise;
+}
+
+async function ensureConfigured(): Promise<boolean> {
+  return (await vapidPublicKey()) !== null;
 }
 
 /** Tela certa ao tocar na notificação, conforme o papel de quem recebe. */
@@ -29,7 +69,7 @@ export function pushUrl(type: string, role: string | null, data: unknown): strin
 }
 
 export async function sendPushForNotification(notificationId: string): Promise<number> {
-  if (!ensureConfigured()) return 0;
+  if (!(await ensureConfigured())) return 0;
   const data = await tx(null, async (db) => {
     const n = await query<{ id: string; user_id: string; type: string; title: string; body: string; data: unknown; role: string | null }>(
       db, `select n.id, n.user_id, n.type, n.title, n.body, n.data, p.role::text as role

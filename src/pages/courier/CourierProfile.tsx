@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck, Bell, Bike, ChevronRight, FileCheck2, KeyRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Avatar, BottomNav, courierAction, courierNav, Page } from '@/components/layout';
+import { Mascot } from '@/components/brand';
 import { useNotifications } from '@/hooks/useNotifications';
 import { CourierHero } from './ui';
 import { Alert, Button, Card, Field, Input, Textarea } from '@/components/ui';
@@ -40,13 +41,14 @@ export default function CourierProfile() {
       <CourierHero title="Minha conta">
         <div className="flex items-center gap-4">
           <Avatar url={avatar} name={profile?.full_name} size={64} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate font-display text-lg font-extrabold">{profile?.full_name}</p>
-            <p className="text-sm text-white/60">{profile?.email}</p>
+            <p className="truncate text-sm text-white/60">{profile?.email}</p>
             <p className="mt-1 flex items-center gap-1 text-sm font-semibold text-emerald-400">
-              <BadgeCheck className="h-4 w-4" />{courier?.approval_status === 'approved' ? 'Cadastro aprovado' : 'Cadastro em análise'}
+              <BadgeCheck className="h-4 w-4 shrink-0" />{courier?.approval_status === 'approved' ? 'Cadastro aprovado' : 'Cadastro em análise'}
             </p>
           </div>
+          <Mascot art="entregador-perfil" className="h-28 shrink-0 sm:h-32 md:h-40" />
         </div>
       </CourierHero>
       <Page className="pt-4">
