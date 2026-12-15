@@ -38,6 +38,7 @@ const AdminBroadcast = lazy(() => import('@/pages/admin/AdminBroadcast').then((m
 const AdminRelease = lazy(() => import('@/pages/admin/AdminRelease').then((m) => ({ default: m.AdminRelease })));
 const AdminPricing = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
+const AdminDynamics = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminDynamics })));
 const AdminTeam = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
 const AdminAudit = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
 const RequirePerm = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
@@ -98,6 +99,7 @@ function AppRoutes() {
             <Route path="/admin/auditoria" element={<RequirePerm perm="audit"><AdminAudit /></RequirePerm>} />
             <Route path="/admin/atualizacoes" element={<Navigate to="/admin/versao" replace />} />
             <Route path="/admin/versao" element={<RequireSuperAdmin><AdminRelease /></RequireSuperAdmin>} />
+            <Route path="/admin/dinamica" element={<RequireSuperAdmin><AdminDynamics /></RequireSuperAdmin>} />
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />

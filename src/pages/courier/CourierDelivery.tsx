@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, MessageCircle, Navigation, Phone, Send, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, MessageCircle, Navigation, Phone, Undo2 } from 'lucide-react';
 import { Mascot } from '@/components/brand';
 import { ErrorScreen, FullScreenLoader } from '@/components/layout';
 import { MapView, type MapMarker } from '@/components/map/MapView';
-import { Alert, Badge, Button, Card, Field, Input, Sheet, Textarea } from '@/components/ui';
+import { Alert, Badge, Button, Card, Field, Sheet, Textarea } from '@/components/ui';
 import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
 import { eventDeliveryId, parsePoints } from '@/lib/delivery';
 import { errorMessage } from '@/lib/errors';
-import { uploadFile } from '@/lib/storage';
 import { fetchTodayStats, type TodayStats } from '@/hooks/useCourier';
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
@@ -17,11 +16,16 @@ import { RouteTimeline } from './ui';
 import { cn } from '@/lib/cn';
 import { openGoogleMaps, openWaze, whatsappLink, type LatLng } from '@/lib/geo';
 
+interface Stop {
+  seq: number; recipient_name: string; recipient_phone: string | null; address: string; number: string | null;
+  district: string | null; reference: string | null; lat: number; lng: number; order_number: string | null;
+  status: 'pending' | 'delivered'; delivered_at: string | null;
+}
 interface D {
   id: string; code: string; status: string; pickup_name: string; pickup_phone: string | null; pickup_address: string; pickup_notes: string | null;
   recipient_name: string; recipient_phone: string; dropoff_address: string; dropoff_number: string; dropoff_complement: string | null;
   dropoff_district: string; dropoff_reference: string | null; package_category: string; package_size: string; package_notes: string | null;
-  merchant_order_number: string | null; proof_method: 'code' | 'photo'; distance_m: number; duration_s: number; route_polyline: string | null;
+  merchant_order_number: string | null; proof_method: string; distance_m: number; duration_s: number; route_polyline: string | null;
   courier_payout_cents: number; assigned_at: string | null; delivered_at: string | null; cancel_reason: string | null;
 }
 
@@ -33,8 +37,7 @@ export default function CourierDelivery() {
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'red' | 'green' | 'gray'; text: string } | null>(null);
-  const [code, setCode] = useState('');
-  const [codeSent, setCodeSent] = useState<string | null>(null);
+  const [stops, setStops] = useState<Stop[]>([]);
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [stats, setStats] = useState<TodayStats | null>(null);
   const active = !!d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
@@ -42,8 +45,9 @@ export default function CourierDelivery() {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiGet<{ delivery: D; points: unknown }>(`/deliveries/${id}`);
+      const data = await apiGet<{ delivery: D; points: unknown; stops?: Stop[] }>(`/deliveries/${id}`);
       setD(data.delivery);
+      setStops(data.stops ?? []);
       setPts(parsePoints(data.points));
     } catch (e) {
       if ((e as { status?: number }).status === 404) setGone(true);
@@ -70,20 +74,13 @@ export default function CourierDelivery() {
   };
   const advance = (to: string) => run(async () => {
     await apiPost(`/deliveries/${d.id}/advance`, { to });
-    if (to === 'arrived_dropoff' && d.proof_method === 'code') await sendCode();
   });
-  const sendCode = async () => {
-    const r = await apiPost<{ to_masked: string }>(`/deliveries/${d.id}/send-code`);
-    setCodeSent(r.to_masked);
-  };
-  const confirmCode = () => run(async () => {
-    const r = await apiPost<{ ok: boolean }>(`/deliveries/${d.id}/confirm-code`, { code });
-    if (!r.ok) throw new Error('Código incorreto. Confira com o destinatário.');
-  });
-  const confirmPhoto = (file: File) => run(async () => {
-    const path = await uploadFile('delivery-proofs', `${d.id}/comprovante-${Date.now()}.jpg`, file);
-    await apiPost(`/deliveries/${d.id}/confirm-photo`, { path });
-  });
+  // Sem código: só tocar em Entreguei (na parada da vez, se for rota).
+  const nextStop = stops.find((x) => x.status === 'pending');
+  const confirmDelivered = () => run(async () => {
+    if (nextStop) await apiPost(`/deliveries/${d.id}/stops/${nextStop.seq}/confirm`);
+    else await apiPost(`/deliveries/${d.id}/confirm`);
+  }, nextStop && stops.length > 1 ? `Parada ${String(nextStop.seq).padStart(2, '0')} entregue.` : undefined);
 
   // ---------- SUCESSO
   if (d.status === 'delivered' || d.status === 'returned') {
@@ -113,15 +110,18 @@ export default function CourierDelivery() {
   }
 
   const toPickup = ['courier_assigned', 'arrived_pickup', 'returning'].includes(d.status);
-  const target = toPickup ? pts.pickup : pts.dropoff;
-  const markers: MapMarker[] = [{ id: 's', kind: 'store', position: pts.pickup }, { id: 'd', kind: 'dest', position: pts.dropoff }];
+  const stopTarget = !toPickup && nextStop ? { lat: nextStop.lat, lng: nextStop.lng } : null;
+  const target = toPickup ? pts.pickup : (stopTarget ?? pts.dropoff);
+  const markers: MapMarker[] = [{ id: 's', kind: 'store', position: pts.pickup },
+    ...(stops.length ? stops.map((x) => ({ id: `stop${x.seq}`, kind: 'dest' as const, position: { lat: x.lat, lng: x.lng } }))
+      : [{ id: 'd', kind: 'dest' as const, position: pts.dropoff }])];
   if (tracking.position) markers.push({ id: 'me', kind: 'me', position: tracking.position });
   const stepIdx = { courier_assigned: 1, arrived_pickup: 2, picked_up: 3, arrived_dropoff: 4, returning: 3 }[d.status] ?? 1;
 
   return (
     <div className="min-h-dvh bg-white">
       <div className="relative">
-        <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, pts.dropoff]} className="h-[42dvh]" padding={60} />
+        <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, ...(stops.length ? stops.map((x) => ({ lat: x.lat, lng: x.lng })) : [pts.dropoff])]} className="h-[42dvh]" padding={60} />
         <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>
       </div>
@@ -142,6 +142,18 @@ export default function CourierDelivery() {
             dropTitle={d.recipient_name}
             dropDetail={`${d.dropoff_address}, ${d.dropoff_number} · ${d.dropoff_district}`}
           />
+          {stops.length > 1 && (
+            <ol className="mt-4 space-y-2">
+              {stops.map((x) => (
+                <li key={x.seq} className={cn('flex items-center gap-3 rounded-2xl p-3 text-sm',
+                  x.status === 'delivered' ? 'bg-emerald-50 text-emerald-800' : x.seq === nextStop?.seq ? 'bg-orange-50 font-semibold' : 'bg-brand-bg text-brand-muted')}>
+                  <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white',
+                    x.status === 'delivered' ? 'bg-emerald-500' : 'bg-brand-black')}>{x.status === 'delivered' ? '✓' : String(x.seq).padStart(2, '0')}</span>
+                  <span className="min-w-0 flex-1 truncate">{x.recipient_name} · {x.address}{x.number ? `, ${x.number}` : ''}{x.district ? ` - ${x.district}` : ''}</span>
+                </li>
+              ))}
+            </ol>
+          )}
           <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
             <span className="rounded-full bg-brand-bg px-3 py-1.5">{km(d.distance_m)}</span>
             <span className="rounded-full bg-brand-bg px-3 py-1.5">{minutes(d.duration_s)}</span>
@@ -179,37 +191,26 @@ export default function CourierDelivery() {
 
         {d.status === 'picked_up' && (
           <>
-            <p className="text-sm font-semibold text-brand-orange">Etapa 3 · Vá até o destino</p>
-            <h1 className="mt-1 text-2xl font-bold">{d.recipient_name}</h1>
-            <p className="text-sm text-brand-muted">{d.dropoff_address}, {d.dropoff_number}{d.dropoff_complement ? ` - ${d.dropoff_complement}` : ''} · {d.dropoff_district}</p>
-            {d.dropoff_reference && <p className="mt-1 text-sm">Referência: {d.dropoff_reference}</p>}
-            <NavButtons target={pts.dropoff} />
-            <ContactButtons phone={d.recipient_phone} label="Ligar para destinatário" />
-            <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('arrived_dropoff')}>Cheguei ao destino</Button>
+            <p className="text-sm font-semibold text-brand-orange">Etapa 3 · {nextStop && stops.length > 1 ? `Parada ${String(nextStop.seq).padStart(2, '0')} de ${String(stops.length).padStart(2, '0')}` : 'Vá até o destino'}</p>
+            <h1 className="mt-1 text-2xl font-bold">{nextStop?.recipient_name ?? d.recipient_name}</h1>
+            <p className="text-sm text-brand-muted">{nextStop ? `${nextStop.address}${nextStop.number ? `, ${nextStop.number}` : ''}${nextStop.district ? ` · ${nextStop.district}` : ''}` : `${d.dropoff_address}, ${d.dropoff_number} · ${d.dropoff_district}`}</p>
+            {(nextStop?.reference ?? d.dropoff_reference) && <p className="mt-1 text-sm">Referência: {nextStop?.reference ?? d.dropoff_reference}</p>}
+            <NavButtons target={target} />
+            {(nextStop?.recipient_phone ?? d.recipient_phone) && <ContactButtons phone={(nextStop?.recipient_phone ?? d.recipient_phone)!} label="Ligar para destinatário" />}
+            <Button size="lg" block className="mt-5" loading={busy} onClick={confirmDelivered}>
+              {nextStop && stops.length > 1 ? `Entreguei a parada ${String(nextStop.seq).padStart(2, '0')}` : 'Entreguei'}
+            </Button>
           </>
         )}
 
         {d.status === 'arrived_dropoff' && (
           <>
             <p className="text-sm font-semibold text-brand-orange">Etapa 4 · Confirme a entrega</p>
-            <h1 className="mt-1 text-2xl font-bold">{d.recipient_name}</h1>
-            <ContactButtons phone={d.recipient_phone} label="Ligar para destinatário" />
-            {d.proof_method === 'code' ? (
-              <Card className="mt-4">
-                <p className="text-sm text-brand-muted">Peça ao destinatário o código de 4 dígitos que ele recebeu{codeSent ? ` no WhatsApp ${codeSent}` : ''}.</p>
-                <Input inputMode="numeric" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                  className="mt-3 h-16 text-center font-display text-3xl tracking-[0.6em]" placeholder="••••" />
-                <Button size="lg" block className="mt-3" disabled={code.length !== 4} loading={busy} onClick={confirmCode}>Confirmar entrega</Button>
-                <Button variant="ghost" block className="mt-1" disabled={busy} onClick={() => run(sendCode, 'Código reenviado.')}><Send className="h-4 w-4" />Reenviar código</Button>
-              </Card>
-            ) : (
-              <label className="mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-brand-orange/40 bg-orange-50 p-8 text-center">
-                <Camera className="h-10 w-10 text-brand-orange" />
-                <span className="font-semibold">{busy ? 'Enviando comprovante…' : 'Tirar foto do comprovante'}</span>
-                <span className="text-xs text-brand-muted">Fotografe a encomenda entregue no local</span>
-                <input type="file" accept="image/*" capture="environment" className="hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && confirmPhoto(e.target.files[0])} />
-              </label>
-            )}
+            <h1 className="mt-1 text-2xl font-bold">{nextStop?.recipient_name ?? d.recipient_name}</h1>
+            {(nextStop?.recipient_phone ?? d.recipient_phone) && <ContactButtons phone={(nextStop?.recipient_phone ?? d.recipient_phone)!} label="Ligar para destinatário" />}
+            <Button size="lg" block className="mt-5" loading={busy} onClick={confirmDelivered}>
+              {nextStop && stops.length > 1 ? `Entreguei a parada ${String(nextStop.seq).padStart(2, '0')}` : 'Entreguei'}
+            </Button>
           </>
         )}
 

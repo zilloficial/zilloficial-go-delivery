@@ -5,6 +5,7 @@ export interface RouteResult {
   distance_m: number;
   duration_s: number;
   polyline: string | null;
+  legs?: Array<{ distance_m: number; duration_s: number }>;
   /** 'osrm'/'google' = distância real pelas vias; 'estimate' = haversine × fator viário. */
   source: 'osrm' | 'google' | 'estimate';
 }
@@ -139,4 +140,52 @@ async function googleRoute(origin: LatLng, destination: LatLng): Promise<RouteRe
 /** OSRM primeiro, Google se houver chave, estimativa como último recurso. */
 export async function computeRoute(origin: LatLng, destination: LatLng): Promise<RouteResult> {
   return (await osrmRoute(origin, destination)) ?? (await googleRoute(origin, destination)) ?? estimateRoute(origin, destination);
+}
+
+/**
+ * Rota com várias paradas na ordem dada (coleta → 01 → 02 → ...), via OSRM
+ * com waypoints. Fallback: soma das estimativas trecho a trecho.
+ */
+export async function computeRouteMulti(points: LatLng[]): Promise<RouteResult> {
+  if (points.length < 2) return { distance_m: 0, duration_s: 0, polyline: null, source: 'estimate', legs: [] };
+  if (points.length === 2) {
+    const r = await computeRoute(points[0], points[1]);
+    return { ...r, legs: [{ distance_m: r.distance_m, duration_s: r.duration_s }] };
+  }
+  const base = osrmUrl();
+  if (base) {
+    const coords = points.map((p) => `${p.lng},${p.lat}`).join(';');
+    try {
+      const res = await fetch(`${base}/${osrmProfile()}/${coords}?overview=full&geometries=geojson&steps=false`,
+        { signal: AbortSignal.timeout(10000) });
+      const data = res.ok ? (await res.json().catch(() => null)) as {
+        code?: string;
+        routes?: Array<{ distance?: number; duration?: number;
+          geometry?: { coordinates?: Array<[number, number]> };
+          legs?: Array<{ distance?: number; duration?: number }> }>;
+      } | null : null;
+      const route = data?.code === 'Ok' ? data.routes?.[0] : undefined;
+      if (route && typeof route.distance === 'number') {
+        const c = route.geometry?.coordinates ?? [];
+        return {
+          distance_m: Math.round(route.distance),
+          duration_s: Math.round(route.duration ?? 0),
+          polyline: c.length > 1 ? encodePolyline(c) : null,
+          source: 'osrm',
+          legs: (route.legs ?? []).map((l) => ({
+            distance_m: Math.round(l.distance ?? 0), duration_s: Math.round(l.duration ?? 0),
+          })),
+        };
+      }
+    } catch { /* cai para estimativa */ }
+  }
+  const legs = points.slice(1).map((p, i) => {
+    const e = estimateRoute(points[i], p);
+    return { distance_m: e.distance_m, duration_s: e.duration_s };
+  });
+  return {
+    distance_m: legs.reduce((a, l) => a + l.distance_m, 0),
+    duration_s: legs.reduce((a, l) => a + l.duration_s, 0),
+    polyline: null, source: 'estimate', legs,
+  };
 }

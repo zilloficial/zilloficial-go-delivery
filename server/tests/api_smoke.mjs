@@ -123,6 +123,44 @@ r = await call('GET', '/admin/audit', undefined, sa);
 ok(r.data.logs?.some((l) => l.action === 'admin.replace_document') && r.data.logs?.some((l) => l.action === 'admin.replace_logo'),
   'auditoria registra as substituições de arquivo', r.data.logs?.slice(0, 3));
 
+// ---- dinâmica (Super Admin) + rota com paradas + sem código
+r = await call('GET', '/admin/dynamics', undefined, ops);
+ok(r.status === 403, 'equipe não acessa a dinâmica', r);
+r = await call('GET', '/admin/dynamics', undefined, sa);
+ok(r.status === 200 && r.data.dynamics.offer_ttl_s === 20 && r.data.pricing.base_fare_cents === 800, 'superadmin vê a dinâmica atual', r);
+r = await call('POST', `/admin/users/${me.data.user.id}/block`, { blocked: false, reason: 'Teste de rota' }, sa);
+ok(r.status === 200, 'superadmin desbloqueia o lojista para o teste de rota', r);
+const shop2 = shop;
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 }, stops: [{ lat: -12.58, lng: -55.73 }] }, shop2);
+ok(r.status === 200 && r.data.quote.stops_count === 2 && r.data.quote.distance_m > 0, 'cotação de rota com 2 paradas ordenadas', r);
+const routeQuote = r.data.quote;
+const beforeTotal = routeQuote.total_cents;
+r = await call('PUT', '/admin/dynamics', { dynamics: { offer_ttl_s: 45 }, pricing: { base_fare_cents: 1000, included_distance_m: 2000, per_km_cents: 200, platform_fee_bps: 1500 } }, sa);
+ok(r.status === 200, 'superadmin altera a dinâmica', r);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 }, stops: [{ lat: -12.58, lng: -55.73 }] }, shop2);
+ok(r.status === 200 && r.data.quote.total_cents === beforeTotal + 200, 'dinâmica muda a cotação na hora (+R$ 2,00 da tarifa mínima)', r);
+r = await call('GET', '/admin/dynamics', undefined, sa);
+ok(r.data.dynamics.offer_ttl_s === 45 && r.data.pricing.base_fare_cents === 1000, 'dinâmica salva no banco', r);
+r = await call('POST', '/deliveries', {
+  quote_id: routeQuote.id,
+  pickup: { name: 'Mercado Teste', address: 'Av. Brasil, 100' },
+  recipient: { name: 'Cliente Um', phone: '66999990001' },
+  dropoff: { address: 'Rua A', number: '10', district: 'Centro' },
+  package: { category: 'food', size: 'small' },
+  payment_method: 'pix',
+  stops: [
+    { recipient_name: 'Cliente Um', recipient_phone: '66999990001', address: 'Rua A', number: '10', district: 'Centro', lat: -12.56, lng: -55.72 },
+    { recipient_name: 'Cliente Dois', recipient_phone: '66999990002', address: 'Rua B', number: '20', district: 'Centro', lat: -12.58, lng: -55.73 },
+  ],
+}, shop2);
+ok(r.status === 201 && r.data.delivery_id, 'chamada com rota de 2 paradas criada sem código', r);
+const routeDeliveryId = r.data.delivery_id;
+r = await call('GET', `/deliveries/${routeDeliveryId}`, undefined, shop2);
+ok(r.data.stops?.length === 2 && r.data.stops[0].seq === 1 && r.data.stops[1].recipient_name === 'Cliente Dois',
+  'paradas 01 e 02 gravadas na ordem', r.data.stops);
+ok(r.data.delivery.proof_method === 'none', 'entrega nasce sem exigência de código', r.data.delivery?.proof_method);
+
+
 // ---- publicação de versão
 r = await call('GET', '/app-version');
 ok(r.status === 200 && r.data.version === '1.0.0', 'versão publicada inicial é 1.0.0', r);

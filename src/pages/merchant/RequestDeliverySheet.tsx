@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Clock, CreditCard, FileText, KeyRound, Package, Pill, QrCode, Route, ShoppingBag, Store, Utensils } from 'lucide-react';
+import { Clock, CreditCard, FileText, Package, Pill, QrCode, Route, ShoppingBag, Store, Utensils } from 'lucide-react';
 import { Alert, Button, Chips, Field, Input, Sheet, Spinner, Steps, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { MapView } from '@/components/map/MapView';
@@ -41,7 +41,9 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const [size, setSize] = useState<Size>('small');
   const [notes, setNotes] = useState('');
   const [orderNumber, setOrderNumber] = useState('');
-  const [proof, setProof] = useState<'photo' | 'code'>('photo');
+  // Paradas extras da rota (02, 03...), na ordem que o motoboy vai seguir.
+  interface ExtraStop { name: string; phone: string; street: string; number: string; district: string; point: LatLng | null }
+  const [extraStops, setExtraStops] = useState<ExtraStop[]>([]);
   // resumo
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -59,6 +61,9 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
       if (!dest.number) e.number = 'Obrigatório';
       if (!dest.district) e.district = 'Obrigatório';
       if (!destPoint) e.point = 'Marque o destino no mapa';
+      extraStops.forEach((x, i) => {
+        if (x.name.trim().length < 2 || !x.street || !x.point) e[`stop${i}`] = `Parada ${String(i + 2).padStart(2, '0')}: informe destinatário, rua e marque no mapa`;
+      });
     }
     setErr(e);
     return !Object.keys(e).length;
@@ -67,7 +72,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const goQuote = async () => {
     setStep(3); setQuote(null); setGeneral(null); setQuoting(true);
     try {
-      const r = await apiPost<{ quote: Quote }>('/deliveries/quote', { pickup: pickupPoint, dropoff: destPoint });
+      const r = await apiPost<{ quote: Quote }>('/deliveries/quote', { pickup: pickupPoint, dropoff: destPoint, stops: extraStops.map((x) => x.point!) });
       setQuote(r.quote);
     } catch (e) { setGeneral(errorMessage(e)); }
     setQuoting(false);
@@ -85,7 +90,11 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         recipient: { name: dest.name.trim(), phone: onlyDigits(dest.phone) },
         dropoff: { address: dest.street, number: dest.number, complement: dest.complement || undefined, district: dest.district, city: dest.city || undefined, state: dest.state || undefined, reference: dest.reference || undefined },
         package: { category, size, notes: notes || undefined, order_number: orderNumber || undefined },
-        proof_method: proof, payment_method: payment,
+        payment_method: payment,
+        stops: extraStops.length ? [
+          { recipient_name: dest.name.trim(), recipient_phone: onlyDigits(dest.phone), address: dest.street, number: dest.number, district: dest.district, lat: destPoint!.lat, lng: destPoint!.lng },
+          ...extraStops.map((x) => ({ recipient_name: x.name.trim(), recipient_phone: x.phone ? onlyDigits(x.phone) : undefined, address: x.street, number: x.number || undefined, district: x.district || undefined, lat: x.point!.lat, lng: x.point!.lng })),
+        ] : undefined,
         preferred_courier_id: preferredCourier?.id,
       });
       onClose();
@@ -137,6 +146,38 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                 <Field label="Complemento"><Input value={dest.complement} onChange={(e) => setDest({ ...dest, complement: e.target.value })} /></Field>
               </div>
               <Field label="Ponto de referência"><Input value={dest.reference} onChange={(e) => setDest({ ...dest, reference: e.target.value })} /></Field>
+              <div className="rounded-3xl border border-dashed border-black/15 p-4">
+                <p className="font-semibold">Rota com mais entregas?</p>
+                <p className="text-sm text-brand-muted">Adicione paradas na ordem exata (01 é o destino acima). O motoboy segue 01 → 02 → 03… numa saída só, e o valor é calculado pela rota completa.</p>
+                {extraStops.map((x, i) => (
+                  <div key={i} className="mt-4 space-y-3 rounded-2xl bg-brand-bg p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-full bg-brand-black px-3 py-1 text-sm font-bold text-white">Parada {String(i + 2).padStart(2, '0')}</span>
+                      <div className="flex gap-2 text-sm font-semibold">
+                        {i > 0 && <button type="button" className="text-brand-orange" onClick={() => setExtraStops((a) => { const b = [...a]; [b[i - 1], b[i]] = [b[i], b[i - 1]]; return b; })}>↑ subir</button>}
+                        {i < extraStops.length - 1 && <button type="button" className="text-brand-orange" onClick={() => setExtraStops((a) => { const b = [...a]; [b[i + 1], b[i]] = [b[i], b[i + 1]]; return b; })}>↓ descer</button>}
+                        <button type="button" className="text-red-600" onClick={() => setExtraStops((a) => a.filter((_, j) => j !== i))}>remover</button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Destinatário"><Input value={x.name} onChange={(e) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, name: e.target.value } : y))} /></Field>
+                      <Field label="Telefone"><Input inputMode="tel" value={x.phone} onChange={(e) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, phone: maskPhone(e.target.value) } : y))} /></Field>
+                    </div>
+                    <LocationPicker kind="dest" value={x.point} bias={storePoint}
+                      onChange={(pt) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, point: pt } : y))}
+                      onPlace={(pl) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, street: pl.street || y.street, number: pl.number || y.number, district: pl.district || y.district } : y))} />
+                    <div className="grid grid-cols-[1fr_100px] gap-3">
+                      <Field label="Rua"><Input value={x.street} onChange={(e) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, street: e.target.value } : y))} /></Field>
+                      <Field label="Número"><Input value={x.number} onChange={(e) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, number: e.target.value } : y))} /></Field>
+                    </div>
+                    <Field label="Bairro"><Input value={x.district} onChange={(e) => setExtraStops((a) => a.map((y, j) => j === i ? { ...y, district: e.target.value } : y))} /></Field>
+                    {err[`stop${i}`] && <p className="text-xs font-medium text-red-600">{err[`stop${i}`]}</p>}
+                  </div>
+                ))}
+                <Button variant="outline" className="mt-4" onClick={() => setExtraStops((a) => [...a, { name: '', phone: '', street: '', number: '', district: '', point: null }])}>
+                  + Adicionar parada {String(extraStops.length + 2).padStart(2, '0')}
+                </Button>
+              </div>
             </>
           )}
           {step === 2 && (
@@ -155,13 +196,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
               </Field>
               <Field label="Nº do pedido no seu sistema (opcional)"><Input value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} maxLength={60} /></Field>
               <Field label="Observações"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Ex.: frágil, manter na horizontal" /></Field>
-              <Field label="Confirmação da entrega">
-                <Chips value={proof} onChange={setProof} options={[
-                  { value: 'photo', label: 'Foto do comprovante', icon: <Camera className="h-4 w-4" /> },
-                  ...(caps?.delivery_code ? [{ value: 'code' as const, label: 'Código para o cliente', icon: <KeyRound className="h-4 w-4" /> }] : []),
-                ]} />
-              </Field>
-              {!caps?.delivery_code && <p className="text-xs text-brand-muted">Código por WhatsApp indisponível até a integração ser configurada.</p>}
+              <p className="text-sm text-brand-muted">Confirmação simples: o motoboy só toca em "Entreguei" em cada parada, sem código.</p>
             </>
           )}
           {step === 3 && (
@@ -169,11 +204,14 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
               {quoting && <div className="grid h-64 place-items-center"><div className="text-center"><Spinner className="mx-auto" /><p className="mt-2 text-sm text-brand-muted">Calculando a rota real…</p></div></div>}
               {quote && (
                 <>
-                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!]} className="h-56 rounded-3xl" padding={40}
-                    markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', position: destPoint! }]} />
+                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!, ...extraStops.map((x) => x.point!)]} className="h-56 rounded-3xl" padding={40}
+                    markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', position: destPoint! }, ...extraStops.map((x, i) => ({ id: `s${i}`, kind: 'dest' as const, position: x.point! }))]} />
                   <div className="card space-y-3 p-4 text-sm">
                     <div><p className="text-xs text-brand-muted">Coleta</p><p className="font-medium">{pickupAddr}</p></div>
-                    <div><p className="text-xs text-brand-muted">Entrega</p><p className="font-medium">{dest.street}, {dest.number} - {dest.district} · {dest.name}</p></div>
+                    <div><p className="text-xs text-brand-muted">Parada 01</p><p className="font-medium">{dest.street}, {dest.number} - {dest.district} · {dest.name}</p></div>
+                    {extraStops.map((x, i) => (
+                      <div key={i}><p className="text-xs text-brand-muted">Parada {String(i + 2).padStart(2, '0')}</p><p className="font-medium">{x.street}, {x.number} - {x.district} · {x.name}</p></div>
+                    ))}
                     <div className="grid grid-cols-2 gap-3 border-t border-black/5 pt-3">
                       <div className="flex items-center gap-2"><Route className="h-4 w-4 text-brand-orange" />{km(quote.distance_m)}</div>
                       <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-brand-orange" />{minutes(quote.duration_s)}</div>
@@ -189,7 +227,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                   {preferredCourier && <Alert>Chamada direcionada para <b>{preferredCourier.name}</b> — ele recebe a oferta primeiro.</Alert>}
                   <div className="flex items-end justify-between rounded-3xl bg-brand-black p-5 text-white">
                     <div><p className="text-sm text-white/60">Valor da entrega</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
-                    <p className="text-xs text-white/50">calculado pela rota</p>
+                    <p className="text-xs text-white/50">{extraStops.length ? `rota completa · ${extraStops.length + 1} paradas` : 'calculado pela rota'}</p>
                   </div>
                 </>
               )}

@@ -266,3 +266,84 @@ export function AdminAudit() {
     </AdminPage>
   );
 }
+
+// ======================= DINÂMICA (Super Admin)
+const DYNAMICS_FIELDS: { key: string; label: string; unit: string; hint: string }[] = [
+  { key: 'dispatch_radius_initial_m', label: 'Raio inicial de busca', unit: 'metros', hint: 'Começa buscando motoboys neste raio da coleta.' },
+  { key: 'dispatch_radius_max_m', label: 'Raio máximo de busca', unit: 'metros', hint: 'O raio cresce até aqui se ninguém aceitar.' },
+  { key: 'offer_ttl_s', label: 'Tempo da oferta', unit: 'segundos', hint: 'Tempo para o motoboy aceitar cada oferta.' },
+  { key: 'no_courier_timeout_s', label: 'Tempo máximo de busca', unit: 'segundos', hint: 'Depois disso a chamada encerra sem motoboy.' },
+  { key: 'max_offers_per_round', label: 'Motoboys chamados por rodada', unit: 'motoboys', hint: 'Quantos recebem a oferta de uma vez.' },
+  { key: 'preferred_courier_window_s', label: 'Espera da chamada direcionada', unit: 'segundos', hint: 'Tempo só para o motoboy escolhido antes de abrir para todos.' },
+  { key: 'preferred_courier_radius_m', label: 'Raio do motoboy escolhido', unit: 'metros', hint: 'Distância máxima para chamar em específico.' },
+  { key: 'max_route_distance_m', label: 'Distância máxima da rota', unit: 'metros', hint: 'Limite da rota completa, com todas as paradas.' },
+  { key: 'max_stops_per_route', label: 'Paradas por rota', unit: 'paradas', hint: 'Máximo de entregas numa saída só.' },
+  { key: 'courier_location_max_age_s', label: 'Localização considerada recente', unit: 'segundos', hint: 'GPS mais velho que isso não entra na busca.' },
+  { key: 'settlement_hours', label: 'Prazo para liberar o ganho', unit: 'horas', hint: 'Tempo até o ganho do motoboy ficar disponível.' },
+];
+export function AdminDynamics() {
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [price, setPrice] = useState({ base: '', included: '', perKm: '', fee: '' });
+  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    apiGet<{ dynamics: Record<string, number>; pricing: Pricing | null }>('/admin/dynamics').then((r) => {
+      setVals(Object.fromEntries(Object.entries(r.dynamics ?? {}).map(([k, v]) => [k, String(v)])));
+      if (r.pricing) setPrice({
+        base: (r.pricing.base_fare_cents / 100).toFixed(2).replace('.', ','),
+        included: String(r.pricing.included_distance_m / 1000).replace('.', ','),
+        perKm: (r.pricing.per_km_cents / 100).toFixed(2).replace('.', ','),
+        fee: String(r.pricing.platform_fee_bps / 100).replace('.', ','),
+      });
+    }).catch((e) => setMsg({ tone: 'red', text: errorMessage(e) }));
+  }, []);
+  useEffect(load, [load]);
+  const num = (v: string) => Number(v.replace(',', '.'));
+  const save = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      await apiPut('/admin/dynamics', {
+        dynamics: Object.fromEntries(DYNAMICS_FIELDS.map((f) => [f.key, Number(vals[f.key])])),
+        pricing: {
+          base_fare_cents: Math.round(num(price.base) * 100),
+          included_distance_m: Math.round(num(price.included) * 1000),
+          per_km_cents: Math.round(num(price.perKm) * 100),
+          platform_fee_bps: Math.round(num(price.fee) * 100),
+        },
+      });
+      setMsg({ tone: 'green', text: 'Dinâmica salva e já valendo.' });
+      load();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+  return (
+    <AdminPage title="Dinâmica" subtitle="Comportamento do sistema em tempo real. Só o Super Admin altera; vale na hora e fica na auditoria.">
+      <div className="max-w-3xl space-y-5">
+        <section className="card p-5">
+          <h2 className="font-display text-lg font-extrabold">Tarifa</h2>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <Field label="Tarifa mínima (R$)"><Input inputMode="decimal" value={price.base} onChange={(e) => setPrice({ ...price, base: e.target.value })} /></Field>
+            <Field label="Km incluídos"><Input inputMode="decimal" value={price.included} onChange={(e) => setPrice({ ...price, included: e.target.value })} /></Field>
+            <Field label="Valor por km adicional (R$)"><Input inputMode="decimal" value={price.perKm} onChange={(e) => setPrice({ ...price, perKm: e.target.value })} /></Field>
+            <Field label="Taxa da plataforma (%)"><Input inputMode="decimal" value={price.fee} onChange={(e) => setPrice({ ...price, fee: e.target.value })} /></Field>
+          </div>
+          <p className="mt-3 text-sm text-brand-muted">Ex.: rota de 5 km = {brl(Math.round((num(price.base) + Math.max(0, 5 - num(price.included)) * num(price.perKm)) * 100))} para o lojista.</p>
+        </section>
+        <section className="card divide-y divide-black/5 p-2">
+          {DYNAMICS_FIELDS.map((f) => (
+            <div key={f.key} className="flex items-center gap-3 p-3">
+              <div className="flex-1">
+                <p className="font-medium">{f.label}</p>
+                <p className="text-xs text-brand-muted">{f.hint} ({f.unit})</p>
+              </div>
+              <Input inputMode="numeric" className="h-10 w-28" value={vals[f.key] ?? ''}
+                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value.replace(/\D/g, '') })} />
+            </div>
+          ))}
+        </section>
+        {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+        <Button size="lg" block loading={busy} onClick={save}>Salvar dinâmica</Button>
+      </div>
+    </AdminPage>
+  );
+}

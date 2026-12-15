@@ -70,17 +70,19 @@ export default function DeliveryTracking() {
   const [copied, setCopied] = useState(false);
 
   const [proofPath, setProofPath] = useState<string | null>(null);
+  const [stops, setStops] = useState<{ seq: number; recipient_name: string; address: string; number: string | null; district: string | null; status: string }[]>([]);
   const load = useCallback(async () => {
     try {
       const data = await apiGet<{
         delivery: Delivery; points: unknown; payment: Payment | null;
-        history: HistoryRow[]; courier_info: CourierInfo | CourierInfo[] | null; proof_path: string | null;
+        history: HistoryRow[]; courier_info: CourierInfo | CourierInfo[] | null; proof_path: string | null; stops?: typeof stops;
       }>(`/deliveries/${id}`);
       setD(data.delivery);
       setPayment(data.payment ?? null);
       setHistory(data.history ?? []);
       setPoints(parsePoints(data.points));
       setProofPath(data.proof_path ?? null);
+      setStops(data.stops ?? []);
       const ci = Array.isArray(data.courier_info) ? data.courier_info[0] ?? null : data.courier_info;
       setCourier(ci);
       if (ci?.lat && ci?.lng) setCourierPos({ lat: ci.lat, lng: ci.lng });
@@ -220,6 +222,22 @@ export default function DeliveryTracking() {
         {d.status === 'cancelled' && <div className="mt-4"><Alert tone="gray">Cancelada: {d.cancel_reason}</Alert></div>}
         {proofUrl && <Card className="mt-4"><p className="mb-2 text-sm font-semibold">Comprovante da entrega</p><img src={proofUrl} alt="Comprovante" className="w-full rounded-2xl" /></Card>}
 
+        {stops.length > 1 && (
+          <Card className="mt-4">
+            <p className="mb-3 font-semibold">Paradas da rota</p>
+            <ol className="space-y-2">
+              {stops.map((x) => (
+                <li key={x.seq} className="flex items-center gap-3 text-sm">
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white ${x.status === 'delivered' ? 'bg-emerald-500' : 'bg-brand-black'}`}>
+                    {x.status === 'delivered' ? '✓' : String(x.seq).padStart(2, '0')}
+                  </span>
+                  <span className="flex-1">{x.recipient_name} · {x.address}{x.number ? `, ${x.number}` : ''}{x.district ? ` - ${x.district}` : ''}</span>
+                  <span className="text-xs font-semibold text-brand-muted">{x.status === 'delivered' ? 'Entregue' : 'Aguardando'}</span>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        )}
         {/* RESUMO */}
         <Card className="mt-4 space-y-2 text-sm">
           <Row k="Destinatário" v={`${d.recipient_name} · ${maskPhone(d.recipient_phone)}`} />

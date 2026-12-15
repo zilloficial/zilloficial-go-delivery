@@ -7,7 +7,7 @@ import { asaas, centsToValue, todayInBrazil } from '../asaas';
 import { asaasConfigured, asaasEnvironment, env, whatsappConfigured } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
-import { computeRoute, validLatLng } from '../geo';
+import { computeRouteMulti, validLatLng } from '../geo';
 import { calculatePrice, type PricingSettings } from '../pricing';
 import { processRefunds } from '../refunds';
 import { fileUrl } from '../uploads';
@@ -40,7 +40,23 @@ const CreateBody = z.object({
     notes: z.string().max(500).optional(),
     order_number: z.string().max(60).optional(),
   }),
-  proof_method: z.enum(['code', 'photo']),
+  // Sem código: confirmação é só botão do motoboy. 'code'/'photo' seguem
+  // aceitos por compatibilidade, mas nada é exigido dele.
+  proof_method: z.enum(['code', 'photo', 'none']).optional().default('none'),
+  stops: z.array(z.object({
+    recipient_name: z.string().min(2).max(120),
+    recipient_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
+    address: z.string().min(3).max(300),
+    number: z.string().max(20).optional(),
+    complement: z.string().max(120).optional(),
+    district: z.string().max(120).optional(),
+    city: z.string().max(120).optional(),
+    state: z.string().max(2).optional(),
+    reference: z.string().max(200).optional(),
+    lat: z.number(), lng: z.number(),
+    order_number: z.string().max(60).optional(),
+    notes: z.string().max(500).optional(),
+  })).max(20).optional(),
   payment_method: z.enum(['pix', 'credit_card']),
   preferred_courier_id: z.string().uuid().optional(),
 });
@@ -66,11 +82,13 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       pickup: z.object({ lat: z.number(), lng: z.number() }),
       dropoff: z.object({ lat: z.number(), lng: z.number() }),
+      // Paradas extras (02, 03...) depois do destino principal (01), na ordem.
+      stops: z.array(z.object({ lat: z.number(), lng: z.number() })).max(19).optional(),
     }), req);
-    if (!validLatLng(b.pickup) || !validLatLng(b.dropoff)) {
+    if (!validLatLng(b.pickup) || !validLatLng(b.dropoff) || (b.stops ?? []).some((x) => !validLatLng(x))) {
       throw new ApiError(400, 'invalid_points', 'Pontos de coleta/entrega inválidos.');
     }
-    const settings = await tx(uid, async (db) => {
+    const prepared = await tx(uid, async (db) => {
       if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('legacy','approved')",[uid]))
         throw new ApiError(403,'merchant_documents','Aguarde a aprovação dos documentos da loja.');
       await query(db, `select public.require_role('merchant')`); // conta bloqueada não opera
@@ -80,29 +98,38 @@ export function deliveryRoutes(app: FastifyInstance): void {
       const s = await one<PricingSettings & { id: string }>(
         db, 'select * from public.pricing_settings where active');
       if (!s) throw new ApiError(503, 'integration_not_configured', 'Tarifa não configurada.');
-      return s;
+      const dyn = await one<{ max_route: number; max_stops: number }>(db,
+        `select public.setting_int('max_route_distance_m', 60000) as max_route,
+                public.setting_int('max_stops_per_route', 10) as max_stops`);
+      return { settings: s, maxRoute: dyn?.max_route ?? 60000, maxStops: dyn?.max_stops ?? 10 };
     });
-    const route = await computeRoute(b.pickup, b.dropoff);
-    if (route.distance_m > 60000) {
-      throw new ApiError(422, 'distance_too_long', 'A distância passa do limite de 60 km.');
+    const { settings, maxRoute, maxStops } = prepared;
+    const stopPoints = [b.dropoff, ...(b.stops ?? [])];
+    if (stopPoints.length > maxStops) {
+      throw new ApiError(422, 'too_many_stops', `A rota aceita no máximo ${maxStops} paradas.`);
+    }
+    const route = await computeRouteMulti([b.pickup, ...stopPoints]);
+    if (route.distance_m > maxRoute) {
+      throw new ApiError(422, 'distance_too_long', `A distância passa do limite de ${Math.round(maxRoute / 1000)} km.`);
     }
     const price = calculatePrice(route.distance_m, settings);
     const inserted = await tx(uid, (db) =>
       one<{ id: string }>(db,
         `insert into public.delivery_quotes(
            merchant_id, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, distance_m, duration_s,
-           route_polyline, pricing_settings_id, pricing_snapshot, total_cents, platform_fee_cents, courier_payout_cents)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13)
+           route_polyline, pricing_settings_id, pricing_snapshot, total_cents, platform_fee_cents, courier_payout_cents, stops)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14::jsonb)
          returning id`,
         [uid, b.pickup.lat, b.pickup.lng, b.dropoff.lat, b.dropoff.lng, price.distance_m, route.duration_s,
          route.polyline, settings.id,
-         JSON.stringify({ ...settings, breakdown: price, route_source: route.source }),
-         price.total_cents, price.platform_fee_cents, price.courier_payout_cents]));
+         JSON.stringify({ ...settings, breakdown: price, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length }),
+         price.total_cents, price.platform_fee_cents, price.courier_payout_cents,
+         JSON.stringify(stopPoints)]));
     const quote = await tx(uid, (db) =>
       one(db,
         `select id, distance_m, duration_s, route_polyline, total_cents, expires_at
          from public.delivery_quotes where id = $1`, [inserted!.id]));
-    return { quote: { ...quote, route_source: route.source } };
+    return { quote: { ...quote, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length } };
   });
 
   // Cria a entrega a partir da cotação. Com Asaas: gera a cobrança (busca só
@@ -135,8 +162,10 @@ export function deliveryRoutes(app: FastifyInstance): void {
         `select 1 from public.couriers where id = $1 and approval_status = 'approved'`, [b.preferred_courier_id])) {
         throw new ApiError(404, 'courier_not_found', 'Entregador escolhido não encontrado.');
       }
-      if (b.proof_method === 'code' && !whatsappConfigured()) {
-        throw new ApiError(503, 'integration_not_configured', 'Envio de código indisponível: use comprovante fotográfico');
+      const quoteStops = Array.isArray(quote.stops) ? quote.stops as unknown[] : [];
+      const expectedStops = Math.max(quoteStops.length, 1);
+      if ((b.stops?.length ?? 0) > 0 && (b.stops!.length) !== expectedStops) {
+        throw new ApiError(422, 'stops_mismatch', 'As paradas não batem com a cotação. Calcule novamente.');
       }
       const profile = await one<{ full_name: string; cpf: string | null; phone: string | null; email: string | null }>(
         db, 'select full_name, cpf, phone, email from public.profiles where id = $1', [uid]);
@@ -192,6 +221,30 @@ export function deliveryRoutes(app: FastifyInstance): void {
          quote.courier_payout_cents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
          null, 0, b.preferred_courier_id ?? null]);
       await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
+      // Paradas ordenadas: 01 = destino principal, depois as extras na ordem.
+      const allStops = [
+        { recipient_name: b.recipient.name, recipient_phone: b.recipient.phone, address: b.dropoff.address,
+          number: b.dropoff.number, complement: b.dropoff.complement ?? null, district: b.dropoff.district,
+          city: b.dropoff.city ?? null, state: b.dropoff.state?.toUpperCase() ?? null,
+          reference: b.dropoff.reference ?? null, lat: Number(quote.dropoff_lat), lng: Number(quote.dropoff_lng),
+          order_number: b.package.order_number ?? null, notes: null as string | null },
+        ...(b.stops ?? []).slice(1).map((x) => ({
+          recipient_name: x.recipient_name, recipient_phone: x.recipient_phone ?? null, address: x.address,
+          number: x.number ?? null, complement: x.complement ?? null, district: x.district ?? null,
+          city: x.city ?? null, state: x.state?.toUpperCase() ?? null, reference: x.reference ?? null,
+          lat: x.lat, lng: x.lng, order_number: x.order_number ?? null, notes: x.notes ?? null,
+        })),
+      ];
+      if (allStops.length > 1) {
+        for (const [i, st] of allStops.entries()) {
+          await query(db,
+            `insert into public.delivery_stops(delivery_id, seq, recipient_name, recipient_phone, address, number,
+               complement, district, city, state, reference, lat, lng, order_number, notes)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+            [d!.id, i + 1, st.recipient_name, st.recipient_phone, st.address, st.number, st.complement,
+             st.district, st.city, st.state, st.reference, st.lat, st.lng, st.order_number, st.notes]);
+        }
+      }
       await query(db,
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,
         [d!.id, uid]);
@@ -287,10 +340,13 @@ export function deliveryRoutes(app: FastifyInstance): void {
       const courierInfo = req.user!.role === 'merchant'
         ? await one(db, 'select * from public.delivery_courier_info($1)', [id])
         : null;
+      const stops = await query(db,
+        'select * from public.delivery_stops where delivery_id = $1 order by seq', [id]);
       const proof = await one<{ kind: string; storage_path: string | null; created_at: Date }>(
         db, 'select kind, storage_path, created_at from public.delivery_proofs where delivery_id = $1', [id]);
       return {
         delivery,
+        stops,
         points,
         payment,
         history,
@@ -419,6 +475,25 @@ export function deliveryRoutes(app: FastifyInstance): void {
     if (!path) throw new ApiError(400, 'invalid_body', 'Informe o caminho da foto.');
     await tx(req.user!.id, (db) => query(db, 'select public.confirm_delivery_with_photo($1, $2)', [id, path]));
     return { ok: true };
+  });
+
+  // Confirmação simples, sem código: só o botão do motoboy.
+  app.post('/deliveries/:id/confirm', { preHandler: requireAuth('courier') }, async (req) => {
+    const id = uuidParam(req);
+    const row = await tx(req.user!.id, (db) =>
+      one<{ confirmed: boolean }>(db, 'select public.confirm_delivery_simple($1) as confirmed', [id]));
+    return { confirmed: row?.confirmed === true };
+  });
+
+  // Confirma a próxima parada da rota (na ordem 01, 02, 03...).
+  app.post('/deliveries/:id/stops/:seq/confirm', { preHandler: requireAuth('courier') }, async (req) => {
+    const id = uuidParam(req);
+    const seq = Number((req.params as { seq: string }).seq);
+    if (!Number.isInteger(seq) || seq < 1) throw new ApiError(400, 'invalid_stop', 'Parada inválida.');
+    const row = await tx(req.user!.id, (db) =>
+      one<{ result: { seq: number; remaining: number; finished: boolean } }>(
+        db, 'select public.confirm_delivery_stop($1, $2) as result', [id, seq]));
+    return row?.result;
   });
 
   app.post('/deliveries/:id/release', { preHandler: requireAuth('courier') }, async (req) => {

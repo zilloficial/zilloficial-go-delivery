@@ -577,6 +577,81 @@ export function adminRoutes(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  // ------------------------------------------------------------ dinâmica (Super Admin)
+  // Comportamento dinâmico do sistema: busca, oferta, rota e tarifa.
+  // Salvo no banco e usado de verdade pelo backend na hora.
+  const DYNAMICS: Record<string, { min: number; max: number; def: number }> = {
+    offer_ttl_s: { min: 5, max: 300, def: 20 },
+    no_courier_timeout_s: { min: 30, max: 1800, def: 120 },
+    max_offers_per_round: { min: 1, max: 50, def: 8 },
+    courier_location_max_age_s: { min: 30, max: 1800, def: 120 },
+    dispatch_radius_initial_m: { min: 100, max: 50000, def: 2000 },
+    dispatch_radius_max_m: { min: 100, max: 100000, def: 10000 },
+    preferred_courier_window_s: { min: 0, max: 600, def: 60 },
+    preferred_courier_radius_m: { min: 100, max: 100000, def: 15000 },
+    max_route_distance_m: { min: 1000, max: 300000, def: 60000 },
+    max_stops_per_route: { min: 1, max: 20, def: 10 },
+    settlement_hours: { min: 0, max: 720, def: 24 },
+  };
+  async function requireSuperadmin(req: FastifyRequest) {
+    const ok = await tx(req.user!.id, (db) => one(db, 'select 1 where public.is_superadmin()'));
+    if (!ok) throw new ApiError(403, 'forbidden', 'Somente Super Admin.');
+  }
+  app.get('/admin/dynamics', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, async (db) => {
+      const rows = await query<{ key: string; value: unknown }>(db,
+        'select key, value from public.app_settings where key = any($1)', [Object.keys(DYNAMICS)]);
+      const values: Record<string, number> = {};
+      for (const [k, cfg] of Object.entries(DYNAMICS)) {
+        const row = rows.find((r) => r.key === k);
+        values[k] = row ? Number(row.value) : cfg.def;
+      }
+      const pricing = await one(db, 'select * from public.pricing_settings where active');
+      return { dynamics: values, pricing };
+    });
+  });
+  app.put('/admin/dynamics', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      dynamics: z.record(z.string(), z.number()).optional(),
+      pricing: z.object({
+        base_fare_cents: z.number().int().positive(),
+        included_distance_m: z.number().int().min(0),
+        per_km_cents: z.number().int().min(0),
+        platform_fee_bps: z.number().int().min(0).max(10000),
+      }).optional(),
+    }), req);
+    await tx(req.user!.id, async (db) => {
+      for (const [k, v] of Object.entries(b.dynamics ?? {})) {
+        const cfg = DYNAMICS[k];
+        if (!cfg) throw new ApiError(400, 'unknown_dynamic', `Configuração desconhecida: ${k}`);
+        if (!Number.isInteger(v) || v < cfg.min || v > cfg.max) {
+          throw new ApiError(400, 'invalid_dynamic', `Valor fora do limite para ${k} (${cfg.min}–${cfg.max}).`);
+        }
+        await query(db,
+          `insert into public.app_settings(key, value) values ($1, $2::jsonb)
+           on conflict (key) do update set value = excluded.value, updated_at = now()`,
+          [k, JSON.stringify(v)]);
+      }
+      if (b.pricing) {
+        const cur = await one<Record<string, number>>(db, 'select * from public.pricing_settings where active');
+        const changed = !cur || ['base_fare_cents', 'included_distance_m', 'per_km_cents', 'platform_fee_bps']
+          .some((f) => Number(cur[f]) !== b.pricing![f as keyof typeof b.pricing]);
+        if (changed) {
+          await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5)',
+            [b.pricing.base_fare_cents, b.pricing.included_distance_m, b.pricing.per_km_cents,
+             b.pricing.platform_fee_bps, 'Dinâmica do Super Admin']);
+        }
+      }
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.update_dynamics', 'app_settings', 'dynamics', $2::jsonb)`,
+        [req.user!.id, JSON.stringify(b)]);
+    });
+    return { ok: true };
+  });
+
   // ------------------------------------------------------------ avisos
   app.post('/admin/broadcast', admin, async (req) => {
     const b = parseBody(z.object({ audience: z.enum(['merchants', 'couriers', 'all']), title: z.string().max(80), body: z.string().max(500) }), req);
