@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BellRing, FileText, LogOut, Shield, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -7,7 +7,8 @@ import { useAuth } from '@/context/AuthProvider';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { apiDelete } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { enablePush, pushSupported } from '@/lib/push';
+import { disablePush, enablePush, pushIsOn, pushPermission, pushSupported } from '@/lib/push';
+import { cn } from '@/lib/cn';
 
 /** Bloco comum: notificações push, termos, sair, excluir conta. */
 export function AccountSettings() {
@@ -15,16 +16,34 @@ export function AccountSettings() {
   const { caps } = useCapabilities();
   const nav = useNavigate();
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [pushOn, setPushOn] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => { void pushIsOn().then(setPushOn); }, []);
   const [delOpen, setDelOpen] = useState(false);
   const [confirm, setConfirm] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const push = async () => {
-    if (!caps?.push || !caps.vapid_public_key) return setPushMsg('Notificações push ainda não configuradas no servidor.');
-    if (!pushSupported()) return setPushMsg('Seu navegador não suporta notificações push. No iPhone, instale o app na tela inicial primeiro.');
-    const ok = await enablePush(caps.vapid_public_key);
-    setPushMsg(ok ? 'Notificações ativadas neste dispositivo.' : 'Permissão negada. Libere nas configurações do navegador.');
+  const togglePush = async () => {
+    if (pushBusy || pushOn === null) return;
+    setPushBusy(true); setPushMsg(null);
+    try {
+      if (pushOn) {
+        await disablePush();
+        setPushOn(false);
+        setPushMsg('Notificações desativadas neste dispositivo. Você pode reativar aqui quando quiser.');
+        return;
+      }
+      if (!caps?.push || !caps.vapid_public_key) return setPushMsg('Notificações push ainda não configuradas no servidor.');
+      if (!pushSupported()) return setPushMsg('Seu navegador não suporta notificações push. No iPhone, instale o app na tela inicial primeiro.');
+      const ok = await enablePush(caps.vapid_public_key);
+      setPushOn(ok);
+      setPushMsg(ok
+        ? 'Notificações ativadas neste dispositivo — inclusive com a tela bloqueada. Se não aparecerem na tela de bloqueio, libere em Configurações do celular › Notificações › GO Delivery › Mostrar na tela de bloqueio.'
+        : pushPermission() === 'denied'
+          ? 'Permissão negada no aparelho. Libere em Configurações do celular › Notificações › GO Delivery e volte aqui.'
+          : 'Não foi possível ativar agora. Tente de novo.');
+    } finally { setPushBusy(false); }
   };
   const del = async () => {
     setBusy(true); setDelErr(null);
@@ -39,7 +58,19 @@ export function AccountSettings() {
   return (
     <>
       <Card className="divide-y divide-black/5 p-2">
-        <button onClick={push} className="flex w-full items-center gap-3 p-3 text-left"><BellRing className="h-5 w-5 text-brand-orange" />Ativar notificações push</button>
+        <button onClick={togglePush} disabled={pushBusy || pushOn === null} role="switch" aria-checked={!!pushOn}
+          className="flex w-full items-center gap-3 p-3 text-left disabled:opacity-60">
+          <BellRing className="h-5 w-5 shrink-0 text-brand-orange" />
+          <span className="flex-1">
+            <span className="block">Notificações</span>
+            <span className="block text-xs text-brand-muted">
+              {pushOn === null ? 'Verificando…' : pushOn ? 'Ativadas neste dispositivo, mesmo com a tela bloqueada' : 'Desativadas neste dispositivo'}
+            </span>
+          </span>
+          <span aria-hidden className={cn('relative h-7 w-12 shrink-0 rounded-full transition', pushOn ? 'bg-emerald-500' : 'bg-black/15')}>
+            <span className={cn('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all', pushOn ? 'left-6' : 'left-1')} />
+          </span>
+        </button>
         <Link to="/termos" className="flex items-center gap-3 p-3"><FileText className="h-5 w-5 text-brand-muted" />Termos de uso</Link>
         <Link to="/privacidade" className="flex items-center gap-3 p-3"><Shield className="h-5 w-5 text-brand-muted" />Política de privacidade</Link>
         <button onClick={async () => { await signOut(); nav('/entrar', { replace: true }); }} className="flex w-full items-center gap-3 p-3 text-left"><LogOut className="h-5 w-5 text-brand-muted" />Sair</button>

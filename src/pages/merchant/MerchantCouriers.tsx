@@ -59,7 +59,7 @@ export default function MerchantCouriers() {
       .then((r) => { if (alive) { setCouriers(r.couriers); setOffline(r.offline_count); setErr(null); } })
       .catch((e) => alive && setErr(errorMessage(e)));
     tick();
-    const t = setInterval(tick, 20000);
+    const t = setInterval(tick, 10000);
     return () => { alive = false; clearInterval(t); };
   }, [address]);
 

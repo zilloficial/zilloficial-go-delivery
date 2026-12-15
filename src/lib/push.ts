@@ -1,4 +1,4 @@
-import { apiPost } from './api';
+import { apiDelete, apiPost } from './api';
 
 function urlBase64ToUint8Array(base64: string) {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -15,6 +15,36 @@ export const pushAlreadyAsked = () => { try { return localStorage.getItem(PUSH_A
 export const markPushAsked = () => { try { localStorage.setItem(PUSH_ASKED_KEY, '1'); } catch { /* sem storage */ } };
 export const pushPermission = (): NotificationPermission | 'unsupported' =>
   pushSupported() ? Notification.permission : 'unsupported';
+
+/** Interruptor do usuário (Perfil): desligado por ele não religa sozinho. */
+const PUSH_OFF_KEY = 'go-push-off';
+export const pushTurnedOff = () => { try { return localStorage.getItem(PUSH_OFF_KEY) === '1'; } catch { return false; } };
+const setPushTurnedOff = (off: boolean) => {
+  try { off ? localStorage.setItem(PUSH_OFF_KEY, '1') : localStorage.removeItem(PUSH_OFF_KEY); } catch { /* sem storage */ }
+};
+
+/** Estado real neste aparelho: permissão concedida E inscrição ativa. */
+export async function pushIsOn(): Promise<boolean> {
+  if (!pushSupported() || Notification.permission !== 'granted' || pushTurnedOff()) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    return (await reg.pushManager.getSubscription()) !== null;
+  } catch { return false; }
+}
+
+/** Desliga de verdade: desinscreve no navegador e apaga a inscrição no servidor. */
+export async function disablePush(): Promise<void> {
+  setPushTurnedOff(true);
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await apiDelete('/push-subscriptions', { endpoint: sub.endpoint }).catch(() => undefined);
+      await sub.unsubscribe().catch(() => false);
+    }
+  } catch { /* já desligado neste aparelho */ }
+}
 
 async function registerSubscription(vapidPublicKey: string): Promise<boolean> {
   const reg = await navigator.serviceWorker.ready;
@@ -41,6 +71,7 @@ async function registerSubscription(vapidPublicKey: string): Promise<boolean> {
 export async function enablePush(vapidPublicKey: string): Promise<boolean> {
   if (!pushSupported()) return false;
   markPushAsked();
+  setPushTurnedOff(false);
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return false;
   try { return await registerSubscription(vapidPublicKey); } catch { return false; }
@@ -48,7 +79,7 @@ export async function enablePush(vapidPublicKey: string): Promise<boolean> {
 
 /** Já aceitou antes: renova a inscrição em silêncio, sem pedir de novo. */
 export async function syncPushSubscription(vapidPublicKey: string): Promise<void> {
-  if (pushPermission() !== 'granted') return;
+  if (pushPermission() !== 'granted' || pushTurnedOff()) return;
   try { await registerSubscription(vapidPublicKey); } catch { /* tenta na próxima abertura */ }
 }
 

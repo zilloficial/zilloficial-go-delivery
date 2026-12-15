@@ -52,8 +52,12 @@ export function PushPromptOnce() {
           <p className="font-bold">Ativar notificações?</p>
           <p className="mt-0.5 text-sm text-white/70">
             {role === 'courier'
-              ? 'Receba na hora quando uma nova entrega chamar, mesmo com o app fechado.'
-              : 'Saiba na hora quando o entregador aceitar, chegar e concluir a entrega.'}
+              ? 'Receba na hora quando uma nova entrega chamar, mesmo com o app fechado e a tela bloqueada.'
+              : 'Saiba na hora quando o entregador aceitar, chegar e concluir a entrega, mesmo com a tela bloqueada.'}
+          </p>
+          <p className="mt-1 text-xs text-white/50">
+            Ao ativar, permita também na tela de bloqueio (Configurações do celular › Notificações › GO Delivery).
+            Depois você liga e desliga quando quiser em Perfil › Notificações.
           </p>
         </div>
         <button onClick={dismiss} aria-label="Agora não" className="shrink-0 rounded-full p-1 text-white/60 hover:text-white">

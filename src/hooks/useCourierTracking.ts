@@ -60,7 +60,7 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
 
     // detecta localização desatualizada e reenvia o pendente ao reconectar
     const tick = setInterval(() => {
-      const stale = !last.current || Date.now() - last.current.at > 90000;
+      const stale = !last.current || Date.now() - last.current.at > 60000;
       setState((s) => (s.stale === stale ? s : { ...s, stale }));
       if (pending.current && navigator.onLine) { const n = pending.current; pending.current = null; send(n); return; }
       // Heartbeat: parado, o watchPosition pode não disparar — reenvia a última

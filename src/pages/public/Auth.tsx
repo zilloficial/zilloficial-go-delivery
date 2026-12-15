@@ -2,7 +2,7 @@ import {useFeatureReleased} from '@/hooks/useAppVersion';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, MailCheck } from 'lucide-react';
-import { Logo, Mascot } from '@/components/brand';
+import { Logo, Mascot, type MascotArt } from '@/components/brand';
 import { InstallPrompt } from '@/components/layout';
 import { Alert, Button, Field, Input } from '@/components/ui';
 import { homeFor, useAuth } from '@/context/AuthProvider';
@@ -10,7 +10,7 @@ import { apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { isValidEmail, passwordIssues } from '@/lib/format';
 
-export function AuthLayout({ title, subtitle, children, back = '/boas-vindas' }: { title: string; subtitle?: string; children: ReactNode; back?: string }) {
+export function AuthLayout({ title, subtitle, children, back = '/boas-vindas', mascot = 'atendimento' }: { title: string; subtitle?: string; children: ReactNode; back?: string; mascot?: MascotArt }) {
   return (
     <div className="min-h-dvh bg-white">
       <div className="mx-auto w-full max-w-md px-6 pb-10 pt-5 safe-top md:max-w-lg md:pt-10">
@@ -21,7 +21,8 @@ export function AuthLayout({ title, subtitle, children, back = '/boas-vindas' }:
             <Logo size={28} dark />
             <span className="w-11" />
           </div>
-          <Mascot art="atendimento" className="relative mx-auto mt-1 h-32" />
+          {/* Mascote fixo com chão; no acesso do entregador é o scooter, em destaque sem empurrar o formulário. */}
+          <Mascot art={mascot} className={mascot === 'entregador-perfil' ? 'relative mx-auto mt-1 h-40 sm:h-44' : 'relative mx-auto mt-1 h-32'} />
         </div>
         <h1 className="mt-6 text-3xl font-extrabold">{title}</h1>
         {subtitle && <p className="mt-1.5 text-brand-muted">{subtitle}</p>}
@@ -50,6 +51,7 @@ export function Login() {
   const loc = useLocation() as { state?: { from?: string } };
   const [params]=useSearchParams();
   const shop=useFeatureReleased('1.3.0') && (params.get('loja')==='1' || loc.state?.from?.startsWith('/lojista'));
+  const courier=!shop && (params.get('entregador')==='1' || loc.state?.from?.startsWith('/entregador'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export function Login() {
   };
 
   return (
-    <AuthLayout title={shop?'Acesso do lojista':'Bem-vindo de volta'} subtitle="Entre para continuar suas entregas.">
+    <AuthLayout title={shop?'Acesso do lojista':courier?'Acesso do entregador':'Bem-vindo de volta'} subtitle="Entre para continuar suas entregas." mascot={courier?'entregador-perfil':'atendimento'}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" /></Field>
         <Field label="Senha"><PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" /></Field>

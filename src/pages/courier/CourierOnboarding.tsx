@@ -12,6 +12,7 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import { apiGet, apiPatch, apiPost, apiPut, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { uploadFile } from '@/lib/storage';
+import { assertReadableFacePhoto } from '@/lib/photoQuality';
 import { isValidCPF, isValidPlate, maskCPF, maskPlate, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
@@ -95,6 +96,9 @@ export default function CourierOnboarding() {
   const upload = async (type: DocType | 'avatar', file: File, extra?: { cnh_expires_at?: string }) => {
     setBusy(true); setErr(null);
     try {
+      // Foto de rosto precisa ser legível: escura/borrada/sem rosto é recusada
+      // aqui, com mensagem clara, antes de subir (revisão no admin continua).
+      if (type === 'avatar' || type === 'selfie') await assertReadableFacePhoto(file);
       if (type === 'avatar') {
         const path = await uploadFile('avatars', `${uid}/avatar-${Date.now()}.jpg`, file);
         await apiPatch('/me', { avatar_path: path });
@@ -180,7 +184,7 @@ export default function CourierOnboarding() {
               <>
                 <FileBox label="Foto de perfil (rosto visível)" done={!!profile?.avatar_path} onFile={(f) => upload('avatar', f)} capture="user" />
                 <FileBox label={strictDocs?'Selfie segurando a CNH aberta ao lado do rosto':'Selfie para identificação'} done={docs.selfie} onFile={(f) => upload('selfie', f)} capture="user" />
-                <p className="text-xs text-brand-muted">As fotos ficam em ambiente privado e só são usadas para verificação e identificação nas entregas.</p>
+                <p className="text-xs text-brand-muted">Foto legível, em lugar claro, rosto de frente e sem capacete/boné cobrindo — foto escura ou borrada é recusada e pedimos outra. É essa foto que o lojista vê para reconhecer você na entrega. As fotos ficam em ambiente privado e só são usadas para verificação e identificação nas entregas.</p>
               </>
             )}
             {step === 1 && (

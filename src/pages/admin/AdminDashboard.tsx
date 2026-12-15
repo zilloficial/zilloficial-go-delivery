@@ -52,7 +52,12 @@ export default function AdminDashboard() {
     };
     load();
     const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    // Mapa de motoboys online em tempo real, sem recarregar a página.
+    const onlineTick = () => {
+      if (can('couriers')) apiGet<{ couriers: Online[] }>('/admin/online-couriers').then((r) => setOnline(r.couriers)).catch(() => undefined);
+    };
+    const tOnline = setInterval(onlineTick, 10000);
+    return () => { clearInterval(t); clearInterval(tOnline); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const center = online[0] ? { lat: online[0].lat, lng: online[0].lng } : { lat: -12.545, lng: -55.711 };

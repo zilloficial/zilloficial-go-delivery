@@ -3,7 +3,7 @@
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
  */
-const VERSION = 'go-v2';
+const VERSION = 'go-v3';
 const SHELL = ['/offline.html', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
@@ -43,17 +43,25 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let p = {};
   try { p = e.data ? e.data.json() : {}; } catch { p = { title: 'GO Delivery', body: e.data && e.data.text() }; }
+  // Chamado de corrida: persistente e vibratório, visível na tela bloqueada
+  // até o motoboy tocar (requireInteraction onde o aparelho suporta).
   const urgent = p.type === 'new_offer';
-  e.waitUntil(self.registration.showNotification(p.title || 'GO Delivery', {
-    body: p.body || '',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/maskable-192.png',
-    tag: p.type === 'new_offer' ? 'offer' : p.id,
-    renotify: urgent,
-    requireInteraction: urgent,
-    vibrate: urgent ? [300, 120, 300, 120, 300] : [120],
-    data: p,
-  }));
+  e.waitUntil(self.registration.showNotification(
+    urgent ? '🛵 Nova entrega chamando!' : (p.title || 'GO Delivery'),
+    {
+      body: p.body || '',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/maskable-192.png',
+      tag: urgent ? 'offer' : p.id,
+      renotify: urgent,
+      requireInteraction: urgent,
+      silent: false,
+      timestamp: Date.now(),
+      vibrate: urgent ? [400, 150, 400, 150, 400, 150, 400] : [150],
+      actions: urgent ? [{ action: 'open', title: 'Ver entrega' }] : [],
+      data: p,
+    },
+  ));
 });
 
 self.addEventListener('notificationclick', (e) => {

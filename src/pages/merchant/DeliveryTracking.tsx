@@ -94,7 +94,10 @@ export default function DeliveryTracking() {
 
   useEffect(() => {
     load();
-    return subscribeEvents((event) => {
+    // Tempo real pelo SSE; este intervalo é só rede de segurança se um evento
+    // se perder — a posição do entregador nunca fica congelada na tela.
+    const poll = setInterval(load, 15000);
+    const off = subscribeEvents((event) => {
       const eventId = eventDeliveryId(event.data);
       if (eventId && eventId !== id) return;
       if (event.type === 'delivery.location.updated') {
@@ -104,6 +107,7 @@ export default function DeliveryTracking() {
       }
       if (event.type === 'delivery.updated' || event.type === 'payment.updated') load();
     });
+    return () => { clearInterval(poll); off(); };
   }, [id, load]);
   const proofUrl = useSignedUrl('delivery-proofs', proofPath);
   const avatarUrl = useSignedUrl('avatars', courier?.avatar_path);
@@ -194,7 +198,11 @@ export default function DeliveryTracking() {
         {courier && (
           <Card className="mt-4">
             <div className="flex items-center gap-3">
-              <Avatar url={avatarUrl} name={courier.full_name} size={56} />
+              {avatarUrl ? (
+                <a href={avatarUrl} target="_blank" rel="noopener noreferrer" aria-label={`Ampliar foto de ${courier.full_name}`} title="Toque para ampliar a foto">
+                  <Avatar url={avatarUrl} name={courier.full_name} size={72} />
+                </a>
+              ) : <Avatar url={avatarUrl} name={courier.full_name} size={72} />}
               <div className="flex-1">
                 <p className="font-bold">{courier.full_name}</p>
                 <p className="text-sm text-brand-muted">{courier.vehicle} · {courier.color}</p>

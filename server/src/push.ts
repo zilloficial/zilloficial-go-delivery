@@ -89,7 +89,13 @@ export async function sendPushForNotification(notificationId: string): Promise<n
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         JSON.stringify({ title: data.n.title, body: data.n.body, type: data.n.type, data: data.n.data ?? {}, id: data.n.id, url: pushUrl(data.n.type, data.n.role, data.n.data) }),
-        { TTL: data.n.type === 'new_offer' ? 20 : 3600, urgency: data.n.type === 'new_offer' ? 'high' : 'normal' },
+        // Chamado de corrida e eventos da entrega: urgência alta para acordar
+        // o aparelho mesmo com a tela bloqueada. TTL da oferta cobre a janela
+        // de aceite; depois disso o chamado não interessa mais.
+        {
+          TTL: data.n.type === 'new_offer' ? 90 : 3600,
+          urgency: data.n.type === 'new_offer' || data.n.type.startsWith('delivery_') ? 'high' : 'normal',
+        },
       );
       sent++;
     } catch (e) {
