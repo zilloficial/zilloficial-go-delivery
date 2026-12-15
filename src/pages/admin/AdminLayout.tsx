@@ -32,6 +32,7 @@ export default function AdminLayout() {
     return <div className="grid min-h-dvh place-items-center p-6 text-center"><div><h1 className="text-xl font-bold">Acesso da equipe desativado</h1><button onClick={signOut} className="mt-4 font-semibold text-brand-orange">Sair</button></div></div>;
   }
   const items = NAV.filter((n) => can(n.perm));
+  if (info.is_superadmin) items.push({ to: '/admin/atualizacoes', label: 'Código e abertura', perm: 'releases', icon: <Rocket className="h-4 w-4" /> });
   const link = (n: (typeof NAV)[number], mobile = false) => (
     <NavLink key={n.to} to={n.to} end={n.to === '/admin'}
       className={({ isActive }) => cn('flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',

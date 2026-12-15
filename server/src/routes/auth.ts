@@ -1,3 +1,4 @@
+import { remember } from '../access';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -65,6 +66,7 @@ export function authRoutes(app: FastifyInstance): void {
         [email, passwordHash, config.requireEmailConfirmation],
       );
       await query(db, 'select public.provision_user($1, $2::jsonb)', [user!.id, JSON.stringify(metadata)]);
+      if (metadata.role === 'courier') await remember(db, req, user!.id);
       const role = metadata.role as Role;
       const tokens = config.requireEmailConfirmation
         ? null
@@ -113,7 +115,10 @@ export function authRoutes(app: FastifyInstance): void {
     if (!row.email_confirmed_at) {
       throw new ApiError(403, 'email_not_confirmed', 'Confirme seu e-mail antes de entrar.');
     }
-    const tokens = await tx(null, (db) => issueTokens(db, { id: row.id, email: row.email, role: row.role }));
+    const tokens = await tx(null, async db => {
+      if (row.role === 'courier') await remember(db, req, row.id);
+      return issueTokens(db, { id: row.id, email: row.email, role: row.role });
+    });
     return { ...tokens, user: { id: row.id, email: row.email, role: row.role } };
   });
 

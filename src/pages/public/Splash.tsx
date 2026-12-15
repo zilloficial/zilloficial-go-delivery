@@ -1,3 +1,6 @@
+import { useFeatureReleased } from '@/hooks/useAppVersion';
+import { apiGet } from '@/lib/api';
+import { publicUrl } from '@/lib/storage';
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -9,6 +12,22 @@ export default function Splash() {
   const { loading, session, profile } = useAuth();
   const [params] = useSearchParams();
   const deliveryId = params.get('entrega');
+  const ready = useFeatureReleased('1.2.0');
+  const [art, setArt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    apiGet<{ images: Record<string, string | null> }>('/public/splash', { auth: false })
+      .then(({ images }) => {
+        const slot = innerWidth < 768 ? 'mobile' : innerWidth < 1024 ? 'tablet' : 'desktop';
+        const url = publicUrl('splash', images[slot]);
+        if (!active || !url) return;
+        const img = new Image();
+        img.onload = () => { if (active) setArt(url); };
+        img.src = url;
+      }).catch(() => undefined);
+    return () => { active = false; };
+  }, [ready]);
   const [minTime, setMinTime] = useState(false);
   useEffect(() => { const t = setTimeout(() => setMinTime(true), 1400); return () => clearTimeout(t); }, []);
 
@@ -18,6 +37,7 @@ export default function Splash() {
     }
     return <Navigate to={session ? homeFor(profile?.role) : '/boas-vindas'} replace />;
   }
+  if (art) return <img src={art} alt="GO Delivery" className="h-dvh w-full bg-black object-contain" />;
   return (
     <div className="relative grid h-dvh place-items-center overflow-hidden bg-[#050505]">
       <div className="absolute h-[420px] w-[420px] rounded-full bg-brand-orange/20 blur-[100px]" />

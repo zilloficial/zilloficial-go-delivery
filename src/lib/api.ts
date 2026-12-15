@@ -44,6 +44,9 @@ function storageSet(key: string, value: string | null) {
   } catch { /* armazenamento indisponível (modo privado etc.) */ }
 }
 
+const device = storageGet('go-device') || globalThis.crypto?.randomUUID?.() || '';
+if (device) storageSet('go-device', device);
+export const deviceHeaders: Record<string,string> = device ? { 'X-GO-Device': device } : {};
 export const getAccessToken = () => storageGet(ACCESS_KEY);
 export const getRefreshToken = () => storageGet(REFRESH_KEY);
 export const hasSession = () => !!getAccessToken() || !!getRefreshToken();
@@ -79,7 +82,7 @@ export function refreshTokens(): Promise<boolean> {
     try {
       const res = await fetch(`${apiUrl}/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...deviceHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token }),
       });
       if (!res.ok) throw new Error('refresh recusado');
@@ -114,7 +117,7 @@ function authHeader(): Record<string, string> {
 }
 
 async function rawFetch(path: string, opts: RequestOptions): Promise<Response> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...deviceHeaders };
   if (!opts.formData) headers['Content-Type'] = 'application/json';
   if (opts.auth !== false) Object.assign(headers, authHeader());
   return fetch(`${apiUrl}${path}`, {
@@ -159,9 +162,9 @@ export function fileUrl(bucket: string, path: string): string {
 /** Baixa um arquivo privado com Bearer e devolve uma blob URL (revogar ao descartar). */
 export async function fetchPrivateFileUrl(bucket: string, path: string): Promise<string> {
   const url = fileUrl(bucket, path);
-  let res = await fetch(url, { headers: authHeader() });
+  let res = await fetch(url, { headers: { ...deviceHeaders, ...authHeader() } });
   if (res.status === 401 && getRefreshToken() && (await refreshTokens())) {
-    res = await fetch(url, { headers: authHeader() });
+    res = await fetch(url, { headers: { ...deviceHeaders, ...authHeader() } });
   }
   if (!res.ok) throw await toApiError(res);
   return URL.createObjectURL(await res.blob());
@@ -217,7 +220,7 @@ async function sseLoop(signal: AbortSignal) {
     try {
       if (!apiUrl || !hasSession()) throw new Error('sem sessão');
       const connect = () => fetch(`${apiUrl}/events`, {
-        headers: { ...authHeader(), Accept: 'text/event-stream' },
+        headers: { ...deviceHeaders, ...authHeader(), Accept: 'text/event-stream' },
         signal,
       });
       let res = await connect();

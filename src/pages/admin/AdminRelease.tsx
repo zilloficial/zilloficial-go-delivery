@@ -62,6 +62,14 @@ export function AdminRelease() {
             </p>
             {state && isNewerVersion(APP_VERSION, state.published_version) ? (
               <>
+                {APP_VERSION === '1.2.0' && <div className="rounded-xl bg-brand-bg p-4 text-sm">
+                  <h3 className="font-bold">Novidades da versão 1.2.0</h3>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    <li>Cadastro e edição de lojas e motoboys no Super Admin.</li>
+                    <li>Suspensão com prazo, banimento, reativação e exclusão.</li>
+                    <li>Imagens de abertura por dispositivo e instalação nas boas-vindas.</li>
+                  </ul>
+                </div>}
                 <Button size="lg" block loading={busy} disabled={busy} onClick={update}>
                   <RefreshCw className="h-5 w-5" />Atualizar
                 </Button>

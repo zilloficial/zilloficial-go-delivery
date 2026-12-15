@@ -1,5 +1,7 @@
+import type { FormEvent } from 'react';
+import { useAdmin } from '@/hooks/useAdmin';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ban, CheckCircle2, FileText, Unlock, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, XCircle } from 'lucide-react';
 import { Avatar } from '@/components/layout';
 import { Alert, Badge, Button, Chips, Field, Input, Sheet, Skeleton, Textarea } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
@@ -8,34 +10,83 @@ import { useSignedUrl } from '@/lib/storage';
 import { brl, dateTime, maskCPF, maskPhone } from '@/lib/format';
 import { AdminPage } from './AdminLayout';
 
-interface P { id: string; full_name: string; email: string | null; phone: string | null; cpf: string | null; created_at: string; blocked_at: string | null; blocked_reason: string | null; avatar_path: string | null }
+interface P { suspended_until?: string; banned_at?: string; birth_date?:string; has_access?:boolean; has_device?:boolean; id: string; full_name: string; email: string | null; phone: string | null; cpf: string | null; created_at: string; blocked_at: string | null; blocked_reason: string | null; avatar_path: string | null }
 
-function BlockButton({ p, onDone }: { p: P; onDone: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
-  const [err, setErr] = useState<string | null>(null);
+type Kind = 'merchant' | 'courier';
+const actions = { edit:'Editar', suspend:'Suspender', ban:'Banir', restore:'Reativar', delete:'Excluir' };
+type Action = keyof typeof actions;
+function statusLabel(p: P) {
+  return p.banned_at ? 'Banido' : p.suspended_until ? 'Suspenso até ' + dateTime(p.suspended_until) : 'Bloqueado';
+}
+function Manage({ role, p, shop, onDone }: { role: Kind; p?: P; shop?: MerchantRow; onDone: () => void }) {
+  const { info } = useAdmin();
+  const [mode, setMode] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
-  const run = async (blocked: boolean) => {
-    setBusy(true); setErr(null);
-    try { await apiPost(`/admin/users/${p.id}/block`, { blocked, reason: blocked ? reason : null }); setOpen(false); onDone(); }
-    catch (e) { setErr(errorMessage(e)); }
-    setBusy(false);
-  };
-  if (p.blocked_at) return <Button variant="outline" size="sm" loading={busy} onClick={() => run(false)}><Unlock className="h-4 w-4" />Desbloquear</Button>;
-  return (
-    <>
-      <Button variant="danger" size="sm" onClick={() => setOpen(true)}><Ban className="h-4 w-4" />Bloquear</Button>
-      <Sheet open={open} onClose={() => setOpen(false)} title={`Bloquear ${p.full_name}`}>
-        <p className="text-sm text-brand-muted">A pessoa perde o acesso às operações até ser desbloqueada. O motivo aparece para ela.</p>
-        <Field label="Motivo" className="mt-4"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></Field>
-        {err && <div className="mt-3"><Alert tone="red">{err}</Alert></div>}
-        <Button variant="danger" block className="mt-4" loading={busy} disabled={reason.trim().length < 3} onClick={() => run(true)}>Confirmar bloqueio</Button>
-      </Sheet>
-    </>
-  );
+  const [err, setErr] = useState('');
+  if (!info?.is_superadmin || !info.active) return null;
+  const title = role === 'merchant' ? 'Adicionar loja' : 'Adicionar motoboy';
+  function choose(a: Action | null) { setErr(''); setMode(a); }
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy || !mode) return;
+    const form = new FormData(e.currentTarget);
+    const value = (k:string) => String(form.get(k) ?? '').trim();
+    const digits = (k:string) => value(k).replace(/\D/g,'');
+    setBusy(true); setErr('');
+    try {
+      if (mode === 'edit') {
+        const data = { role, full_name:value('name'), email:value('email'), phone:digits('phone'),
+          cpf:digits('cpf') || undefined, birth_date:value('birth') || undefined,
+          trade_name:value('trade') || undefined, cnpj:digits('cnpj') || undefined };
+        if (p) await apiPost('/admin/people/'+p.id+'/edit',data);
+        else await apiPost('/admin/people',{data,password:form.get('password')});
+      } else if (p) {
+        await apiPost('/admin/people/'+p.id+'/access',{role,action:mode,reason:value('reason'),
+          confirm:value('confirm'),until:mode==='suspend'?new Date(value('until')).toISOString():undefined});
+      }
+      choose(null); onDone();
+    } catch (error) { setErr(error instanceof Error ? error.message : errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  const form = mode && <form onSubmit={submit} className="mt-4 grid gap-3 rounded-2xl border p-4">
+    <h3 className="font-semibold">{p ? actions[mode]+' · '+p.full_name : title}</h3>
+    {mode==='edit' ? <>
+      {role==='merchant' && <>
+        <Field label="Nome da loja"><Input name="trade" required minLength={2} defaultValue={shop?.trade_name} /></Field>
+        <Field label="CNPJ"><Input name="cnpj" inputMode="numeric" defaultValue={shop?.cnpj ?? ''} /></Field>
+      </>}
+      <Field label={role==='merchant'?'Nome do responsável':'Nome completo'}><Input name="name" required minLength={3} defaultValue={p?.full_name} /></Field>
+      <Field label="Telefone com DDD"><Input name="phone" required type="tel" defaultValue={p?.phone ?? ''} /></Field>
+      <Field label="CPF"><Input name="cpf" inputMode="numeric" required={role==='courier'} defaultValue={p?.cpf ?? ''} /></Field>
+      {role==='courier' && <Field label="Nascimento"><Input name="birth" type="date" defaultValue={p?.birth_date?.slice(0,10)} /></Field>}
+      <Field label="E-mail de acesso"><Input name="email" required type="email" defaultValue={p?.email ?? ''} /></Field>
+      {!p && <Field label="Senha inicial (mínimo de 8 caracteres com letras e números)"><Input name="password" type="password" autoComplete="new-password" required minLength={8} /></Field>}
+      {!p && <p className="text-sm text-brand-muted">{role==='merchant'?'O lojista completa o endereço de coleta no app.':'O motoboy ainda precisa completar o cadastro e passar pela aprovação.'}</p>}
+    </> : <>
+      {mode==='suspend' && <Field label="Suspender até (horário local)"><Input name="until" type="datetime-local" required /></Field>}
+      {mode==='ban' && <Alert tone="red">Bloqueio sem prazo, até reativação ou exclusão. {role==='courier' && (p?.has_access ?
+        'O último IP será bloqueado, inclusive para outras pessoas na mesma rede. '+(p.has_device?'O último navegador identificado também será bloqueado.':'Nenhum navegador identificado.') :
+        'Sem acesso registrado. Só a conta será bloqueada.')}</Alert>}
+      {(mode==='suspend'||mode==='ban') && <Field label="Motivo"><Textarea name="reason" required minLength={3} maxLength={300} /></Field>}
+      {mode==='delete' && <><Alert tone="red">A exclusão é irreversível. Remove as restrições desta conta e permite novo cadastro. O histórico de entregas é preservado.</Alert>
+        <Field label="Digite EXCLUIR para confirmar"><Input name="confirm" required pattern="EXCLUIR" autoComplete="off" /></Field></>}
+      {mode==='restore' && <p>Permitir o acesso novamente?</p>}
+    </>}
+    {err && <Alert tone="red">{err}</Alert>}
+    <Button type="submit" loading={busy} {...(mode==='delete'||mode==='ban'?{variant:'danger' as const}:{})}>{mode==='edit'?'Salvar cadastro':'Confirmar'}</Button>
+    <Button type="button" variant="outline" disabled={busy} onClick={()=>choose(null)}>Cancelar</Button>
+  </form>;
+  if (!p) return <><Button size="sm" onClick={()=>choose('edit')}>{title}</Button>
+    <Sheet open={!!mode} onClose={()=>{if(!busy) choose(null);}} title="Novo cadastro">{form}</Sheet></>;
+  return <div className="w-full space-y-3">
+    {p.blocked_at && <Alert tone="red">{statusLabel(p)} · {p.blocked_reason}</Alert>}
+    {!mode && <div className="flex flex-wrap gap-2">{(Object.keys(actions) as Action[]).filter(a=>
+      a==='restore'?!!p.blocked_at:a==='ban'||a==='suspend'?!p.banned_at:true).map(a=>
+        <Button key={a} size="sm" variant={a==='delete'?'danger':'outline'} onClick={()=>choose(a)}>{actions[a]}</Button>)}</div>}
+    {form}
+  </div>;
 }
 
-// ======================= MOTOBOYS
 interface CourierRow {
   id: string; approval_status: string; approval_notes: string | null; is_online: boolean; pix_key_type: string | null; pix_key: string | null; created_at: string;
   profile: P; vehicle: { brand: string; model: string; year: number; color: string; plate: string } | null;
@@ -100,7 +151,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
             <Button loading={busy} disabled={c.approval_status === 'approved'} onClick={() => decide('approved')}><CheckCircle2 className="h-4 w-4" />Aprovar</Button>
           </div>
       </div>
-      <div className="mt-4 flex justify-end"><BlockButton p={c.profile} onDone={() => { onDone(); onClose(); }} /></div>
+      <div className="mt-4 flex justify-end"><Manage role="courier" p={c.profile} onDone={() => { onDone(); onClose(); }} /></div>
     </Sheet>
   );
 }
@@ -122,7 +173,7 @@ export function AdminCouriers() {
     && (!q || [r.profile.full_name, r.profile.email ?? '', r.profile.cpf ?? '', r.vehicle?.plate ?? ''].some((x) => x.toLowerCase().includes(q.toLowerCase())))), [rows, filter, q]);
   const count = (s: string) => (rows ?? []).filter((r) => r.approval_status === s).length;
   return (
-    <AdminPage title="Motoboys" subtitle={`${rows?.length ?? 0} cadastrados`}>
+    <AdminPage actions={<Manage role="courier" onDone={load} />} title="Motoboys" subtitle={`${rows?.length ?? 0} cadastrados`}>
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         <Input placeholder="Buscar por nome, e-mail, CPF ou placa" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-sm" />
         <div className="no-scrollbar overflow-x-auto"><Chips value={filter} onChange={setFilter} options={[
@@ -134,7 +185,7 @@ export function AdminCouriers() {
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum motoboy neste filtro.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{r.profile.full_name} {r.profile.blocked_at && <Badge tone="red">Bloqueado</Badge>}</p>
+              <p className="truncate font-semibold">{r.profile.full_name} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.email} · {r.vehicle?.plate ?? 'sem moto'} · desde {dateTime(r.created_at)}</p>
             </div>
             {r.is_online && <Badge tone="green">Online</Badge>}
@@ -164,13 +215,13 @@ export function AdminMerchants() {
   const list = (rows ?? []).filter((r) => !q || [r.trade_name, r.profile.full_name, r.profile.email ?? '', r.cnpj ?? ''].some((x) => x.toLowerCase().includes(q.toLowerCase())));
   const addr = sel?.address;
   return (
-    <AdminPage title="Lojistas" subtitle={`${rows?.length ?? 0} cadastrados`}>
+    <AdminPage actions={<Manage role="merchant" onDone={load} />} title="Lojistas" subtitle={`${rows?.length ?? 0} cadastrados`}>
       <Input placeholder="Buscar por estabelecimento, responsável, e-mail ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-md" />
       <div className="card mt-4 divide-y divide-black/5 p-2">
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum lojista encontrado.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{r.trade_name} {r.profile.blocked_at && <Badge tone="red">Bloqueado</Badge>}</p>
+              <p className="truncate font-semibold">{r.trade_name} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.full_name} · {r.segment ?? 'sem segmento'} · {r.address?.city ?? 'sem endereço'}</p>
             </div>
             <span className="text-xs text-brand-muted">{dateTime(r.created_at)}</span>
@@ -191,8 +242,8 @@ export function AdminMerchants() {
               <Info k="Total em entregas" v={brl(sel.deliveries_total_cents)} />
             </div>
             <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">{addr ? `${addr.street}, ${addr.number} - ${addr.district}, ${addr.city}/${addr.state}` : 'Sem endereço de coleta'}</p>
-            {sel.profile.blocked_at && <div className="mt-3"><Alert tone="red">Bloqueado: {sel.profile.blocked_reason}</Alert></div>}
-            <div className="mt-4 flex justify-end"><BlockButton p={sel.profile} onDone={() => { load(); setSel(null); }} /></div>
+
+            <div className="mt-4 flex justify-end"><Manage role="merchant" shop={sel} p={sel.profile} onDone={() => { load(); setSel(null); }} /></div>
           </>
         )}
       </Sheet>

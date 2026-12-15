@@ -1,3 +1,5 @@
+import { loadUser } from '../auth';
+import { pool } from '../db';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth';
 import { addSubscriber } from '../events';
@@ -21,8 +23,9 @@ export function eventRoutes(app: FastifyInstance): void {
     });
     reply.raw.write(': conectado\n\n');
     const remove = addSubscriber(req.user!.id, reply);
-    const heartbeat = setInterval(() => {
+    const heartbeat = setInterval(async () => {
       try {
+        if (!await loadUser(pool,req.user!.id)) { reply.raw.end(); return; }
         reply.raw.write(': ping\n\n');
       } catch {
         /* fechado */
