@@ -137,14 +137,15 @@ export async function deleteAccount(user: { id: string; role: string }, actor: s
       }
       await query(db,'delete from public.go_last_access where user_id=$1',[user.id]);
       const files = await query<{ bucket: string; path: string }>(
-        db, `select bucket, path from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`,
+        db, `select bucket, path from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-documents','merchant-logos')`,
         [user.id]);
-      await query(db, `delete from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-logos')`, [user.id]);
+      await query(db, `delete from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-documents','merchant-logos')`, [user.id]);
       await query(db, 'delete from public.push_subscriptions where user_id = $1', [user.id]);
       await query(db,
         `update public.profiles set full_name = 'Conta excluída', cpf = null, phone = null,
            email = null, birth_date = null, avatar_path = null, deleted_at = now() where id = $1`, [user.id]);
       if (user.role === 'merchant') {
+        await query(db,'delete from public.merchant_documents where merchant_id=$1',[user.id]);
         await query(db, 'update public.merchants set logo_path = null, cnpj = null where id = $1', [user.id]);
       }
       await query(db,

@@ -1,3 +1,4 @@
+import {useFeatureReleased} from '@/hooks/useAppVersion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -14,6 +15,7 @@ import { uploadFile } from '@/lib/storage';
 import { isValidPlate, maskPlate } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Cuiaba'}).format(new Date());
 type DocType = 'cnh' | 'vehicle_document' | 'selfie';
 
 function FileBox({ label, done, onFile, accept = 'image/*', capture }: { label: string; done: boolean; onFile: (f: File) => void; accept?: string; capture?: 'user' | 'environment' }) {
@@ -46,6 +48,7 @@ export function StatusScreen({ icon, title, text, children }: { icon: ReactNode;
 
 export default function CourierOnboarding() {
   const { profile, refreshProfile } = useAuth();
+  const strictDocs=useFeatureReleased('1.3.0');
   const { courier, vehicle, loading, reload } = useCourier();
   const { caps } = useCapabilities();
   const [step, setStep] = useState(0);
@@ -62,7 +65,7 @@ export default function CourierOnboarding() {
     if (!profile) return;
     apiGet<unknown>('/courier/me/documents').then((data) => {
       const s = { cnh: false, vehicle_document: false, selfie: false };
-      unwrapList<{ doc_type: DocType }>(data, 'documents').forEach((d) => { if (d.doc_type in s) s[d.doc_type] = true; });
+      unwrapList<{ doc_type: DocType; cnh_expires_at?: string }>(data, 'documents').forEach((d) => { if (d.doc_type in s) s[d.doc_type] = d.doc_type!=='cnh'||(d.cnh_expires_at??'')>=today(); });
       setDocs(s);
     }).catch(() => undefined);
     setPix((p) => ({ ...p, holder: p.holder || profile.full_name }));
@@ -99,24 +102,25 @@ export default function CourierOnboarding() {
       } else {
         const ext = file.type === 'application/pdf' ? 'pdf' : 'jpg';
         const path = await uploadFile('courier-documents', `${uid}/${type}-${Date.now()}.${ext}`, file, { compress: ext === 'jpg' });
-        await apiPost('/courier/me/documents', { doc_type: type, storage_path: path, cnh_expires_at: extra?.cnh_expires_at ?? null });
+        await apiPost('/courier/me/documents', { doc_type: type, storage_path: path, cnh_expires_at: extra?.cnh_expires_at });
         setDocs((d) => ({ ...d, [type]: true }));
       }
-    } catch (e) { setErr(errorMessage(e)); }
-    setBusy(false);
+      return true;
+    } catch (e) { setErr(e instanceof Error ? e.message : errorMessage(e)); return false; }
+    finally { setBusy(false); }
   };
 
   const next = async () => {
     setErr(null);
     if (step === 0) {
       if (!profile?.avatar_path) return setErr('Envie sua foto de perfil');
-      if (!docs.selfie) return setErr('Envie a selfie de identificação');
+      if (!docs.selfie) return setErr(strictDocs?'Envie uma selfie com a CNH visível':'Envie a selfie de identificação');
     }
     if (step === 1) {
       if (!docs.cnh) {
         if (!pendingCnh) return setErr('Envie a foto da CNH');
-        if (!cnhExpiry || new Date(cnhExpiry) < new Date()) return setErr('Informe a validade da CNH (não pode estar vencida)');
-        await upload('cnh', pendingCnh, { cnh_expires_at: cnhExpiry });
+        if (!cnhExpiry || cnhExpiry < today()) return setErr('Informe a validade da CNH (não pode estar vencida)');
+        if (!await upload('cnh', pendingCnh, { cnh_expires_at: cnhExpiry })) return;
       }
       if (!docs.vehicle_document) return setErr('Envie o documento do veículo (CRLV)');
     }
@@ -142,7 +146,7 @@ export default function CourierOnboarding() {
       try {
         await apiPut('/courier/me/payout-info', {
           pix_key_type: pix.type, pix_key: pix.key, pix_holder_name: pix.holder,
-          key_type: pix.type, key: pix.key, holder_name: pix.holder,
+          key_type: pix.type, key: pix.key, holder_name: pix.holder, holder: pix.holder,
         });
         await apiPost('/courier/me/submit-for-review');
         await reload();
@@ -169,7 +173,7 @@ export default function CourierOnboarding() {
             {step === 0 && (
               <>
                 <FileBox label="Foto de perfil (rosto visível)" done={!!profile?.avatar_path} onFile={(f) => upload('avatar', f)} capture="user" />
-                <FileBox label="Selfie para identificação" done={docs.selfie} onFile={(f) => upload('selfie', f)} capture="user" />
+                <FileBox label={strictDocs?'Selfie segurando a CNH aberta ao lado do rosto':'Selfie para identificação'} done={docs.selfie} onFile={(f) => upload('selfie', f)} capture="user" />
                 <p className="text-xs text-brand-muted">As fotos ficam em ambiente privado e só são usadas para verificação e identificação nas entregas.</p>
               </>
             )}
@@ -178,9 +182,9 @@ export default function CourierOnboarding() {
                 {!docs.cnh ? (
                   <>
                     <FileBox label={pendingCnh ? `CNH selecionada: ${pendingCnh.name}` : 'Foto da CNH (aberta, frente e verso)'} done={false} onFile={setPendingCnh} accept="image/*,application/pdf" capture="environment" />
-                    <Field label="Validade da CNH"><Input type="date" value={cnhExpiry} onChange={(e) => setCnhExpiry(e.target.value)} /></Field>
+                    <Field label="Validade da CNH"><Input type="date" min={today()} value={cnhExpiry} onChange={(e) => setCnhExpiry(e.target.value)} /></Field>
                   </>
-                ) : <FileBox label="CNH" done onFile={() => undefined} />}
+                ) : <FileBox label="CNH · toque para substituir" done onFile={file=>{setPendingCnh(file);setDocs(d=>({...d,cnh:false}));}} accept="image/*,application/pdf" />}
                 <FileBox label="Documento do veículo (CRLV)" done={docs.vehicle_document} onFile={(f) => upload('vehicle_document', f)} accept="image/*,application/pdf" />
               </>
             )}

@@ -28,7 +28,7 @@ async function assertCanRead(
   const firstSegment = filePath.split('/')[0];
   // equipe com a permissão da área lê documentos, fotos e comprovantes
   if (user.role === 'admin') {
-    const perm = bucket === 'delivery-proofs' ? 'deliveries' : 'couriers';
+    const perm = bucket === 'merchant-documents' ? 'merchants' : bucket === 'delivery-proofs' ? 'deliveries' : 'couriers';
     const ok = await tx(user.id, (db) =>
       one<{ ok: boolean }>(db, 'select (public.has_admin_perm($1) or ($2 and public.has_admin_perm($3))) as ok',
         [perm, bucket === 'avatars', 'deliveries']));
@@ -40,7 +40,7 @@ async function assertCanRead(
       one(db, 'select 1 as ok from public.deliveries where merchant_id = $1 and courier_id::text = $2 limit 1',
         [user.id, firstSegment]));
     if (rel) return;
-  } else if (bucket === 'courier-documents') {
+  } else if (bucket === 'courier-documents' || bucket === 'merchant-documents') {
     if (firstSegment === user.id) return;
   } else if (bucket === 'delivery-proofs') {
     const rel = await tx(user.id, (db) =>
@@ -57,7 +57,7 @@ export function fileRoutes(app: FastifyInstance): void {
     const cfg = BUCKETS[bucket];
     if (!cfg) throw new ApiError(404, 'bucket_not_found', 'Bucket não encontrado.');
     const user = req.user!;
-    if (bucket === 'merchant-logos' && user.role !== 'merchant') {
+    if ((bucket === 'merchant-logos' || bucket === 'merchant-documents') && user.role !== 'merchant') {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
     }
     if ((bucket === 'courier-documents' || bucket === 'delivery-proofs') && user.role !== 'courier') {
@@ -98,7 +98,7 @@ export function fileRoutes(app: FastifyInstance): void {
       }
       filePath = sanitizePath(fieldPath && fieldPath.startsWith(`${folder}/`) ? fieldPath : generatedPath(folder, mime));
     } else {
-      filePath = sanitizePath(fieldPath ?? generatedPath(user.id, mime));
+      filePath = sanitizePath(bucket.endsWith('-documents') ? generatedPath(user.id, mime) : fieldPath ?? generatedPath(user.id, mime));
       if (!filePath.startsWith(`${user.id}/`)) {
         throw new ApiError(403, 'forbidden_role', 'A pasta do arquivo deve ser o seu id.');
       }

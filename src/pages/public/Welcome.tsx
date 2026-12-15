@@ -1,3 +1,4 @@
+import {useFeatureReleased} from '@/hooks/useAppVersion';
 import { InstallPrompt } from '@/components/layout';
 import { Link, Navigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -7,6 +8,7 @@ import { Button } from '@/components/ui';
 import { homeFor, useAuth } from '@/context/AuthProvider';
 
 export default function Welcome() {
+  const shopEntry=useFeatureReleased('1.3.0');
   const { session, profile } = useAuth();
   if (session && profile) return <Navigate to={homeFor(profile.role)} replace />;
   return (
@@ -26,6 +28,7 @@ export default function Welcome() {
           <Link to="/cadastro/lojista" className="block"><Button size="lg" block><Store className="h-5 w-5" />Sou lojista</Button></Link>
           <Link to="/cadastro/entregador" className="block"><Button size="lg" variant="dark" block><Bike className="h-5 w-5" />Sou entregador</Button></Link>
         </div>
+        {shopEntry && <Link className="mt-4 block text-center font-semibold text-brand-orange" to="/entrar?loja=1">Entrar na minha loja</Link>}
         <InstallPrompt />
         <p className="mt-6 pb-8 text-center text-sm text-brand-muted safe-bottom">
           Já possui uma conta? <Link to="/entrar" className="font-semibold text-brand-orange">Entrar</Link>

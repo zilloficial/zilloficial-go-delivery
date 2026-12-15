@@ -1,3 +1,4 @@
+import {useFeatureReleased} from '@/hooks/useAppVersion';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -17,6 +18,7 @@ import {
 const SEGMENTS = ['Restaurante', 'Lanchonete', 'Pizzaria', 'Mercado', 'Farmácia', 'Loja de roupas', 'Eletrônicos', 'Pet shop', 'Floricultura', 'Escritório / serviços', 'Gráfica', 'Outro'];
 
 export default function MerchantSignup() {
+  const requireDocs=useFeatureReleased('1.3.0');
   const nav = useNavigate();
   const { signUp } = useAuth();
   const geocode = useGeocoder();
@@ -45,7 +47,7 @@ export default function MerchantSignup() {
     }
     if (step === 1) {
       if (f.trade_name.trim().length < 2) e.trade_name = 'Informe o nome do estabelecimento';
-      if (f.cnpj && !isValidCNPJ(f.cnpj)) e.cnpj = 'CNPJ inválido';
+      if ((requireDocs || f.cnpj) && !isValidCNPJ(f.cnpj)) e.cnpj = 'CNPJ inválido';
       if (!f.segment) e.segment = 'Escolha o segmento';
       if (f.business_phone && !isValidPhone(f.business_phone)) e.business_phone = 'Telefone inválido';
     }
@@ -125,7 +127,7 @@ export default function MerchantSignup() {
               <Field label="Segmento" error={errors.segment}>
                 <Select value={f.segment} onChange={set('segment')}><option value="">Selecione</option>{SEGMENTS.map((s) => <option key={s}>{s}</option>)}</Select>
               </Field>
-              <Field label="CNPJ (opcional)" error={errors.cnpj}><Input inputMode="numeric" value={f.cnpj} onChange={(e) => setF((s) => ({ ...s, cnpj: maskCNPJ(e.target.value) }))} /></Field>
+              <Field label={requireDocs?'CNPJ':'CNPJ (opcional)'} error={errors.cnpj}><Input inputMode="numeric" value={f.cnpj} onChange={(e) => setF((s) => ({ ...s, cnpj: maskCNPJ(e.target.value) }))} /></Field>
               <Field label="Razão social (opcional)"><Input value={f.legal_name} onChange={set('legal_name')} /></Field>
               <Field label="Telefone comercial (opcional)" error={errors.business_phone}><Input inputMode="tel" value={f.business_phone} onChange={(e) => setF((s) => ({ ...s, business_phone: maskPhone(e.target.value) }))} /></Field>
               <p className="text-xs text-brand-muted">A logo do estabelecimento pode ser enviada no seu perfil após o primeiro acesso.</p>
@@ -157,7 +159,7 @@ export default function MerchantSignup() {
       {submitError && <div className="mt-4"><Alert tone="red">{submitError}</Alert></div>}
       <div className="mt-7 flex gap-3">
         {step > 0 && <Button variant="outline" size="lg" onClick={() => setStep((s) => s - 1)}>Voltar</Button>}
-        {step < 2 ? <Button size="lg" block onClick={next}>Continuar</Button> : <Button size="lg" block loading={loading} onClick={submit}>Criar conta</Button>}
+        {step < 2 ? <Button size="lg" block onClick={next}>Continuar</Button> : <Button size="lg" block loading={loading} onClick={submit}>{requireDocs?'Criar conta e enviar documentos':'Criar conta'}</Button>}
       </div>
     </AuthLayout>
   );

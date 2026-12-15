@@ -96,8 +96,8 @@ const APPROVAL: Record<string, { label: string; tone: 'green' | 'yellow' | 'red'
   approved: { label: 'Aprovado', tone: 'green' }, in_review: { label: 'Em análise', tone: 'yellow' }, pending: { label: 'Cadastro incompleto', tone: 'gray' }, rejected: { label: 'Reprovado', tone: 'red' },
 };
 
-function DocLink({ path, label }: { path: string; label: string }) {
-  const url = useSignedUrl('courier-documents', path);
+function DocLink({ path, label, bucket="courier-documents" }: { bucket?:string; path: string; label: string }) {
+  const url = useSignedUrl(bucket, path);
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl bg-brand-bg p-3 text-sm font-medium hover:bg-orange-50"><FileText className="h-4 w-4 text-brand-orange" />{label}</a>
     : <span className="rounded-xl bg-brand-bg p-3 text-sm text-brand-muted">{label}…</span>;
 }
@@ -120,7 +120,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
     catch (e) { setErr(errorMessage(e)); }
     setBusy(false);
   };
-  const label: Record<string, string> = { cnh: 'CNH', vehicle_document: 'Documento do veículo (CRLV)', selfie: 'Selfie de identificação' };
+  const label: Record<string, string> = { cnh: 'CNH', vehicle_document: 'Documento do veículo (CRLV)', selfie: 'Selfie segurando a CNH' };
   const cnh = docs.find((d) => d.doc_type === 'cnh');
   return (
     <Sheet open={!!c} onClose={onClose} title="Motoboy" full>
@@ -148,7 +148,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
           {err && <Alert tone="red">{err}</Alert>}
           <div className="grid grid-cols-2 gap-3">
             <Button variant="danger" loading={busy} onClick={() => decide('rejected')}><XCircle className="h-4 w-4" />Reprovar</Button>
-            <Button loading={busy} disabled={c.approval_status === 'approved'} onClick={() => decide('approved')}><CheckCircle2 className="h-4 w-4" />Aprovar</Button>
+            <Button loading={busy} disabled={c.approval_status !== 'in_review' || !cnh || docs.length<3} onClick={() => decide('approved')}><CheckCircle2 className="h-4 w-4" />Aprovar</Button>
           </div>
       </div>
       <div className="mt-4 flex justify-end"><Manage role="courier" p={c.profile} onDone={() => { onDone(); onClose(); }} /></div>
@@ -200,9 +200,39 @@ export function AdminCouriers() {
 
 // ======================= LOJISTAS
 interface MerchantRow {
+  document_status:string; document_notes:string|null; document_revision:string;
   id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; business_phone: string | null; created_at: string;
   profile: P; address: { street: string; number: string; district: string; city: string; state: string } | null;
   deliveries_done: number; deliveries_total_cents: number;
+}
+const merchantLabels:Record<string,string>={registration:'CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço',identity:'Documento do responsável'};
+const reviewStatus:Record<string,string>={pending:'Documentação pendente',in_review:'Em análise',approved:'Aprovada',rejected:'Reprovada'};
+function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
+  const [docs,setDocs]=useState<{doc_type:string;storage_path:string}[]>([]);
+  const [notes,setNotes]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    apiGet<{documents:typeof docs}>('/admin/merchants/'+shop.id+'/documents').then(r=>setDocs(r.documents)).catch(()=>setError('Erro ao carregar documentos.'));
+  },[shop.id]);
+  async function decide(status:string){
+    setBusy(true);
+    try{await apiPost('/admin/merchants/'+shop.id+'/decision',{status,notes,revision:shop.document_revision});done();}
+    catch(e){setError(e instanceof Error?e.message:'Falha ao decidir.');}finally{setBusy(false);}
+  }
+  return <div className="my-4 grid gap-3">
+    <h3 className="font-bold">Documentação · {reviewStatus[shop.document_status]}</h3>
+    {docs.map(d=><DocLink key={d.doc_type} bucket="merchant-documents" path={d.storage_path} label={merchantLabels[d.doc_type]}/>)}
+    {shop.document_notes&&<p>{shop.document_notes}</p>}
+    {error&&<Alert tone="red">{error}</Alert>}
+    {shop.document_status==='in_review'&&<>
+      <Field label="Motivo da reprovação"><Textarea value={notes} maxLength={300} onChange={e=>setNotes(e.target.value)}/></Field>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="danger" disabled={busy||notes.trim().length<3} onClick={()=>decide('rejected')}>Reprovar</Button>
+        <Button disabled={busy||docs.length!==4} onClick={()=>decide('approved')}>Aprovar loja</Button>
+      </div>
+    </>}
+  </div>;
 }
 export function AdminMerchants() {
   const [rows, setRows] = useState<MerchantRow[] | null>(null);
@@ -221,7 +251,7 @@ export function AdminMerchants() {
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum lojista encontrado.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{r.trade_name} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
+              <p className="truncate font-semibold">{r.trade_name} {reviewStatus[r.document_status] && <Badge tone="gray">{reviewStatus[r.document_status]}</Badge>} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.full_name} · {r.segment ?? 'sem segmento'} · {r.address?.city ?? 'sem endereço'}</p>
             </div>
             <span className="text-xs text-brand-muted">{dateTime(r.created_at)}</span>
@@ -243,6 +273,7 @@ export function AdminMerchants() {
             </div>
             <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">{addr ? `${addr.street}, ${addr.number} - ${addr.district}, ${addr.city}/${addr.state}` : 'Sem endereço de coleta'}</p>
 
+            {reviewStatus[sel.document_status] && <ReviewShop key={sel.id} shop={sel} done={()=>{load();setSel(null);}}/>}
             <div className="mt-4 flex justify-end"><Manage role="merchant" shop={sel} p={sel.profile} onDone={() => { load(); setSel(null); }} /></div>
           </>
         )}
