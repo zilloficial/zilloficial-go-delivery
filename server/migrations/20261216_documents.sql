@@ -53,7 +53,7 @@ begin
   end if;
   if new.approval_status in ('approved','rejected') then new.previous_approval:=null; end if;
   return new;
-end $;
+end $$;
 create trigger courier_review_docs before update of approval_status on public.couriers for each row execute function public.go_check_courier_docs();
 alter table public.merchants add column document_revision uuid default gen_random_uuid();
 
