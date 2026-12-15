@@ -4,11 +4,12 @@ import { z } from 'zod';
 import { hashPassword, requireAuth } from '../auth';
 import { one, query, tx } from '../db';
 import { ApiError } from '../errors';
-import { removeFileFromDisk } from '../uploads';
+import { isAllowedPushEndpoint } from '../push';
+import { removeFileFromDisk, sanitizePath } from '../uploads';
 import { digits, pagination, parseBody } from './helpers';
 
 export function accountRoutes(app: FastifyInstance): void {
-  app.get('/me', { preHandler: requireAuth() }, async (req) => {
+  app.get('/me', { preHandler: requireAuth(undefined, { allowBlocked: true }) }, async (req) => {
     const profile = await tx(req.user!.id, (db) =>
       one(db, 'select * from public.profiles where id = $1', [req.user!.id]));
     return { user: { id: req.user!.id, email: req.user!.email, role: req.user!.role }, profile };
@@ -29,8 +30,20 @@ export function accountRoutes(app: FastifyInstance): void {
       if (b.cpf !== undefined && current?.cpf && current.cpf !== b.cpf) {
         throw new ApiError(400, 'protected_fields', 'O CPF cadastrado não pode ser alterado.');
       }
-      if (b.avatar_path && !b.avatar_path.startsWith(`${req.user!.id}/`)) {
-        throw new ApiError(400, 'invalid_path', 'Foto de perfil inválida.');
+      if (b.avatar_path) {
+        // Só arquivo próprio já enviado: sem '..' (atravessaria para a pasta
+        // de outro usuário) e sem caminho inventado (foto inexistente
+        // satisfazia o "missing_avatar" do envio para análise).
+        let clean: string;
+        try { clean = sanitizePath(b.avatar_path); } catch {
+          throw new ApiError(400, 'invalid_path', 'Foto de perfil inválida.');
+        }
+        if (clean !== b.avatar_path || !clean.startsWith(`${req.user!.id}/`)
+            || !await one(db, `select 1 from public.files
+               where bucket = 'avatars' and path = $1 and owner_id = $2`,
+               [clean, req.user!.id])) {
+          throw new ApiError(400, 'invalid_path', 'Foto de perfil inválida.');
+        }
       }
       return one(db,
         `update public.profiles set
@@ -55,6 +68,10 @@ export function accountRoutes(app: FastifyInstance): void {
   app.delete('/me', { preHandler: requireAuth() }, async (req) => {
     const b = parseBody(z.object({ confirm: z.string() }), req);
     if (b.confirm !== 'EXCLUIR') throw new ApiError(400, 'confirmation_required', 'Confirme com EXCLUIR.');
+    // Equipe não se autoexclui por aqui (o único Super Admin se trancaria fora).
+    if (req.user!.role === 'admin') {
+      throw new ApiError(403, 'forbidden', 'Conta da equipe não pode ser excluída por aqui.');
+    }
     const user = req.user!;
     await deleteAccount(user, user.id);
     return { deleted: true };
@@ -87,14 +104,31 @@ export function accountRoutes(app: FastifyInstance): void {
     const p256dh = b.keys?.p256dh ?? b.p256dh;
     const auth = b.keys?.auth ?? b.auth;
     if (!p256dh || !auth) throw new ApiError(400, 'invalid_body', 'Inscrição de push incompleta.');
-    await tx(req.user!.id, (db) =>
-      query(db,
+    // Só provedor de push conhecido (SSRF) e chaves no formato do protocolo
+    // (p256dh = ponto EC de 65 bytes; auth = segredo de 16 bytes).
+    if (!isAllowedPushEndpoint(b.endpoint) ||
+        Buffer.from(p256dh, 'base64url').length !== 65 ||
+        Buffer.from(auth, 'base64url').length !== 16) {
+      throw new ApiError(400, 'invalid_body', 'Inscrição de push inválida.');
+    }
+    await tx(req.user!.id, async (db) => {
+      await query(db,
         `insert into public.push_subscriptions(user_id, endpoint, p256dh, auth, user_agent)
          values ($1, $2, $3, $4, $5)
          on conflict (endpoint) do update set user_id = excluded.user_id,
-           p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent`,
+           p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent,
+           created_at = now()`,
         [req.user!.id, b.endpoint, p256dh, auth,
-         b.user_agent ?? req.headers['user-agent']?.slice(0, 200) ?? null]));
+         b.user_agent ?? req.headers['user-agent']?.slice(0, 200) ?? null]);
+      // Teto por usuário: sem isso, milhares de endpoints viram fan-out
+      // de POSTs do servidor a cada notificação.
+      await query(db,
+        `delete from public.push_subscriptions
+         where user_id = $1 and id not in (
+           select id from public.push_subscriptions where user_id = $1
+           order by created_at desc limit 10)`,
+        [req.user!.id]);
+    });
     return reply.code(201).send({ ok: true });
   });
 

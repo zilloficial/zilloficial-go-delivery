@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { one, query, tx } from '../db';
 import { ApiError } from '../errors';
+import { sanitizePath } from '../uploads';
 import { digits, pagination, parseBody } from './helpers';
 
 export function isValidCNPJ(v: string): boolean {
@@ -61,11 +62,22 @@ export function merchantRoutes(app: FastifyInstance): void {
       logo_path: z.string().max(300).nullable().optional(),
       business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).nullable().optional(),
     }), req);
-    if (b.logo_path && !b.logo_path.startsWith(`${req.user!.id}/`)) {
-      throw new ApiError(400, 'invalid_path', 'Logo inválida.');
+    if (b.logo_path) {
+      let clean: string;
+      try { clean = sanitizePath(b.logo_path); } catch {
+        throw new ApiError(400, 'invalid_path', 'Logo inválida.');
+      }
+      if (clean !== b.logo_path || !clean.startsWith(`${req.user!.id}/`)) {
+        throw new ApiError(400, 'invalid_path', 'Logo inválida.');
+      }
     }
-    const merchant = await tx(req.user!.id, (db) =>
-      one(db,
+    const merchant = await tx(req.user!.id, async (db) => {
+      if (b.logo_path && !await one(db, `select 1 from public.files
+          where bucket = 'merchant-logos' and path = $1 and owner_id = $2`,
+          [b.logo_path, req.user!.id])) {
+        throw new ApiError(400, 'invalid_path', 'Logo inválida.');
+      }
+      return one(db,
         `update public.merchants set
            trade_name = coalesce($2, trade_name),
            legal_name = case when $3::boolean then $4 else legal_name end,
@@ -79,7 +91,8 @@ export function merchantRoutes(app: FastifyInstance): void {
          b.cnpj !== undefined, b.cnpj ?? null,
          b.segment !== undefined, b.segment ?? null,
          b.logo_path !== undefined, b.logo_path ?? null,
-         b.business_phone !== undefined, b.business_phone ?? null]));
+         b.business_phone !== undefined, b.business_phone ?? null]);
+    });
     return { merchant };
   });
 
@@ -133,6 +146,12 @@ export function merchantRoutes(app: FastifyInstance): void {
     }
     return tx(req.user!.id, async (db) => {
       await query(db, `select public.require_role('merchant')`);
+      // Posição (mesmo aproximada/offline) só para lojista aprovado: conta
+      // recém-criada não enumera motoboys sondando lat/lng arbitrários.
+      if (!await one(db, `select 1 from public.merchants
+          where id = $1 and document_status in ('legacy', 'approved')`, [req.user!.id])) {
+        throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
+      }
       const couriers = await query(db,
         `select c.id, split_part(p.full_name, ' ', 1) as first_name, p.avatar_path,
            round(l.lat::numeric, 3)::float8 as lat, round(l.lng::numeric, 3)::float8 as lng,
@@ -149,13 +168,17 @@ export function merchantRoutes(app: FastifyInstance): void {
          join public.profiles p on p.id = c.id
          join public.courier_locations l on l.courier_id = c.id
          where c.approval_status = 'approved' and p.deleted_at is null
+           and p.blocked_at is null and p.banned_at is null and p.suspended_until is null
            and public.haversine_m(l.lat, l.lng, $1, $2) <= 10000
            and (not c.is_online
              or l.recorded_at > now() - make_interval(secs => public.setting_int('courier_location_max_age_s', 120)))
          order by c.is_online desc, distance_m limit 100`, [lat, lng]);
       const off = await one<{ count: number }>(db,
-        `select count(*)::int as count from public.couriers
-         where approval_status = 'approved' and not is_online`);
+        `select count(*)::int as count from public.couriers c
+         join public.profiles p on p.id = c.id
+         where c.approval_status = 'approved' and not c.is_online
+           and p.deleted_at is null and p.blocked_at is null
+           and p.banned_at is null and p.suspended_until is null`);
       return { couriers, offline_count: off?.count ?? 0 };
     });
   });

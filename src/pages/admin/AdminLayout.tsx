@@ -77,7 +77,7 @@ export default function AdminLayout() {
   if (info.is_superadmin) items.push(
     { to: '/admin/dinamica', label: 'Dinâmica', perm: 'settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { to: '/admin/desafios', label: 'Desafios', perm: 'settings', icon: <Trophy className="h-4 w-4" /> },
-    { to: '/admin/monetizacao', label: 'Monetização', perm: 'settings', icon: <Coins className="h-4 w-4" /> },
+    { to: '/admin/monetizacao', label: 'Configurações Financeiras', perm: 'settings', icon: <Coins className="h-4 w-4" /> },
     { to: '/admin/versao', label: 'Versão do app', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
   );
   const link = (n: (typeof NAV)[number], mobile = false) => {

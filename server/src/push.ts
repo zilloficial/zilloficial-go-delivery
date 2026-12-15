@@ -11,6 +11,27 @@ import { query, tx } from './db';
  *  próximas subidas. Variáveis de ambiente, se existirem, têm prioridade. */
 let vapidPromise: Promise<string | null> | null = null;
 
+/** Provedores de Web Push conhecidos. Endpoint fora daqui é recusado no
+ *  cadastro e ignorado no envio: sem isso, qualquer conta (cadastro é
+ *  aberto) registrava uma URL interna/arbitrária e o servidor fazia POST
+ *  nela a cada notificação (SSRF). */
+const PUSH_HOSTS = [
+  'fcm.googleapis.com', // Chrome/Android/Brave/Opera
+  'updates.push.services.mozilla.com', // Firefox
+];
+const PUSH_HOST_SUFFIXES = [
+  '.push.services.mozilla.com',
+  '.push.apple.com', // Safari
+  '.notify.windows.com', // Edge/WNS
+];
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try { url = new URL(endpoint); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_HOSTS.includes(host) || PUSH_HOST_SUFFIXES.some((s) => host.endsWith(s));
+}
+
 async function resolveVapid(): Promise<string | null> {
   const subject = env('VAPID_SUBJECT') ?? 'mailto:contato@levaedelivery.com.br';
   const envPub = env('VAPID_PUBLIC_KEY');
@@ -85,6 +106,7 @@ export async function sendPushForNotification(notificationId: string): Promise<n
   if (!data) return 0;
   let sent = 0;
   for (const s of data.subs) {
+    if (!isAllowedPushEndpoint(s.endpoint)) continue; // linha legada/fora da allowlist
     try {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },

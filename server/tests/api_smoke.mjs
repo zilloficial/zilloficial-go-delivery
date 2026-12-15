@@ -37,13 +37,14 @@ r = await call('POST', '/admin/setup', { email: 'outro@teste.dev', code: SETUP_C
 ok(r.status === 401, 'e-mail diferente do SUPERADMIN_EMAIL é recusado', r);
 r = await call('POST', '/admin/setup', { email: SETUP_EMAIL, code: SETUP_CODE, full_name: 'Super Admin', password: 'senha1234' });
 ok(r.status === 201 && r.data.access_token, 'primeiro acesso cria o superadmin e já entra', r);
-const sa = r.data.access_token;
+let sa = r.data.access_token;
 r = await call('POST', '/admin/setup', { email: SETUP_EMAIL, code: 'errado-000', password: 'nova12345' });
 ok(r.status === 401, 'redefinir senha com código errado é recusado', r);
 r = await call('GET', '/admin/setup');
 ok(r.data.available === true && r.data.mode === 'reset', 'depois do primeiro acesso a tela vira redefinição de senha', r);
 r = await call('POST', '/admin/setup', { email: SETUP_EMAIL, code: SETUP_CODE, password: 'nova12345' });
 ok(r.status === 201 && r.data.access_token && r.data.user.role === 'admin', 'superadmin redefine a senha com o código e entra', r);
+sa = r.data.access_token; // reset derruba tokens antigos (session_version)
 r = await call('POST', '/auth/login', { email: SETUP_EMAIL, password: 'senha1234' });
 ok(r.status !== 200, 'senha antiga deixa de valer', r);
 r = await call('POST', '/auth/login', { email: SETUP_EMAIL, password: 'nova12345' });
@@ -86,9 +87,28 @@ ok(r.status === 200 && r.data.quote.total_cents > 0 && !r.data.quote.discount_ce
   'cotação ignora cupom e cobra o valor cheio', r);
 r = await call('GET', '/merchant/couriers-near?lat=-12.545&lng=-55.711', undefined, shop);
 ok(r.status === 200 && Array.isArray(r.data.couriers) && typeof r.data.offline_count === 'number',
-  'lojista vê entregadores próximos (posição aproximada) e contagem offline', r);
+  'lojista (legacy/aprovado) vê entregadores próximos e contagem offline', r);
 r = await call('GET', '/merchant/couriers-near?lat=-12.545&lng=-55.711', undefined, sa);
 ok(r.status === 403, 'admin não usa a tela de entregadores do lojista', r);
+// Paradas precisam bater com a cotação (rota curta não vira rota longa)
+r = await call('POST', '/deliveries/quote', {
+  pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 },
+  stops: [{ lat: -12.565, lng: -55.725 }],
+}, shop);
+ok(!!r.data.quote, 'cotação com parada para o teste de paradas', r);
+r = await call('POST', '/deliveries', {
+  quote_id: r.data.quote?.id, payment_method: 'app_credits',
+  pickup: { name: 'Padaria Teste', address: 'Av. Brasil, 100' },
+  recipient: { name: 'Cliente', phone: '66999990003' },
+  dropoff: { address: 'Rua B', number: '20', district: 'Centro' },
+  package: { category: 'food', size: 'small' },
+  stops: [
+    { recipient_name: 'Cliente', address: 'Rua B', number: '20', district: 'Centro', lat: -12.56, lng: -55.72 },
+    { recipient_name: 'Longe', address: 'Rua Longe', number: '1', district: 'Centro', lat: -12.9, lng: -56.1 },
+  ],
+}, shop);
+ok(r.status === 422 && r.data.error === 'stops_mismatch',
+  'parada fora da cotação é recusada (sem rota longa pelo preço da curta)', r);
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
 const form = new FormData(); form.append('file', new Blob([png], { type: 'image/png' }), 'banner.png');
 r = await call('POST', '/uploads/banners', undefined, sa, form);
@@ -150,7 +170,7 @@ r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.7
 ok(r.status === 200 && r.data.quote.stops_count === 2 && r.data.quote.distance_m > 0, 'cotação de rota com 2 paradas ordenadas', r);
 const routeQuote = r.data.quote;
 const beforeTotal = routeQuote.total_cents;
-r = await call('PUT', '/admin/dynamics', { dynamics: { offer_ttl_s: 45 }, pricing: { base_fare_cents: 1000, included_distance_m: 2000, per_km_cents: 200, platform_fee_bps: 1500 } }, sa);
+r = await call('PUT', '/admin/dynamics', { dynamics: { offer_ttl_s: 45 }, pricing: { base_fare_cents: 1000, included_distance_m: 2000, per_km_cents: 100, tier1_km: 14, tier1_per_km_cents: 100, tier2_per_km_cents: 150, platform_fee_bps: 1500 } }, sa);
 ok(r.status === 200, 'superadmin altera a dinâmica', r);
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 }, stops: [{ lat: -12.58, lng: -55.73 }] }, shop2);
 ok(r.status === 200 && r.data.quote.total_cents === beforeTotal + 200, 'dinâmica muda a cotação na hora (+R$ 2,00 da tarifa mínima)', r);
@@ -528,11 +548,13 @@ await call('PUT', '/admin/monetization/config', { trial_enabled: true, reason: '
 r = await call('GET', '/monetization/public');
 const pkgs = r.data.recharge?.packages ?? [];
 const pkgBy = (name) => pkgs.find((p) => p.name === name);
-ok(pkgs.length === 6 && pkgBy('GO START')?.credits_cents === 5000 && pkgBy('GO START')?.fee_cents === 500
-  && pkgBy('GO START')?.total_cents === 5500
-  && pkgBy('GO PRO')?.total_cents === 53500 && pkgBy('GO PRO')?.badge === 'Mais recomendado'
-  && pkgBy('GO ENTERPRISE')?.total_cents === 210000 && pkgBy('GO ENTERPRISE')?.badge === 'Menor taxa',
-  'pacotes GO: 50/55, 500/535 (Mais recomendado), 2000/2100 (Menor taxa)', pkgs);
+ok(pkgs.length === 6
+  && [[5000,500,4500],[10000,900,9100],[25000,2000,23000],[50000,3500,46500],[100000,6000,94000],[200000,10000,190000]]
+    .every(([pay, fee, bal], i) => pkgs[i].amount_cents === pay && pkgs[i].fee_cents === fee
+      && pkgs[i].credits_cents === bal && pkgs[i].total_cents === pay)
+  && pkgBy('GO PRO')?.badge === 'RECOMENDADO'
+  && pkgBy('GO ENTERPRISE')?.badge === 'MELHOR CUSTO-BENEFÍCIO',
+  'pacotes taxa embutida: paga 50/100/250/500/1000/2000, saldo 45/91/230/465/940/1900', pkgs);
 ok((r.data.recharge?.tiers ?? []).length === 6
   && r.data.recharge.tiers[0].min_cents === 2000 && r.data.recharge.tiers[0].fee_bps === 1000
   && r.data.recharge.tiers[5].min_cents === 200000 && r.data.recharge.tiers[5].max_cents === null
@@ -547,38 +569,39 @@ r = await call('POST', '/merchant/recharge', { credits_cents: 1999, method: 'pix
 ok(r.status === 422 && r.data.error === 'recharge_below_minimum',
   'personalizada abaixo do mínimo de R$ 20 é recusada', r);
 // Expirada não credita
-r = await call('POST', '/merchant/recharge', { credits_cents: 2000, method: 'pix' }, shop2);
-ok(r.data.fee_bps === 1000 && r.data.fee_cents === 200 && r.data.total_cents === 2200 && r.data.status === 'pending',
-  'personalizada R$ 20: taxa 10%, total R$ 22, pendente', r.data);
-await webhook('PAYMENT_OVERDUE', { id: r.data.provider_payment_id, value: 22 });
+r = await call('POST', '/merchant/recharge', { amount_cents: 2000, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 1000 && r.data.fee_cents === 200 && r.data.credits_cents === 1800
+  && r.data.amount_cents === 2000 && r.data.total_cents === 2000 && r.data.status === 'pending',
+  'personalizada R$ 20: taxa 10% embutida, saldo R$ 18, paga só R$ 20', r.data);
+await webhook('PAYMENT_OVERDUE', { id: r.data.provider_payment_id, value: 20 });
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);
 ok(r.data.balance_cents === opt0.balance_cents, 'recarga expirada não credita', r.data);
-// Pacote START 50/55: só credita após confirmação; duplicado não duplica
+// Pacote START paga 50/saldo 45: só credita após confirmação; duplicado não duplica
 r = await call('POST', '/merchant/recharge', { package_id: pkgBy('GO START').id, method: 'pix' }, shop2);
 const recStart = r.data;
-ok(recStart.credits_cents === 5000 && recStart.fee_cents === 500 && recStart.total_cents === 5500
-  && recStart.status === 'pending' && recStart.pix_copy_paste,
-  'recarga GO START pendente: R$ 50 de créditos + R$ 5 de taxa = R$ 55', recStart);
+ok(recStart.amount_cents === 5000 && recStart.credits_cents === 4500 && recStart.fee_cents === 500
+  && recStart.total_cents === 5000 && recStart.status === 'pending' && recStart.pix_copy_paste,
+  'recarga GO START pendente: paga R$ 50, taxa R$ 5 inclusa, saldo R$ 45', recStart);
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);
 ok(r.data.balance_cents === opt0.balance_cents, 'antes da confirmação nenhum crédito entra', r.data);
-await webhook('PAYMENT_CONFIRMED', { id: recStart.provider_payment_id, value: 55, netValue: 54.01, transactionReceiptUrl: 'https://teste.local/recarga' });
+await webhook('PAYMENT_CONFIRMED', { id: recStart.provider_payment_id, value: 50, netValue: 49.01, transactionReceiptUrl: 'https://teste.local/recarga' });
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);
-ok(r.data.balance_cents === opt0.balance_cents + 5000 && r.data.last_recharge?.status === 'confirmed',
-  'confirmação credita R$ 50 (taxa não vira crédito)', r.data);
-await webhook('PAYMENT_CONFIRMED', { id: recStart.provider_payment_id, value: 55, netValue: 54.01 });
+ok(r.data.balance_cents === opt0.balance_cents + 4500 && r.data.last_recharge?.status === 'confirmed',
+  'confirmação credita só o saldo líquido R$ 45', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: recStart.provider_payment_id, value: 50, netValue: 49.01 });
 r = await call('GET', '/merchant/recharge/history', undefined, shop2);
 const histStart = (r.data.items ?? []).find((i) => i.id === recStart.recharge_id);
 ok(histStart?.status === 'confirmed' && histStart.gateway_fee_cents === 99
   && histStart.net_revenue_cents === 401 && histStart.fee_bps === 1000,
   'histórico separa total/créditos/taxa/tarifa do gateway/receita líquida', histStart);
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);
-ok(r.data.balance_cents === opt0.balance_cents + 5000, 'webhook duplicado não credita duas vezes', r.data);
-// Personalizada 500/535 (7%) e 2000/2100 (5%)
-for (const [credits, fee, total] of [[50000, 3500, 53500], [200000, 10000, 210000]]) {
-  r = await call('POST', '/merchant/recharge', { credits_cents: credits, method: 'pix' }, shop2);
-  ok(r.data.fee_cents === fee && r.data.total_cents === total,
-    `personalizada ${credits / 100}: taxa ${fee / 100}, total ${total / 100}`, r.data);
-  await webhook('PAYMENT_RECEIVED', { id: r.data.provider_payment_id, value: total / 100, netValue: total / 100 });
+ok(r.data.balance_cents === opt0.balance_cents + 4500, 'webhook duplicado não credita duas vezes', r.data);
+// Personalizada embutida: paga 500/saldo 465 (7%) e 2000/1900 (5%)
+for (const [pay, fee, bal] of [[50000, 3500, 46500], [200000, 10000, 190000]]) {
+  r = await call('POST', '/merchant/recharge', { amount_cents: pay, method: 'pix' }, shop2);
+  ok(r.data.fee_cents === fee && r.data.credits_cents === bal && r.data.total_cents === pay,
+    `personalizada paga ${pay / 100}: taxa ${fee / 100} inclusa, saldo ${bal / 100}`, r.data);
+  await webhook('PAYMENT_RECEIVED', { id: r.data.provider_payment_id, value: pay / 100, netValue: pay / 100 });
 }
 // Limites de faixa
 r = await call('POST', '/merchant/recharge', { credits_cents: 9999, method: 'pix' }, shop2);
@@ -593,7 +616,7 @@ ok(r.data.fee_bps === 800, 'faixa: R$ 250 paga 8%', r.data);
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);
 const balBeforeRefused = r.data.balance_cents;
 r = await call('POST', '/merchant/recharge', { package_id: pkgBy('GO BASIC').id, method: 'credit_card' }, shop2);
-await webhook('PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', { id: r.data.provider_payment_id, value: 109 });
+await webhook('PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', { id: r.data.provider_payment_id, value: 100 });
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);
 ok(r.data.balance_cents === balBeforeRefused && r.data.last_recharge?.status === 'failed',
   'recarga recusada não credita', r.data.last_recharge);
@@ -601,12 +624,12 @@ ok(r.data.balance_cents === balBeforeRefused && r.data.last_recharge?.status ===
 for (const [event, status] of [['PAYMENT_REFUNDED', 'refunded'], ['PAYMENT_CHARGEBACK_REQUESTED', 'chargeback']]) {
   r = await call('POST', '/merchant/recharge', { credits_cents: 2000, method: 'pix' }, shop2);
   const rec = r.data;
-  await webhook('PAYMENT_CONFIRMED', { id: rec.provider_payment_id, value: 22, netValue: 22 });
+  await webhook('PAYMENT_CONFIRMED', { id: rec.provider_payment_id, value: 20, netValue: 20 });
   r = await call('GET', '/merchant/recharge/options', undefined, shop2);
   const balCredited = r.data.balance_cents;
-  await webhook(event, { id: rec.provider_payment_id, value: 22 });
+  await webhook(event, { id: rec.provider_payment_id, value: 20 });
   r = await call('GET', '/merchant/recharge/options', undefined, shop2);
-  ok(r.data.balance_cents === balCredited - 2000 && r.data.last_recharge?.status === status,
+  ok(r.data.balance_cents === balCredited - 1800 && r.data.last_recharge?.status === status,
     `${status}: créditos retirados do saldo`, r.data.last_recharge);
 }
 // Taxa especial por lojista
@@ -625,9 +648,10 @@ await call('PUT', '/admin/monetization/config', { coupons_enabled: true, reason:
 r = await call('POST', '/admin/monetization/coupons', { code: 'GO10', discount_bps: 1000, max_uses: 5 }, sa);
 ok(r.status === 201, 'admin cria cupom de 10% sobre a taxa', r.data);
 r = await call('POST', '/merchant/recharge', { credits_cents: 10000, method: 'pix', coupon_code: 'GO10' }, shop2);
-ok(r.data.fee_cents === 810 && r.data.discount_cents === 90 && r.data.total_cents === 10810,
-  'cupom desconta a taxa (900 - 90 = 810)', r.data);
-await webhook('PAYMENT_CONFIRMED', { id: r.data.provider_payment_id, value: 108.10, netValue: 108.10 });
+ok(r.data.fee_cents === 810 && r.data.discount_cents === 90 && r.data.credits_cents === 9190
+  && r.data.total_cents === 10000,
+  'cupom desconta a taxa embutida e vira saldo (paga 100, saldo 91,90)', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: r.data.provider_payment_id, value: 100, netValue: 100 });
 await call('PUT', '/admin/monetization/config', { coupons_enabled: false, reason: 'Cupons desligados' }, sa);
 r = await call('POST', '/merchant/recharge', { credits_cents: 10000, method: 'pix', coupon_code: 'GO10' }, shop2);
 ok(r.status === 422 && r.data.error === 'coupons_disabled', 'cupom com toggle desligado é recusado', r);
@@ -727,7 +751,7 @@ ok(dash.revenue_total_cents === dash.subscription_revenue_cents
     + dash.recharge_fee_revenue_cents + dash.commission_revenue_cents,
   'dashboard: receita total = mensalidades + taxas de recarga + comissão', dash);
 ok(dash.subscription_revenue_cents >= 19980 && dash.recharge_fee_revenue_cents >= 14000
-  && dash.credits_sold_cents >= 261000 && dash.merchant_balance_cents > 0
+  && dash.credits_sold_cents >= 240000 && dash.merchant_balance_cents > 0
   && dash.mrr_cents >= 19980 && dash.active_subscriptions >= 2
   && dash.trial_subscriptions >= 2 && dash.deliveries >= 1
   && dash.average_ticket_cents > 0 && dash.recharges_count >= 4,
@@ -1052,15 +1076,42 @@ ok(r.data.push === true && typeof r.data.vapid_public_key === 'string' && r.data
 const vapidKey1 = r.data.vapid_public_key;
 r = await call('GET', '/capabilities');
 ok(r.data.vapid_public_key === vapidKey1, 'chave VAPID reutilizada, não regenera a cada chamada', r);
-const sub = { endpoint: 'https://push.example.test/sub/abc', p256dh: 'chave-p256dh-teste', auth: 'auth-teste' };
+const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/teste-abc', p256dh: Buffer.alloc(65, 1).toString('base64url'), auth: Buffer.alloc(16, 2).toString('base64url') };
 r = await call('POST', '/push-subscriptions', sub);
 ok(r.status === 401, 'assinatura de push sem login é recusada', r);
 r = await call('POST', '/push-subscriptions', sub, shop);
 ok(r.status === 201, 'lojista registra assinatura de push do aparelho', r);
-r = await call('POST', '/push-subscriptions', { ...sub, auth: 'auth-nova' }, shop);
+r = await call('POST', '/push-subscriptions', { ...sub, auth: Buffer.alloc(16, 3).toString('base64url') }, shop);
 ok(r.status === 201, 'mesmo aparelho renova a assinatura sem duplicar', r);
+r = await call('POST', '/push-subscriptions', { ...sub, endpoint: 'http://169.254.169.254/latest/meta-data' }, shop);
+ok(r.status === 400, 'endpoint de push fora da allowlist é recusado (SSRF)', r);
 r = await call('DELETE', '/push-subscriptions', { endpoint: sub.endpoint }, shop);
 ok(r.status === 200, 'assinatura de push removida', r);
+
+// ---- segurança do dinheiro: cupom uso único, valor do webhook, parcial
+await call('PUT', '/admin/monetization/config', { coupons_enabled: true, reason: 'Cupons (segurança)' }, sa);
+r = await call('POST', '/admin/monetization/coupons', { code: 'SEG1', discount_bps: 1000, max_uses: 1 }, sa);
+ok(r.status === 201, 'admin cria cupom de uso único', r.data);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+const balSeg = r.data.balance_cents;
+r = await call('POST', '/merchant/recharge', { amount_cents: 10000, method: 'pix', coupon_code: 'SEG1' }, shop2);
+const recSeg = r.data;
+ok(r.status === 200 && recSeg.credits_cents === 9190, 'primeira recarga com o cupom reserva o uso', recSeg);
+r = await call('POST', '/merchant/recharge', { amount_cents: 10000, method: 'pix', coupon_code: 'SEG1' }, shop2);
+ok(r.status === 422 && r.data.error === 'coupon_invalid',
+  'segunda recarga pendente com cupom de uso único é recusada', r);
+r = await webhook('PAYMENT_CONFIRMED', { id: recSeg.provider_payment_id, value: 1, netValue: 1 });
+ok(r.status === 422, 'webhook com valor menor que o esperado é recusado', r);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === balSeg, 'subpagamento não credita', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: recSeg.provider_payment_id, value: 100, netValue: 100 });
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === balSeg + 9190, 'valor correto credita o saldo líquido', r.data);
+await webhook('PAYMENT_PARTIALLY_REFUNDED', { id: recSeg.provider_payment_id, value: 100 });
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === balSeg + 9190 && r.data.last_recharge?.status === 'confirmed',
+  'estorno parcial não retira todos os créditos', r.data.last_recharge);
+await call('PUT', '/admin/monetization/config', { coupons_enabled: false, reason: 'Cupons desligados (segurança)' }, sa);
 
 console.log(failures ? `\n${failures} falha(s)` : '\n✔ API do painel OK');
 process.exit(failures ? 1 : 0);

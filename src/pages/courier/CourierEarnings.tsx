@@ -29,6 +29,9 @@ const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   payout: { label: 'Repasse via Pix', sign: -1 }, payout_reversal: { label: 'Repasse devolvido', sign: 1 },
   challenge_bonus: { label: 'Bônus de desafio', sign: 1 },
   subscription_charge: { label: 'Mensalidade GO Delivery', sign: -1 },
+  subscription_refund: { label: 'Estorno da mensalidade', sign: 1 },
+  admin_credit: { label: 'Crédito adicionado pela GO', sign: 1 },
+  admin_debit: { label: 'Ajuste de saldo pela GO', sign: -1 },
 };
 
 const HIDE_KEY = 'go-earnings-hidden';
@@ -148,6 +151,11 @@ export default function CourierEarnings() {
               </p>
               <p className="font-display text-[2.6rem] font-extrabold leading-none tracking-tight md:text-6xl">{money(wallet?.available_cents)}</p>
               <p className="mt-2 text-xs font-semibold text-black/60">O ganho entra no saldo assim que você finaliza a entrega.</p>
+              {(wallet?.pending_cents ?? 0) > 0 && (
+                <p className="mt-1.5 inline-block rounded-full bg-black/10 px-2.5 py-1 text-xs font-bold text-black/70">
+                  A liberar: {money(wallet?.pending_cents)}
+                </p>
+              )}
             </div>
             <Bike aria-hidden className="mb-1 hidden h-16 w-16 shrink-0 text-black/20 sm:block" />
           </div>
@@ -281,7 +289,21 @@ export default function CourierEarnings() {
 
         {/* Repasses */}
         <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
-          <h2 className="mb-2 font-display text-lg font-extrabold">Repasses</h2>
+          <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold">Repasses</h2>
+            {payouts.some((p) => p.status === 'done') && (
+              <p className="text-sm text-white/60">
+                Total já repassado:{' '}
+                <b className="font-display text-white">
+                  {money(payouts.filter((p) => p.status === 'done').reduce((s, p) => s + p.amount_cents, 0))}
+                </b>
+                {(() => {
+                  const last = payouts.find((p) => p.status === 'done');
+                  return last ? <> · último em {new Date(last.created_at).toLocaleDateString('pt-BR')}</> : null;
+                })()}
+              </p>
+            )}
+          </div>
           {payouts.length === 0 ? (
             <p className="text-sm text-white/50">
               Nenhum repasse realizado ainda.{caps && !caps.payouts ? ' Os repasses automáticos estão aguardando configuração da equipe GO.' : ''}

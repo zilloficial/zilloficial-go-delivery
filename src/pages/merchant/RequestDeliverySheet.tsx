@@ -11,6 +11,7 @@ import { errorMessage } from '@/lib/errors';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, isValidPhone, km, maskPhone, minutes, onlyDigits } from '@/lib/format';
 import type { LatLng } from '@/lib/geo';
+import { fareForDistance, normalizePricing, type DistancePricing, type RawPricing } from '@/lib/pricing';
 import type { Merchant, MerchantAddress } from '@/hooks/useMerchant';
 
 type Category = 'food' | 'documents' | 'medicine' | 'small_parcel' | 'other';
@@ -54,12 +55,16 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const [thirdPartyPixAck, setThirdPartyPixAck] = useState(false);
   // traçar rota tocando no mapa
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
-  const [pricing, setPricing] = useState<{ base_fare_cents: number; included_distance_m: number; per_km_cents: number } | null>(null);
+  const [pricing, setPricing] = useState<DistancePricing | null>(null);
   useEffect(() => {
-    if (open) apiGet<{ pricing: typeof pricing }>('/pricing').then((r) => setPricing(r.pricing)).catch(() => setPricing(null));
+    if (open) apiGet<{ pricing: RawPricing }>('/pricing')
+      .then((r) => setPricing(r.pricing ? normalizePricing(r.pricing) : null))
+      .catch(() => setPricing(null));
   }, [open]);
+  // Prévia pela tabela de distância (km iniciado por faixa); o valor final
+  // é sempre o da cotação do servidor.
   const estimateCents = routeInfo && pricing
-    ? pricing.base_fare_cents + Math.ceil((Math.max(0, routeInfo.distance_m - pricing.included_distance_m) * pricing.per_km_cents) / 1000)
+    ? fareForDistance(routeInfo.distance_m, pricing)
     : null;
 
   const fillDestFromPoint = async (pt: LatLng) => {

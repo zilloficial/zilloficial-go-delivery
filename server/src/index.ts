@@ -40,13 +40,16 @@ async function main(): Promise<void> {
     }
   });
 
-  // CORS espelhando as Edge Functions (APP_ALLOWED_ORIGINS, '*' por padrão)
+  // CORS fail-closed: sem APP_ALLOWED_ORIGINS só o app de produção entra
+  // (config.DEFAULT_ALLOWED_ORIGINS). Origem fora da lista não recebe
+  // Access-Control-Allow-Origin — o navegador bloqueia a leitura.
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin ?? '';
-    const allow = config.allowedOrigins.includes('*')
-      ? '*'
-      : config.allowedOrigins.includes(origin) ? origin : config.allowedOrigins[0];
-    reply.header('Access-Control-Allow-Origin', allow);
+    if (config.allowedOrigins.includes('*')) {
+      reply.header('Access-Control-Allow-Origin', '*');
+    } else if (origin && config.allowedOrigins.includes(origin)) {
+      reply.header('Access-Control-Allow-Origin', origin);
+    }
     reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key, x-go-device');
     reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     reply.header('Vary', 'Origin');

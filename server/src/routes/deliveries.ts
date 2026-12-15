@@ -76,7 +76,8 @@ function publicPayment(p: PaymentRow | null) {
 }
 
 export function deliveryRoutes(app: FastifyInstance): void {
-  // Cotação: rota (Google ou estimativa haversine ×1,3) + tarifa do banco.
+  // Cotação: distância real da rota (OSRM) coleta->entrega + tabela do banco.
+  // Sem rota real não há preço fictício: pede nova tentativa.
   app.post('/deliveries/quote', { preHandler: requireAuth('merchant') }, async (req) => {
     const uid = req.user!.id;
     const b = parseBody(z.object({
@@ -118,6 +119,10 @@ export function deliveryRoutes(app: FastifyInstance): void {
       throw new ApiError(422, 'too_many_stops', `A rota aceita no máximo ${maxStops} paradas.`);
     }
     const route = await computeRouteMulti([b.pickup, ...stopPoints]);
+    if (route.source === 'estimate') {
+      throw new ApiError(503, 'route_unavailable',
+        'Não foi possível calcular a rota real agora. Tente novamente em instantes.');
+    }
     if (route.distance_m > maxRoute) {
       throw new ApiError(422, 'distance_too_long', `A distância passa do limite de ${Math.round(maxRoute / 1000)} km.`);
     }
@@ -152,13 +157,14 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const b = parseBody(CreateBody, req);
 
     const prepared = await tx(uid, async (db) => {
+      await query(db, `select public.require_role('merchant')`); // conta bloqueada não opera
       if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('legacy','approved') for update",[uid]))
         throw new ApiError(403,'merchant_documents','Aguarde a aprovação dos documentos da loja.');
       if (!(await hitRateLimit(db, `create-delivery:${uid}`, 10))) {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
       }
       // Proteção contra duplo clique: mesma cotação → mesma entrega
-      const existing = await one<{ id: string }>(db, 'select id from public.deliveries where quote_id = $1', [b.quote_id]);
+      const existing = await one<{ id: string }>(db, 'select id from public.deliveries where quote_id = $1 and merchant_id = $2', [b.quote_id, uid]);
       if (existing) {
         const pay = await one<PaymentRow>(db,
           'select * from public.payments where delivery_id = $1 order by created_at desc limit 1', [existing.id]);
@@ -174,10 +180,22 @@ export function deliveryRoutes(app: FastifyInstance): void {
         `select 1 from public.couriers where id = $1 and approval_status = 'approved'`, [b.preferred_courier_id])) {
         throw new ApiError(404, 'courier_not_found', 'Entregador escolhido não encontrado.');
       }
-      const quoteStops = Array.isArray(quote.stops) ? quote.stops as unknown[] : [];
+      const quoteStops = (Array.isArray(quote.stops) ? quote.stops : []) as Array<{ lat: number; lng: number }>;
       const expectedStops = Math.max(quoteStops.length, 1);
-      if ((b.stops?.length ?? 0) > 0 && (b.stops!.length) !== expectedStops) {
-        throw new ApiError(422, 'stops_mismatch', 'As paradas não batem com a cotação. Calcule novamente.');
+      // As coordenadas das paradas precisam ser as da cotação: sem isso,
+      // cotava-se uma rota curta e criava-se a entrega com paradas longe,
+      // pelo preço da curta.
+      const stopsMismatch = () => new ApiError(422, 'stops_mismatch',
+        'As paradas não batem com a cotação. Calcule novamente.');
+      if (expectedStops > 1 && (b.stops?.length ?? 0) !== expectedStops) throw stopsMismatch();
+      if ((b.stops?.length ?? 0) > 0 && b.stops!.length !== expectedStops) throw stopsMismatch();
+      if (b.stops?.length) {
+        for (const [i, s] of b.stops.entries()) {
+          const q = quoteStops[i];
+          if (!validLatLng(s) || !q
+            || Math.abs(s.lat - Number(q.lat)) > 1e-5
+            || Math.abs(s.lng - Number(q.lng)) > 1e-5) throw stopsMismatch();
+        }
       }
       const profile = await one<{ full_name: string; cpf: string | null; phone: string | null; email: string | null }>(
         db, 'select full_name, cpf, phone, email from public.profiles where id = $1', [uid]);
@@ -250,12 +268,18 @@ export function deliveryRoutes(app: FastifyInstance): void {
           city: b.dropoff.city ?? null, state: b.dropoff.state?.toUpperCase() ?? null,
           reference: b.dropoff.reference ?? null, lat: Number(quote.dropoff_lat), lng: Number(quote.dropoff_lng),
           order_number: b.package.order_number ?? null, notes: null as string | null },
-        ...(b.stops ?? []).slice(1).map((x) => ({
-          recipient_name: x.recipient_name, recipient_phone: x.recipient_phone ?? null, address: x.address,
-          number: x.number ?? null, complement: x.complement ?? null, district: x.district ?? null,
-          city: x.city ?? null, state: x.state?.toUpperCase() ?? null, reference: x.reference ?? null,
-          lat: x.lat, lng: x.lng, order_number: x.order_number ?? null, notes: x.notes ?? null,
-        })),
+        // Coordenadas vêm da cotação (validadas acima), não do cliente.
+        ...(b.stops ?? []).slice(1).map((x, i) => {
+          const q = (Array.isArray(quote.stops) ? quote.stops : [])[i + 1] as
+            { lat: number; lng: number } | undefined;
+          return {
+            recipient_name: x.recipient_name, recipient_phone: x.recipient_phone ?? null, address: x.address,
+            number: x.number ?? null, complement: x.complement ?? null, district: x.district ?? null,
+            city: x.city ?? null, state: x.state?.toUpperCase() ?? null, reference: x.reference ?? null,
+            lat: Number(q?.lat ?? x.lat), lng: Number(q?.lng ?? x.lng),
+            order_number: x.order_number ?? null, notes: x.notes ?? null,
+          };
+        }),
       ];
       if (allStops.length > 1) {
         for (const [i, st] of allStops.entries()) {

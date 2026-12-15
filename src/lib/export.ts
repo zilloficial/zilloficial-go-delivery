@@ -1,10 +1,29 @@
-export function downloadCSV(filename: string, header: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => {
-    const s = String(v ?? '');
-    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+/**
+ * Célula de CSV segura contra injeção de fórmula (CSV injection): texto que
+ * começa com =, +, -, @, |, tab ou CR pode virar fórmula/DDE ao abrir no
+ * Excel/Sheets, então ganha prefixo ' (o Excel mostra o texto, sem executar).
+ * Número de verdade (tipo number) e valor monetário/numérico formatado
+ * (ex.: "-1.234,56") não são prefixados, para não virar texto na planilha.
+ */
+export function escapeCsvCell(v: string | number | null | undefined): string {
+  if (typeof v === 'number') return String(v);
+  let s = String(v ?? '');
+  const trimmed = s.replace(/^[ \t\r]+/, '');
+  const numeric = /^[+-]?[\d.,\s%]+$/.test(trimmed);
+  const first = trimmed.charAt(0);
+  if ((first && '=@|'.includes(first)) || (first && '+-'.includes(first) && !numeric) || /^[\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function buildCSV(header: string[], rows: (string | number)[][]): string {
   // ; como separador e BOM para abrir corretamente no Excel em pt-BR
-  const csv = '﻿' + [header, ...rows].map((r) => r.map(esc).join(';')).join('\n');
+  return '\uFEFF' + [header, ...rows].map((r) => r.map(escapeCsvCell).join(';')).join('\n');
+}
+
+export function downloadCSV(filename: string, header: string[], rows: (string | number)[][]) {
+  const csv = buildCSV(header, rows);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

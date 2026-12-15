@@ -245,7 +245,7 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
 export const merchantNav: NavItem[] = [
   { to: '/lojista', label: 'Início', icon: <Home className="h-5 w-5" />, end: true },
   { to: '/lojista/entregas', label: 'Entregas', icon: <Package className="h-5 w-5" /> },
-  { to: '/lojista/financeiro', label: 'Financeiro', icon: <Wallet className="h-5 w-5" /> },
+  { to: '/lojista/financeiro', label: 'Carteira', icon: <Wallet className="h-5 w-5" /> },
   { to: '/lojista/perfil', label: 'Perfil', icon: <User className="h-5 w-5" /> },
 ];
 export const courierNav: NavItem[] = [

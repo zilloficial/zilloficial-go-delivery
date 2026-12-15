@@ -9,8 +9,26 @@ import { Logo, Mascot } from '@/components/brand';
 import { Button } from '@/components/ui';
 import { apiGet, isConfigured } from '@/lib/api';
 import { brl } from '@/lib/format';
+import {
+  fareForDistance, kmLabel, normalizePricing, type DistancePricing, type RawPricing,
+} from '@/lib/pricing';
+import {
+  pctFromBps, ridesForBalance, type MonetizationPublic, type RechargePackage,
+} from '@/lib/monetization';
 
-interface Tariff { base_fare_cents: number; included_distance_m: number; per_km_cents: number; platform_fee_bps: number }
+/**
+ * Pacotes de recarga da spec do dono (taxa embutida: paga X, entra o saldo).
+ * Só é o padrão até /monetization/public responder — a tabela exibida é a
+ * vigente na API (pacotes, taxas e selos configuráveis pelo admin).
+ */
+const FALLBACK_PACKAGES: RechargePackage[] = [
+  { id: 'fb-50', name: 'Essencial', amount_cents: 5000, credits_cents: 4500, fee_bps: 1000, fee_cents: 500, total_cents: 5000, badge: null, sort: 1 },
+  { id: 'fb-100', name: 'Básico', amount_cents: 10000, credits_cents: 9100, fee_bps: 900, fee_cents: 900, total_cents: 10000, badge: null, sort: 2 },
+  { id: 'fb-250', name: 'Plus', amount_cents: 25000, credits_cents: 23000, fee_bps: 800, fee_cents: 2000, total_cents: 25000, badge: null, sort: 3 },
+  { id: 'fb-500', name: 'Pro', amount_cents: 50000, credits_cents: 46500, fee_bps: 700, fee_cents: 3500, total_cents: 50000, badge: 'RECOMENDADO', sort: 4 },
+  { id: 'fb-1000', name: 'Business', amount_cents: 100000, credits_cents: 94000, fee_bps: 600, fee_cents: 6000, total_cents: 100000, badge: null, sort: 5 },
+  { id: 'fb-2000', name: 'Premium', amount_cents: 200000, credits_cents: 190000, fee_bps: 500, fee_cents: 10000, total_cents: 200000, badge: 'MELHOR CUSTO-BENEFÍCIO', sort: 6 },
+];
 
 const fade = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-60px' }, transition: { duration: 0.5 } };
 
@@ -38,20 +56,22 @@ function StepItem({ n, title, text }: { n: number; title: string; text: string }
 
 export default function Landing() {
   const ready = useFeatureReleased('1.2.0');
-  const [tariff, setTariff] = useState<Tariff | null>(null);
+  // Tabela de distância: valores da API /pricing; até ela responder (ou se
+  // cair), valem os padrões da spec do dono (R$ 8 até 2 km, +R$ 1/km
+  // iniciado até 14 km, +R$ 1,50/km acima).
+  const [tariff, setTariff] = useState<DistancePricing>(() => normalizePricing(null));
   // Mensalidade e dias grátis do entregador vêm de /monetization/public
   // (configuráveis pelo admin: período grátis de 1 dia até quantos ele
   // decidir). Antes da resposta, não promete dias grátis.
-  const [courierSub, setCourierSub] = useState({ cents: 9990, trial_enabled: false, trial_days: 0, recharge_fee: false });
+  const [courierSub, setCourierSub] = useState({ cents: 9990, trial_enabled: false, trial_days: 0, recharge_fee: true });
+  const [packages, setPackages] = useState<RechargePackage[]>(FALLBACK_PACKAGES);
+  const [customMin, setCustomMin] = useState(2000);
   useEffect(() => {
     if (!isConfigured) return;
-    apiGet<{ pricing: Tariff }>('/pricing', { auth: false })
-      .then((data) => setTariff(data.pricing ?? null))
+    apiGet<{ pricing: RawPricing }>('/pricing', { auth: false })
+      .then((data) => { if (data.pricing) setTariff(normalizePricing(data.pricing)); })
       .catch(() => undefined);
-    apiGet<{
-      subscription: { enabled: boolean; price_cents: number; trial_enabled: boolean; trial_days: number };
-      recharge: { fee_enabled: boolean };
-    }>('/monetization/public', { auth: false })
+    apiGet<MonetizationPublic>('/monetization/public', { auth: false })
       .then((data) => {
         if (data.subscription) {
           setCourierSub({
@@ -61,6 +81,10 @@ export default function Landing() {
             recharge_fee: !!data.recharge?.fee_enabled,
           });
         }
+        if (data.recharge?.packages?.length) {
+          setPackages([...data.recharge.packages].sort((a, b) => a.sort - b.sort));
+        }
+        if (data.recharge?.custom_min_cents) setCustomMin(data.recharge.custom_min_cents);
       })
       .catch(() => undefined);
   }, []);
@@ -79,6 +103,7 @@ export default function Landing() {
             <a href="#lojistas" className="hover:text-white">Para lojistas</a>
             <a href="#entregadores" className="hover:text-white">Para entregadores</a>
             <a href="#precos" className="hover:text-white">Preços</a>
+            <a href="#creditos" className="hover:text-white">Créditos</a>
             <a href="#faq" className="hover:text-white">Dúvidas</a>
           </nav>
           <div className="flex items-center gap-2">
@@ -110,8 +135,9 @@ export default function Landing() {
             </div>
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/60">
               <span className="flex items-center gap-1.5"><Route className="h-4 w-4 text-brand-yellow" />Preço pela rota real</span>
+              <span className="flex items-center gap-1.5"><Wallet className="h-4 w-4 text-brand-yellow" />Lojista sem mensalidade</span>
+              <span className="flex items-center gap-1.5"><Bike className="h-4 w-4 text-brand-yellow" />Entregador fica com 100% do frete</span>
               <span className="flex items-center gap-1.5"><MapPinned className="h-4 w-4 text-brand-yellow" />Rastreio ao vivo</span>
-              <span className="flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-brand-yellow" />Entregadores verificados</span>
             </div>
           </motion.div>
           <div className="relative mx-auto w-full max-w-md">
@@ -174,7 +200,7 @@ export default function Landing() {
             <p className="mt-4 text-brand-muted">Restaurantes, farmácias, lojas, escritórios: qualquer estabelecimento pode chamar um motoboy quando precisar e pagar só pelo que usar.</p>
             <ul className="mt-6 space-y-3 text-sm">
               {['Endereço da loja salvo como ponto de coleta', 'Várias entregas acontecendo ao mesmo tempo', courierSub.recharge_fee
-                ? 'Pagamento por Pix, cartão ou créditos — recarga com taxa de serviço transparente, menor quanto maior o valor'
+                ? 'Pagamento por Pix, cartão ou créditos — recarga com taxa de serviço já inclusa no valor, menor quanto maior a recarga'
                 : 'Pagamento por Pix, cartão ou créditos do app', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
                 <li key={t} className="flex items-center gap-2.5"><BadgeCheck className="h-5 w-5 text-brand-orange" />{t}</li>
               ))}
@@ -183,7 +209,7 @@ export default function Landing() {
           </motion.div>
           <motion.div {...fade} className="card mx-auto w-full max-w-sm p-5">
             <div className="flex items-center justify-between">
-              <div><p className="text-xs text-brand-muted">Entrega GO001234</p><p className="font-bold">A caminho do destino</p></div>
+              <div><p className="text-xs text-brand-muted">Sua entrega</p><p className="font-bold">A caminho do destino</p></div>
               <span className="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-bold text-brand-orange">Ao vivo</span>
             </div>
             <div className="mt-5 space-y-4">
@@ -211,6 +237,54 @@ export default function Landing() {
               quantas entregas quiser, sem pagar comissão por corrida.{trialText}
             </p>
             <p className="mt-3 text-white/65">Você vê quanto vai receber antes de aceitar. O ganho fica disponível no seu saldo assim que você finaliza a entrega.</p>
+
+            {/* Plano do entregador: mensalidade e dias grátis vêm da API */}
+            <motion.div {...fade} className="mt-8 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-brand-yellow">Assinatura do entregador</p>
+                  <p className="mt-1 font-display text-4xl font-extrabold">
+                    {monthly}<span className="text-base font-bold text-white/55">/mês</span>
+                  </p>
+                </div>
+                {courierSub.trial_enabled && courierSub.trial_days > 0 && (
+                  <span className="rounded-full bg-go-gradient px-3 py-1.5 text-sm font-extrabold text-white">
+                    {courierSub.trial_days} {courierSub.trial_days === 1 ? 'dia' : 'dias'} grátis para começar
+                  </span>
+                )}
+              </div>
+              <ul className="mt-4 space-y-2 text-sm text-white/80">
+                {[
+                  'Cadastro gratuito — você só assina para receber chamados',
+                  '100% do frete é seu, sem comissão por corrida',
+                  'Entregas ilimitadas durante a assinatura',
+                  ...(courierSub.trial_enabled && courierSub.trial_days > 0
+                    ? [`Período grátis de ${courierSub.trial_days} ${courierSub.trial_days === 1 ? 'dia' : 'dias'} após a aprovação`]
+                    : []),
+                ].map((t) => (
+                  <li key={t} className="flex items-center gap-2.5">
+                    <BadgeCheck className="h-5 w-5 shrink-0 text-brand-yellow" />{t}
+                  </li>
+                ))}
+              </ul>
+              {/* Exemplo ilustrativo (sem dados reais): frete integral */}
+              <div className="mt-4 rounded-2xl bg-brand-black/60 p-4 text-sm">
+                <p className="text-xs font-semibold uppercase tracking-wide text-white/45">Exemplo ilustrativo</p>
+                <div className="mt-2 flex items-center justify-between">
+                  <span className="text-white/70">Corrida de 5 km (lojista paga)</span>
+                  <b>{brl(fareForDistance(5000, tariff))}</b>
+                </div>
+                <div className="mt-1 flex items-center justify-between">
+                  <span className="text-white/70">Você recebe (100% do frete)</span>
+                  <b className="text-emerald-400">{brl(fareForDistance(5000, tariff))}</b>
+                </div>
+                <div className="mt-1 flex items-center justify-between">
+                  <span className="text-white/70">Comissão da GO por corrida</span>
+                  <b>R$ 0,00</b>
+                </div>
+              </div>
+            </motion.div>
+
             <Link to="/cadastro/entregador"><Button size="lg" className="mt-8">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
             <motion.div {...fade} className="mt-10 hidden md:block"><Mascot art="corrida" className="h-64" /></motion.div>
           </motion.div>
@@ -233,16 +307,122 @@ export default function Landing() {
             <p className="mt-3 text-brand-muted">O valor é calculado no servidor pela rota nas ruas, nunca em linha reta. Pague com Pix, cartão ou créditos do app.</p>
           </motion.div>
         </div>
-        <div className="mx-auto mt-12 grid max-w-3xl gap-5 md:grid-cols-3">
-          {tariff ? (
-            <>
-              <Price label="Tarifa mínima" value={brl(tariff.base_fare_cents)} note={`até ${(tariff.included_distance_m / 1000).toLocaleString('pt-BR')} km`} />
-              <Price label="Km adicional" value={brl(tariff.per_km_cents)} note="por quilômetro" />
-              <Price label="Mensalidade do lojista" value="R$ 0" note="sem fidelidade" />
-            </>
-          ) : (
-            <p className="col-span-3 text-center text-sm text-brand-muted">A tabela de preços aparece aqui assim que o sistema estiver conectado.</p>
-          )}
+        <div className="mx-auto mt-12 grid max-w-4xl gap-5 sm:grid-cols-3">
+          <Price
+            label={`Até ${kmLabel(tariff.included_distance_m / 1000)} km`}
+            value={brl(tariff.base_fare_cents)}
+            note="tarifa mínima da corrida"
+          />
+          <Price
+            label={`De ${kmLabel(tariff.included_distance_m / 1000)} a ${kmLabel(tariff.tier1_km)} km`}
+            value={`+${brl(tariff.tier1_per_km_cents)}`}
+            note="por km iniciado"
+          />
+          <Price
+            label={`Acima de ${kmLabel(tariff.tier1_km)} km`}
+            value={`+${brl(tariff.tier2_per_km_cents)}`}
+            note="por km iniciado"
+          />
+        </div>
+        <motion.div {...fade} className="card mx-auto mt-5 max-w-4xl p-5">
+          <p className="text-center text-sm font-bold">Exemplos pela rota real</p>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
+            {[5, 10, 14, 20].map((km) => (
+              <div key={km} className="rounded-2xl bg-brand-bg px-3 py-3">
+                <p className="text-xs font-semibold text-brand-muted">Rota de {km} km</p>
+                <p className="font-display text-xl font-extrabold text-brand-orange">
+                  {brl(fareForDistance(km * 1000, tariff))}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-center text-sm text-brand-muted">
+            Mensalidade do lojista: <b className="text-brand-black">R$ 0</b>, sem fidelidade.
+            Você vê o preço exato antes de confirmar a chamada.
+          </p>
+        </motion.div>
+      </section>
+
+      {/* CRÉDITOS DO LOJISTA — taxa embutida nos pacotes */}
+      <section id="creditos" className="scroll-mt-24 bg-brand-bg py-20 md:py-28">
+        <div className="mx-auto max-w-6xl px-5">
+          <div className="flex items-end justify-center gap-6">
+            <motion.div {...fade} className="max-w-2xl text-center sm:text-left">
+              <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Créditos para lojista</p>
+              <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Recarregue sua carteira, taxa já inclusa</h2>
+              <p className="mt-3 text-brand-muted">
+                Sem mensalidade para a loja: você recarrega créditos e cada corrida debita o valor da rota.
+                A taxa de serviço já está <b className="text-brand-black">embutida no valor pago</b> — nada a mais,
+                e quanto maior a recarga, menor a taxa. O saldo que sobra fica na carteira para as próximas corridas.
+              </p>
+            </motion.div>
+            <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="comemoracao" className="h-40 md:h-48" /></motion.div>
+          </div>
+
+          <motion.div {...fade} className="card mx-auto mt-12 max-w-4xl overflow-hidden p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-black/5 bg-brand-black text-xs uppercase tracking-wide text-white/70">
+                    <th className="px-5 py-4 font-semibold">Pacote</th>
+                    <th className="px-5 py-4 font-semibold">Você paga</th>
+                    <th className="px-5 py-4 font-semibold">Taxa inclusa</th>
+                    <th className="px-5 py-4 font-semibold">Saldo que entra</th>
+                    <th className="px-5 py-4 font-semibold">Na tarifa mínima</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {packages.map((p) => (
+                    <tr key={p.id} className="border-b border-black/5 last:border-0 hover:bg-brand-bg/70">
+                      <td className="px-5 py-4">
+                        <span className="font-bold">{p.name}</span>
+                        {p.badge && (
+                          <span className="ml-2 inline-block rounded-full bg-go-gradient px-2 py-0.5 align-middle text-[10px] font-extrabold uppercase tracking-wide text-white">
+                            {p.badge}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-4 font-display text-lg font-extrabold text-brand-orange">{brl(p.amount_cents)}</td>
+                      <td className="px-5 py-4 text-brand-muted">
+                        {courierSub.recharge_fee && p.fee_cents > 0
+                          ? `${pctFromBps(p.fee_bps)} · ${brl(p.fee_cents)}`
+                          : 'Sem taxa'}
+                      </td>
+                      <td className="px-5 py-4 font-display text-lg font-extrabold text-emerald-600">{brl(p.credits_cents)}</td>
+                      <td className="px-5 py-4 font-semibold">
+                        até {ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </motion.div>
+
+          <motion.div {...fade} className="mx-auto mt-5 grid max-w-4xl gap-5 sm:grid-cols-3">
+            <div className="card p-5 text-center">
+              <p className="font-display text-2xl font-extrabold">Recarga personalizada</p>
+              <p className="mt-1 text-sm text-brand-muted">
+                A partir de {brl(customMin)}, com a taxa da faixa calculada na hora, antes de pagar.
+              </p>
+            </div>
+            <div className="card p-5 text-center">
+              <p className="font-display text-2xl font-extrabold">Nada a mais</p>
+              <p className="mt-1 text-sm text-brand-muted">
+                Você paga só o valor do pacote: a taxa já está dentro dele, discriminada na tabela.
+              </p>
+            </div>
+            <div className="card p-5 text-center">
+              <p className="font-display text-2xl font-extrabold">Saldo não vence na corrida</p>
+              <p className="mt-1 text-sm text-brand-muted">
+                Sobrou crédito? Ele permanece na carteira da loja para as próximas entregas.
+              </p>
+            </div>
+          </motion.div>
+
+          <div className="mt-8 text-center">
+            <Link to="/cadastro/lojista"><Button size="lg">Cadastrar minha loja <ArrowRight className="h-5 w-5" /></Button></Link>
+          </div>
         </div>
       </section>
 
@@ -259,7 +439,7 @@ export default function Landing() {
           <Feature icon={<Clock className="h-6 w-6" />} title="Rápido" text="Busca por proximidade com raio progressivo: a chamada só toca para quem está disponível." />
           <Feature icon={<ShieldCheck className="h-6 w-6" />} title="Seguro" text="Foto do rosto legível, documentos verificados e dados protegidos." />
           <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix, cartão ou créditos" text={courierSub.recharge_fee
-            ? 'Pague do jeito que preferir. Nos créditos, a taxa de recarga é transparente e menor nas recargas maiores.'
+            ? 'Pague do jeito que preferir. Nos créditos, a taxa de recarga já vem inclusa no valor e é menor nas recargas maiores.'
             : 'Pague do jeito que preferir, inclusive com saldo de créditos do app.'} />
           <Feature icon={<Wallet className="h-6 w-6" />} title="Lojista sem mensalidade" text="Pague apenas pelas entregas feitas, pelo preço da rota real." />
           <motion.div {...fade} className="card flex h-full min-h-[13rem] flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:col-span-2">
@@ -290,8 +470,16 @@ export default function Landing() {
         </motion.div>
         <div className="mt-10 space-y-3">
           {[
-            ['Quanto custa chamar um motoboy?', 'O valor é calculado pela rota real das ruas: tarifa mínima até a distância incluída e um valor por quilômetro adicional. Você vê o preço exato antes de confirmar a chamada, sem mensalidade para o lojista.'],
-            ['Como pago a entrega?', `Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.${courierSub.recharge_fee ? ' Na recarga de créditos há uma taxa de serviço transparente, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
+            ['Quanto custa chamar um motoboy?', `O valor é calculado pela rota real das ruas: ${brl(tariff.base_fare_cents)} até ${kmLabel(tariff.included_distance_m / 1000)} km, +${brl(tariff.tier1_per_km_cents)} por km iniciado até ${kmLabel(tariff.tier1_km)} km e +${brl(tariff.tier2_per_km_cents)} por km iniciado acima disso. Você vê o preço exato antes de confirmar a chamada, sem mensalidade para o lojista.`],
+            ['Como pago a entrega?', `Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.${courierSub.recharge_fee ? ' Na recarga de créditos a taxa de serviço já está inclusa no valor pago, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
+            ['Como funciona a recarga de créditos?', (() => {
+              const p = packages.find((x) => /recomendado|popular/i.test(x.badge ?? '')) ?? packages[0];
+              return p
+                ? `Você escolhe um pacote ou um valor personalizado (a partir de ${brl(customMin)}). A taxa já está embutida: por exemplo, pagando ${brl(p.amount_cents)}${courierSub.recharge_fee && p.fee_cents > 0 ? ` (taxa inclusa de ${pctFromBps(p.fee_bps)})` : ''}, entram ${brl(p.credits_cents)} de saldo na carteira — até ${ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas na tarifa mínima. Nada é cobrado além do valor do pacote, e o saldo que sobra fica para as próximas entregas.`
+                : 'Você recarrega créditos e cada corrida debita o valor da rota, com a taxa já inclusa no valor pago.';
+            })()],
+            ['O lojista paga mensalidade?', 'Não. A loja não tem mensalidade nem fidelidade: paga só pelas entregas, com Pix, cartão ou créditos recarregados na carteira.'],
+            ['Sou entregador. Como funciona a assinatura?', `O cadastro é gratuito. Para receber chamados, a assinatura é de ${monthly} por mês, com entregas ilimitadas e 100% do frete para você, sem comissão por corrida.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Após a aprovação, você começa com ${courierSub.trial_days} ${courierSub.trial_days === 1 ? 'dia' : 'dias'} grátis.` : ''}`],
             ['Posso mandar várias entregas na mesma rota?', 'Sim. Monte a rota com paradas 01, 02, 03 na ordem que o motoboy deve seguir, desenhando no mapa ou pelos endereços. O preço considera o trajeto completo.'],
             ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
             ['Sou entregador. Quanto eu ganho por entrega?', `100% do frete é seu: você recebe o valor integral de cada entrega, sem comissão por corrida. O cadastro é gratuito; para receber chamados, a assinatura é de apenas ${monthly} por mês.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Experimente ${courierSub.trial_days} dias grátis!` : ''}`],
@@ -333,6 +521,7 @@ export default function Landing() {
             <ul className="mt-3 space-y-2 text-sm text-brand-muted">
               <li><a href="#como-funciona" className="hover:text-brand-black">Como funciona</a></li>
               <li><a href="#precos" className="hover:text-brand-black">Preços</a></li>
+              <li><a href="#creditos" className="hover:text-brand-black">Créditos do lojista</a></li>
               <li><a href="#faq" className="hover:text-brand-black">Dúvidas frequentes</a></li>
             </ul>
           </nav>

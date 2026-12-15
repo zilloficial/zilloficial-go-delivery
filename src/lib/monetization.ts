@@ -13,6 +13,9 @@ export type PayMethod = 'pix' | 'credit_card';
 export interface RechargePackage {
   id: string;
   name: string;
+  /** Valor pago pelo lojista (taxa já inclusa). */
+  amount_cents: number;
+  /** Saldo líquido que entra na carteira (amount − taxa). */
   credits_cents: number;
   fee_bps: number;
   fee_cents: number;
@@ -30,6 +33,9 @@ export interface RechargeTier {
 
 export interface RechargeOptions {
   fee_enabled: boolean;
+  fee_embedded?: boolean;
+  /** Tarifa mínima vigente, p/ estimar "até X corridas". */
+  base_fare_cents?: number;
   custom_min_cents: number;
   custom_max_cents: number;
   packages: RechargePackage[];
@@ -115,34 +121,46 @@ export function pctFromBps(bps: number | null | undefined): string {
   return `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 }
 
-/** Taxa em centavos sobre créditos, arredondando como o servidor (half-up). */
+/** Taxa em centavos sobre o valor pago, arredondando como o servidor (half-up). */
 export function feeCentsFor(creditsCents: number, feeBps: number): number {
   return Math.round((creditsCents * feeBps) / 10000);
 }
 
-/** Faixa aplicável a um valor de créditos (min inclusivo, max inclusivo ou aberto). */
-export function tierFor(tiers: RechargeTier[], creditsCents: number): RechargeTier | null {
+/** Faixa aplicável ao valor pago (min inclusivo, max inclusivo ou aberto). */
+export function tierFor(tiers: RechargeTier[], amountCents: number): RechargeTier | null {
   const sorted = [...tiers].sort((a, b) => a.min_cents - b.min_cents);
-  return sorted.find((t) => creditsCents >= t.min_cents && (t.max_cents == null || creditsCents <= t.max_cents)) ?? null;
+  return sorted.find((t) => amountCents >= t.min_cents && (t.max_cents == null || amountCents <= t.max_cents)) ?? null;
+}
+
+/** Corridas completas que o saldo cobre na tarifa mínima (piso). */
+export function ridesForBalance(creditsCents: number, baseFareCents: number): number {
+  if (!baseFareCents || baseFareCents <= 0) return 0;
+  return Math.floor(creditsCents / baseFareCents);
 }
 
 export interface RechargeQuote {
+  /** Valor pago pelo lojista (taxa inclusa) = total_cents. */
+  amount_cents: number;
+  /** Saldo líquido creditado (amount − taxa). */
   credits_cents: number;
   fee_bps: number;
   fee_cents: number;
   total_cents: number;
 }
 
-/** Prévia da recarga personalizada: créditos + taxa da faixa = total a pagar. */
+/** Prévia da recarga personalizada: paga X, taxa % de X embutida, saldo X − taxa. */
 export function quoteCustomRecharge(
-  creditsCents: number,
+  amountCents: number,
   tiers: RechargeTier[],
   feeEnabled: boolean,
 ): RechargeQuote {
-  const tier = feeEnabled ? tierFor(tiers, creditsCents) : null;
+  const tier = feeEnabled ? tierFor(tiers, amountCents) : null;
   const fee_bps = tier?.fee_bps ?? 0;
-  const fee_cents = feeEnabled ? feeCentsFor(creditsCents, fee_bps) : 0;
-  return { credits_cents: creditsCents, fee_bps, fee_cents, total_cents: creditsCents + fee_cents };
+  const fee_cents = feeEnabled ? feeCentsFor(amountCents, fee_bps) : 0;
+  return {
+    amount_cents: amountCents, credits_cents: amountCents - fee_cents,
+    fee_bps, fee_cents, total_cents: amountCents,
+  };
 }
 
 /** "1.234,56" | "1234.56" | "R$ 99,90" -> centavos (null se inválido). */

@@ -11,7 +11,11 @@ import { confirmRecharge, failRecharge, refundRecharge } from '../recharge';
 
 const PAYMENT_OK = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']);
 const PAYMENT_FAIL = new Set(['PAYMENT_OVERDUE', 'PAYMENT_DELETED', 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', 'PAYMENT_REPROVED_BY_RISK_ANALYSIS']);
-const PAYMENT_REFUND = new Set(['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED']);
+// Estorno PARCIAL não é estorno total: não retira todos os créditos nem
+// revoga o mês inteiro por uma devolução parcial (contabilidade do parcial
+// fica para o painel/ops; o evento é só registrado como processado).
+const PAYMENT_REFUND = new Set(['PAYMENT_REFUNDED']);
+const PAYMENT_PARTIAL_REFUND = new Set(['PAYMENT_PARTIALLY_REFUNDED']);
 const PAYMENT_CHARGEBACK = new Set([
   'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE',
 ]);
@@ -31,6 +35,19 @@ interface AsaasPayload {
 const cents = (v?: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) : null);
 
 /**
+ * Confirmação só vale se o gateway cobrou pelo menos o valor esperado.
+ * Sem isso, uma cobrança editada/desatualizada no Asaas (ex.: assinatura
+ * recorrente com preço antigo) creditaria créditos/mês por menos. Lançar
+ * deixa o evento sem processed_at: o Asaas reenvia e ops vê o erro.
+ */
+export function assertPaidAmount(paidCents: number | null, expectedCents: number): void {
+  if (paidCents != null && paidCents < expectedCents) {
+    throw new ApiError(422, 'payment_amount_mismatch',
+      `Valor pago (${paidCents}) menor que o esperado (${expectedCents}).`);
+  }
+}
+
+/**
  * Pagamento de mensalidade do entregador (externalReference
  * subscription:<id> ou cobrança de assinatura recorrente do Asaas).
  * Retorna true quando o evento era de assinatura. Idempotente: a
@@ -39,11 +56,11 @@ const cents = (v?: number) => (typeof v === 'number' && Number.isFinite(v) ? Mat
 async function applySubscriptionEvent(db: Db, payload: AsaasPayload): Promise<boolean> {
   const p = payload.payment;
   if (!p?.id) return false;
-  let pay = await one<{ id: string }>(db,
-    'select id from public.subscription_payments where provider_payment_id = $1', [p.id]);
+  let pay = await one<{ id: string; amount_cents: number }>(db,
+    'select id, amount_cents from public.subscription_payments where provider_payment_id = $1', [p.id]);
   if (!pay && p.externalReference?.startsWith('subscription:')) {
-    pay = await one<{ id: string }>(db,
-      'select id from public.subscription_payments where id = $1',
+    pay = await one<{ id: string; amount_cents: number }>(db,
+      'select id, amount_cents from public.subscription_payments where id = $1',
       [p.externalReference.slice('subscription:'.length)]);
     if (pay) {
       await query(db,
@@ -57,14 +74,18 @@ async function applySubscriptionEvent(db: Db, payload: AsaasPayload): Promise<bo
       `select courier_id, price_cents, discount_bps from public.courier_subscriptions
         where provider_subscription_id = $1`, [p.subscription]);
     if (sub) {
-      const amount = cents(p.value) ?? Math.round((Number(sub.price_cents) * (10000 - Number(sub.discount_bps))) / 10000);
-      pay = await one<{ id: string }>(db,
+      // Esperado = preço/desconto vigentes (não o valor que veio: cobrança
+      // recorrente desatualizada não renova por menos).
+      const expected = Math.round((Number(sub.price_cents) * (10000 - Number(sub.discount_bps))) / 10000);
+      if (PAYMENT_OK.has(payload.event)) assertPaidAmount(cents(p.value), expected);
+      const amount = cents(p.value) ?? expected;
+      pay = await one<{ id: string; amount_cents: number }>(db,
         `insert into public.subscription_payments(
            courier_id, amount_cents, method, status, provider, environment,
            provider_payment_id, auto_renew, idempotency_key)
          values ($1, $2, 'credit_card', 'pending', 'asaas', $3, $4, true, $5)
          on conflict (provider_payment_id) do update set updated_at = now()
-         returning id`,
+         returning id, amount_cents`,
         [sub.courier_id, amount,
          process.env.ASAAS_ENVIRONMENT === 'production' ? 'production' : 'sandbox',
          p.id, `sub-asaas:${p.id}`]);
@@ -75,6 +96,7 @@ async function applySubscriptionEvent(db: Db, payload: AsaasPayload): Promise<bo
   const gatewayFee = cents(p.value) != null && cents(p.netValue) != null
     ? Math.max(0, cents(p.value)! - cents(p.netValue)!) : null;
   if (PAYMENT_OK.has(ev)) {
+    assertPaidAmount(cents(p.value), Number(pay.amount_cents));
     await confirmSubscriptionPayment(db, pay.id, {
       receiptUrl: p.transactionReceiptUrl ?? null,
       txid: p.pixTransaction ?? p.txid ?? null,
@@ -99,11 +121,11 @@ async function applySubscriptionEvent(db: Db, payload: AsaasPayload): Promise<bo
 async function applyRechargeEvent(db: Db, payload: AsaasPayload): Promise<boolean> {
   const p = payload.payment;
   if (!p?.id) return false;
-  let rec = await one<{ id: string }>(db,
-    'select id from public.merchant_recharges where provider_payment_id = $1', [p.id]);
+  let rec = await one<{ id: string; total_cents: number }>(db,
+    'select id, total_cents from public.merchant_recharges where provider_payment_id = $1', [p.id]);
   if (!rec && p.externalReference?.startsWith('recharge:')) {
-    rec = await one<{ id: string }>(db,
-      'select id from public.merchant_recharges where id = $1',
+    rec = await one<{ id: string; total_cents: number }>(db,
+      'select id, total_cents from public.merchant_recharges where id = $1',
       [p.externalReference.slice('recharge:'.length)]);
     if (rec) {
       await query(db,
@@ -116,6 +138,7 @@ async function applyRechargeEvent(db: Db, payload: AsaasPayload): Promise<boolea
   const gatewayFee = cents(p.value) != null && cents(p.netValue) != null
     ? Math.max(0, cents(p.value)! - cents(p.netValue)!) : null;
   if (PAYMENT_OK.has(ev)) {
+    assertPaidAmount(cents(p.value), Number(rec.total_cents));
     await confirmRecharge(db, rec.id, {
       receiptUrl: p.transactionReceiptUrl ?? null,
       txid: p.pixTransaction ?? p.txid ?? null,
@@ -168,6 +191,9 @@ export function webhookRoutes(app: FastifyInstance): void {
         } else if (payload.payment?.id) {
           const pid = payload.payment.id;
           if (PAYMENT_OK.has(ev)) {
+            const payRow = await one<{ amount_cents: number }>(db,
+              'select amount_cents from public.payments where provider_payment_id = $1', [pid]);
+            if (payRow) assertPaidAmount(cents(payload.payment.value), Number(payRow.amount_cents));
             await query(db, 'select public.apply_payment_event($1, $2, $3)',
               [pid, 'confirmed', payload.payment.transactionReceiptUrl ?? null]);
           } else if (PAYMENT_FAIL.has(ev)) {
@@ -178,9 +204,12 @@ export function webhookRoutes(app: FastifyInstance): void {
         } else if (payload.transfer?.id) {
           const t = payload.transfer;
           const payout = await one<{ id: string; courier_id: string; amount_cents: number; status: string }>(db,
-            'select id, courier_id, amount_cents, status from public.payouts where provider_transfer_id = $1', [t.id]);
+            'select id, courier_id, amount_cents, status from public.payouts where provider_transfer_id = $1 for update', [t.id]);
           if (payout) {
-            if (ev === 'TRANSFER_DONE' && payout.status !== 'done') {
+            // DONE só a partir de processing/scheduled: se já falhou, o saldo
+            // foi devolvido (fail_payout) — marcar done depois pagaria duas
+            // vezes (Pix + saldo de volta).
+            if (ev === 'TRANSFER_DONE' && ['processing', 'scheduled'].includes(payout.status)) {
               await query(db, `update public.payouts set status = 'done' where id = $1`, [payout.id]);
               await query(db,
                 `insert into public.notifications(user_id, type, title, body, data) values ($1, 'payout_done', $2, $3, $4::jsonb)`,

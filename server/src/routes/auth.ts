@@ -51,12 +51,16 @@ export function authRoutes(app: FastifyInstance): void {
   app.post('/auth/signup', async (req, reply) => {
     const b = parseBody(SignupBody, req);
     const email = b.email.trim().toLowerCase();
-    const passwordHash = await hashPassword(b.password);
-    const metadata = { ...b.metadata, user_agent: b.metadata.user_agent ?? req.headers['user-agent']?.slice(0, 300) };
-    const result = await tx(null, async (db) => {
+    // Limite ANTES do bcrypt: hashear primeiro deixava o custo de CPU fora
+    // do rate limit (DoS sem autenticação).
+    await tx(null, async (db) => {
       if (!(await hitRateLimit(db, `signup:ip:${clientIp(req)}`, 10))) {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
       }
+    });
+    const passwordHash = await hashPassword(b.password);
+    const metadata = { ...b.metadata, user_agent: b.metadata.user_agent ?? req.headers['user-agent']?.slice(0, 300) };
+    const result = await tx(null, async (db) => {
       // v1 sem SMTP: conta nasce confirmada (REQUIRE_EMAIL_CONFIRMATION=true
       // passa a exigir confirmação — TODO: enviar e-mail ao ligar o SMTP).
       const user = await one<{ id: string }>(
@@ -94,9 +98,9 @@ export function authRoutes(app: FastifyInstance): void {
       }
     });
     const row = await tx(null, (db) =>
-      one<{ id: string; email: string; password_hash: string; email_confirmed_at: Date | null; role: Role; blocked_at: Date | null }>(
+      one<{ id: string; email: string; password_hash: string; email_confirmed_at: Date | null; role: Role; blocked_at: Date | null; suspended_until: Date | null; banned_at: Date | null }>(
         db,
-        `select u.id, u.email, u.password_hash, u.email_confirmed_at, p.role, p.blocked_at
+        `select u.id, u.email, u.password_hash, u.email_confirmed_at, p.role, p.blocked_at, p.suspended_until, p.banned_at
          from public.users u join public.profiles p on p.id = u.id
          where lower(u.email) = $1 and u.deleted_at is null and p.deleted_at is null`,
         [email],
@@ -109,7 +113,8 @@ export function authRoutes(app: FastifyInstance): void {
     if (!(await verifyPassword(b.password, row.password_hash))) {
       throw new ApiError(401, 'invalid_credentials', 'E-mail ou senha incorretos');
     }
-    if (row.blocked_at) {
+    if (row.blocked_at || row.banned_at ||
+        (row.suspended_until && new Date(row.suspended_until).getTime() > Date.now())) {
       throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
     }
     if (!row.email_confirmed_at) {
@@ -145,6 +150,8 @@ export function authRoutes(app: FastifyInstance): void {
       const user = await one<{ id: string }>(
         db, 'select id from public.users where lower(email) = $1 and deleted_at is null', [email]);
       if (user) {
+        // Só o link mais novo vale: pedidos anteriores são invalidados.
+        await query(db, 'update public.password_reset_tokens set used_at = now() where user_id = $1 and used_at is null', [user.id]);
         const token = crypto.randomBytes(32).toString('hex');
         await query(
           db,
@@ -164,6 +171,12 @@ export function authRoutes(app: FastifyInstance): void {
   app.post('/auth/reset-password', async (req) => {
     const b = parseBody(
       z.object({ token: z.string().min(10).max(200), password: z.string().min(8).max(200) }), req);
+    // Limite antes do bcrypt (antes não havia limite: CPU grátis sem login).
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `reset:ip:${clientIp(req)}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+    });
     const passwordHash = await hashPassword(b.password);
     await tx(null, async (db) => {
       const row = await one<{ id: string; user_id: string }>(
@@ -173,9 +186,9 @@ export function authRoutes(app: FastifyInstance): void {
         [sha256Hex(b.token)],
       );
       if (!row) throw new ApiError(400, 'invalid_token', 'Link de redefinição inválido ou expirado.');
-      await query(db, 'update public.users set password_hash = $2 where id = $1', [row.user_id, passwordHash]);
-      await query(db, 'update public.password_reset_tokens set used_at = now() where id = $1', [row.id]);
-      // Troca de senha derruba todas as sessões.
+      await query(db, 'update public.users set password_hash = $2, session_version = session_version + 1 where id = $1', [row.user_id, passwordHash]);
+      await query(db, 'update public.password_reset_tokens set used_at = now() where user_id = $1 and used_at is null', [row.user_id]);
+      // Troca de senha derruba todas as sessões (refresh + access via sv).
       await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [row.user_id]);
     });
     return { ok: true };

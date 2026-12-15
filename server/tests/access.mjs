@@ -24,6 +24,9 @@ for (const role of ['merchant','courier']) {
   const act=(action,extra={})=>post(path+'/access',{role,action,reason:'Teste',...extra},admin);
   await act('suspend',{until:new Date(Date.now()+60000).toISOString()});
   await login(ip,device,403);
+  // Access token emitido antes da suspensão também morre (blocked_at).
+  const me=await fetch('http://127.0.0.1:3999/me',{headers:{Authorization:'Bearer '+client.access_token,'X-Forwarded-For':'192.0.2.20'}});
+  assert.equal(me.status,401);
   await act('restore');
   await act('ban');
   if(role==='courier') {
@@ -32,6 +35,8 @@ for (const role of ['merchant','courier']) {
       assert.equal(r.status,403);
     }
   }
+  await act('restore');
+  await login(); // restore pós-ban limpa banned_at: login e gate voltam
   await act('delete',{confirm:'EXCLUIR'});
   const next=await post('/admin/people',{password,data},admin);
   assert.notEqual(next.id,id);
@@ -97,6 +102,16 @@ await send('POST','/courier/me/submit-for-review',courier,{});
 const c=(await send('GET','/courier/me',courier)).courier;
 await send('POST','/admin/couriers/'+c.id+'/decision',admin,{status:'approved'});
 assert.equal((await send('GET','/courier/me',courier)).courier.approval_status,'approved');
+// Autorização/IDOR/arquivos: lojista sem documentos aprovados não enumera
+// motoboys (posição aproximada/offline) sondando lat/lng.
+const pendingShop=(await post('/auth/signup',{email:'pending-shop@example.test',password,
+  metadata:{role:'merchant',full_name:'Loja Pendente',trade_name:'Loja Pendente'}},null,undefined,'',201)).access_token;
+await send('GET','/merchant/couriers-near?lat=-12.5&lng=-55.7',pendingShop,undefined,403);
+// avatar_path/logo_path: só arquivo próprio enviado, sem '..' nem inventado.
+await send('PATCH','/me',courier,{avatar_path:c.id+'/fake.jpg'},400);
+await send('PATCH','/me',courier,{avatar_path:c.id+'/../'+m.id+'/foto.jpg'},400);
+await send('PATCH','/merchant/me',shop,{logo_path:m.id+'/fake.jpg'},400);
+await send('PATCH','/merchant/me',shop,{logo_path:m.id+'/../'+c.id+'/foto.jpg'},400);
 const back={current:'1.3.0',previous:'1.1.1'};
 await send('POST','/admin/app-release/rollback',shop,back,403);
 await send('POST','/admin/app-release/rollback',admin,back);
@@ -105,3 +120,36 @@ assert.equal((await store()).document_status,'legacy');
 assert.equal((await (await fetch(api+'/app-version')).json()).build_id,'stable-previous');
 await send('POST','/admin/app-release/rollback',admin,back,409);
 console.log('Documentos e reversão OK');
+
+// --- Autorização: equipe, convites, bloqueio e arquivos ---
+// Super Admin não se autoexclui pela rota de conta.
+await send('DELETE','/me',admin,{confirm:'EXCLUIR'},403);
+// Arquivo público servido com nosniff (magic bytes não viram HTML farejado).
+const splashFile=await fetch(api+'/files/splash/'+entry.mobile);
+assert.equal(splashFile.status,200);
+assert.equal(splashFile.headers.get('x-content-type-options'),'nosniff');
+// Admin só com 'team' não captura convite de Super Admin renovando/revogando.
+const teamInvite=await post('/admin/invites',{email:'team@example.test',full_name:'Equipe Teste',
+  permissions:['team'],is_superadmin:false},admin,undefined,'',201);
+const teamAccept=await post('/admin/invites/accept',{token:teamInvite.token,password},null,undefined,'',201);
+const teamAdmin=teamAccept.access_token;
+const superInvite=await post('/admin/invites',{email:'super2@example.test',full_name:'Outro Super',
+  permissions:[],is_superadmin:true},admin,undefined,'',201);
+await post('/admin/invites/'+superInvite.id+'/renew',{},teamAdmin,undefined,'',403);
+await send('DELETE','/admin/invites/'+superInvite.id,teamAdmin,undefined,403);
+const normalInvite=await post('/admin/invites',{email:'dash@example.test',full_name:'Painel Teste',
+  permissions:['dashboard'],is_superadmin:false},admin,undefined,'',201);
+await post('/admin/invites/'+normalInvite.id+'/renew',{},teamAdmin);
+// Bloqueio derruba também o access token já emitido.
+const blockedData={role:'courier',email:'blocked@example.test',full_name:'Conta Bloqueio',phone:'66999999999',cpf:'52998224725'};
+const blockedUser=await post('/admin/people',{password,data:blockedData},admin);
+const blockedToken=(await post('/auth/login',{email:blockedData.email,password})).access_token;
+await send('GET','/me',blockedToken);
+await post('/admin/users/'+blockedUser.id+'/block',{blocked:true,reason:'Teste'},admin);
+await send('GET','/me',blockedToken,undefined,401);
+await post('/admin/users/'+blockedUser.id+'/block',{blocked:false},admin);
+// Membro admin desativado perde o acesso com o token já emitido.
+await send('PATCH','/admin/members/'+teamAccept.user.id,
+  {permissions:['team'],is_superadmin:false,active:false},admin);
+await send('GET','/admin/me',teamAdmin,undefined,401);
+console.log('Autorização/IDOR/arquivos OK');

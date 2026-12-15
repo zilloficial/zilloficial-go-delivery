@@ -291,6 +291,21 @@ function randomSuffix(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
+/**
+ * Mensalidade de R$ 0 (preço zerado ou desconto de 100%) confirma sem
+ * gateway: sem trava, repetir a chamada empilharia meses grátis sem fim
+ * (válidos mesmo depois de o preço/desconto voltar). Um período pago
+ * vigente já basta; renova de novo só quando ele vencer.
+ */
+function assertZeroAmountNotStacking(amountCents: number, sub: SubscriptionRow | null): void {
+  if (amountCents !== 0) return;
+  const paidUntil = toDate(sub?.paid_until);
+  if (paidUntil && paidUntil > new Date()) {
+    throw new ApiError(409, 'subscription_already_active',
+      'Sua assinatura já está ativa para o período vigente.');
+  }
+}
+
 export async function prepareSubscriptionPayment(
   db: Db, courierId: string, method: 'pix' | 'credit_card',
   opts: { idempotencyKey?: string | null; autoRenew?: boolean },
@@ -313,6 +328,10 @@ export async function prepareSubscriptionPayment(
   if (d.status === 'suspended') {
     throw new ApiError(403, 'subscription_suspended', 'Sua assinatura está suspensa. Fale com o suporte.');
   }
+  if (d.status === 'cancelled') {
+    // Cancelamento do admin não se desfaz pagando: só a reativação dele.
+    throw new ApiError(403, 'subscription_cancelled', 'Sua assinatura foi cancelada. Fale com o suporte.');
+  }
   const idem = opts.idempotencyKey
     ? `sub-pay:${courierId}:${opts.idempotencyKey}` : `sub-pay:${courierId}:${randomSuffix()}`;
   const existing = await one<Record<string, unknown>>(db,
@@ -328,6 +347,7 @@ export async function prepareSubscriptionPayment(
       auto_renew: autoRenew, existing,
     };
   }
+  assertZeroAmountNotStacking(d.amount_due_cents, sub);
   const discount = d.price_cents - d.amount_due_cents;
   const testMode = testPaymentsEnabled() && !asaasConfigured();
   const row = await one<{ id: string }>(db,
@@ -381,7 +401,7 @@ export async function confirmSubscriptionPayment(
     `insert into public.courier_subscriptions(courier_id, plan_name, price_cents, status, started_at)
      values ($1, $2, $3, 'active', now())
      on conflict (courier_id) do update set
-       status = 'active', cancelled_at = null,
+       status = 'active',
        current_period_start = $4, current_period_end = $5, paid_until = $5,
        next_due_at = $5, last_payment_at = now(),
        auto_renew = case when $6 then true else public.courier_subscriptions.auto_renew end,
@@ -450,12 +470,18 @@ export async function refundSubscriptionPayment(
     'select * from public.courier_subscriptions where courier_id = $1 for update', [courierId]);
   const periodEnd = toDate(pay.period_end as string | null);
   const periodStart = toDate(pay.period_start as string | null);
-  if (sub && periodEnd && toDate(sub.paid_until)?.getTime() === periodEnd.getTime()) {
+  const paidUntil = toDate(sub?.paid_until);
+  if (sub && periodEnd && periodStart && paidUntil && paidUntil > periodStart) {
+    // Reverte a duração DESTE pagamento mesmo com meses empilhados depois
+    // dele (antes, estornar um pagamento que não era o último não encurtava
+    // nada: dinheiro de volta e meses mantidos).
     const cfg = await getMonetizationConfig(db);
+    const durationMs = periodEnd.getTime() - periodStart.getTime();
+    const newPaidUntil = new Date(Math.max(periodStart.getTime(), paidUntil.getTime() - durationMs));
     await query(db,
       `update public.courier_subscriptions set paid_until = $2, current_period_end = $2,
          next_due_at = $2, updated_at = now() where courier_id = $1`,
-      [courierId, periodStart?.toISOString() ?? null]);
+      [courierId, newPaidUntil.toISOString()]);
     const fresh = await loadSubscription(db, courierId);
     const d = deriveSubscription(fresh, cfg);
     if (!d.eligible && cfg.delinquency_block_enabled) {
@@ -479,7 +505,9 @@ export async function refundSubscriptionPayment(
 }
 
 /** Renovação debitando do saldo da carteira (botão legado). */
-export async function renewSubscriptionFromBalance(db: Db, courierId: string) {
+export async function renewSubscriptionFromBalance(
+  db: Db, courierId: string, opts: { idempotencyKey?: string | null } = {},
+) {
   const cfg = await getMonetizationConfig(db);
   if (!cfg.subscriptions_enabled) {
     throw new ApiError(409, 'subscription_not_required',
@@ -495,7 +523,25 @@ export async function renewSubscriptionFromBalance(db: Db, courierId: string) {
   if (d.status === 'exempt') {
     throw new ApiError(409, 'subscription_exempt', 'Sua assinatura está isenta; não há mensalidade a pagar.');
   }
+  if (d.status === 'suspended') {
+    throw new ApiError(403, 'subscription_suspended', 'Sua assinatura está suspensa. Fale com o suporte.');
+  }
+  if (d.status === 'cancelled') {
+    throw new ApiError(403, 'subscription_cancelled', 'Sua assinatura foi cancelada. Fale com o suporte.');
+  }
   const amount = d.amount_due_cents;
+  // Retry com a mesma chave não debita de novo (a chave é única no banco;
+  // sem chave, cada chamada é uma renovação nova).
+  if (opts.idempotencyKey) {
+    const existing = await one<{ status: string }>(db,
+      'select status from public.subscription_payments where idempotency_key = $1',
+      [`sub-balance:${courierId}:${opts.idempotencyKey}`]);
+    if (existing) {
+      const view = await subscriptionView(db, courierId);
+      return { ...view, renewed: existing.status === 'confirmed' };
+    }
+  }
+  assertZeroAmountNotStacking(amount, sub);
   await query(db,
     `insert into public.wallets(courier_id, available_cents) values ($1, 0)
      on conflict (courier_id) do nothing`, [courierId]);
@@ -517,7 +563,9 @@ export async function renewSubscriptionFromBalance(db: Db, courierId: string) {
        courier_id, amount_cents, discount_cents, method, status, provider, environment,
        net_cents, idempotency_key)
      values ($1, $2, $3, 'balance', 'pending', 'internal', 'internal', $2, $4) returning id`,
-    [courierId, amount, d.price_cents - amount, `sub-balance:${courierId}:${randomSuffix()}`]);
+    [courierId, amount, d.price_cents - amount,
+     opts.idempotencyKey ? `sub-balance:${courierId}:${opts.idempotencyKey}`
+       : `sub-balance:${courierId}:${randomSuffix()}`]);
   if (amount > 0) {
     await query(db,
       `insert into public.financial_transactions(
@@ -709,7 +757,10 @@ export async function createGatewayCharge(
           customer: customerId,
           billingType: 'CREDIT_CARD',
           value: centsToValue(prepared.amount_cents),
-          nextDueDate: todayInBrazil(),
+          // A cobrança manual logo abaixo cobre o período atual; a
+          // recorrente só começa no mês seguinte (senão o Asaas gera duas
+          // cobranças da mesma mensalidade).
+          nextDueDate: addOneMonth(new Date()).toISOString().slice(0, 10),
           cycle: 'MONTHLY',
           description: 'GO Delivery — mensalidade do entregador',
           externalReference: `courier-sub:${courierId}`,

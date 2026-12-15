@@ -43,18 +43,28 @@ function eventName(p: NotifyPayload): string | null {
   }
 }
 
-function recipients(p: NotifyPayload): Set<string> {
+/** Destinatários por tabela: o trigger herda merchant/courier da entrega
+ *  para linhas ligadas a ela, mas oferta é só do motoboy ofertado e
+ *  pagamento é só do lojista — não vazar status para a outra parte. */
+export function eventRecipients(p: NotifyPayload): Set<string> {
   const ids = new Set<string>();
-  if (p.user_id) ids.add(p.user_id);
-  if (p.merchant_id) ids.add(p.merchant_id);
-  if (p.courier_id) ids.add(p.courier_id);
+  const add = (id: string | null) => { if (id) ids.add(id); };
+  switch (p.table) {
+    case 'notifications': add(p.user_id); break;
+    case 'delivery_offers': add(p.courier_id); break;
+    case 'payments': add(p.merchant_id); break;
+    case 'wallets': add(p.courier_id); break;
+    case 'deliveries':
+    case 'delivery_locations': add(p.merchant_id); add(p.courier_id); break;
+    default: break;
+  }
   return ids;
 }
 
 function dispatch(p: NotifyPayload): void {
   const name = eventName(p);
   if (!name) return;
-  const to = recipients(p);
+  const to = eventRecipients(p);
   const data = JSON.stringify({
     id: p.id, delivery_id: p.delivery_id, status: p.status, type: p.type,
   });

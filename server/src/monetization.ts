@@ -1,4 +1,4 @@
-import { asaasConfigured, env } from './config';
+import { asaasConfigured, asaasEnvironment, env } from './config';
 import { one, query, type Db } from './db';
 import { ApiError } from './errors';
 
@@ -128,7 +128,9 @@ export function effectiveCommissionBps(cfg: MonetizationConfig): number {
  * responde 503 integration_not_configured — nada é fingido.
  */
 export function testPaymentsEnabled(): boolean {
-  return env('GO_TEST_PAYMENTS') === '1';
+  // Nunca em produção, mesmo se a variável vazar para o ambiente real:
+  // cobrança de teste confirmada por webhook viraria crédito/mês grátis.
+  return env('GO_TEST_PAYMENTS') === '1' && asaasEnvironment() !== 'production';
 }
 
 export function gatewayReady(): boolean {

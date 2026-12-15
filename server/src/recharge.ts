@@ -11,18 +11,23 @@ import { formatBRL } from './subscription';
 /**
  * Recarga de créditos do lojista: sem mensalidade, créditos sem
  * vencimento. Pacotes dinâmicos e valor personalizado com taxa de
- * serviço (menor nas recargas maiores), tudo calculado e validado no
- * backend em centavos — o frontend nunca define o valor. Crédito só
- * entra após a confirmação do gateway (webhook autenticado/idempotente).
+ * serviço EMBUTIDA no valor pago (menor nas recargas maiores): o lojista
+ * paga X, a taxa é % de X e o saldo recebe X − taxa. Tudo calculado e
+ * validado no backend em centavos — o frontend nunca define o valor.
+ * Crédito só entra após a confirmação do gateway (webhook idempotente).
  */
 
 export interface RechargePackageView {
-  id: string; name: string; credits_cents: number; fee_bps: number;
+  id: string; name: string;
+  /** Valor pago pelo lojista (taxa já inclusa). */
+  amount_cents: number;
+  /** Saldo líquido que entra na carteira (amount − taxa). */
+  credits_cents: number; fee_bps: number;
   fee_cents: number; total_cents: number; badge: string | null; sort: number;
   active: boolean;
 }
 
-/** Taxa em centavos sobre os créditos (half-up, como o servidor sempre fez). */
+/** Taxa em centavos sobre o valor pago (half-up, como o servidor sempre fez). */
 export function feeCentsFor(creditsCents: number, feeBps: number): number {
   return Math.floor((creditsCents * feeBps + 5000) / 10000);
 }
@@ -42,13 +47,15 @@ export async function listPackages(
       ${opts.includeArchived ? '' : 'where active and archived_at is null'}
       order by sort, credits_cents`);
   return rows.map((r) => {
-    const credits = Number(r.credits_cents);
+    // credits_cents do pacote = valor pago pelo lojista (taxa embutida).
+    const amount = Number(r.credits_cents);
     const bps = !cfg.recharge_fee_enabled ? 0
       : opts.overrideBps != null ? opts.overrideBps : Number(r.fee_bps);
-    const fee = feeCentsFor(credits, bps);
+    const fee = feeCentsFor(amount, bps);
     return {
-      id: String(r.id), name: String(r.name), credits_cents: credits,
-      fee_bps: bps, fee_cents: fee, total_cents: credits + fee,
+      id: String(r.id), name: String(r.name), amount_cents: amount,
+      credits_cents: amount - fee,
+      fee_bps: bps, fee_cents: fee, total_cents: amount,
       badge: (r.badge as string | null) ?? null, sort: Number(r.sort),
       active: r.active === true && !r.archived_at,
     };
@@ -69,8 +76,13 @@ export async function listTiers(db: Db) {
 export async function rechargeOptionsView(db: Db, merchantId?: string) {
   const cfg = await getMonetizationConfig(db);
   const overrideBps = merchantId ? await merchantFeeOverrideBps(db, merchantId) : null;
+  const pricing = await one<{ base_fare_cents: number }>(db,
+    'select base_fare_cents from public.pricing_settings where active order by created_at desc limit 1')
+    .catch(() => null);
   return {
     fee_enabled: cfg.recharge_fee_enabled,
+    fee_embedded: true,
+    base_fare_cents: pricing ? Number(pricing.base_fare_cents) : 800,
     custom_min_cents: cfg.custom_min_cents,
     custom_max_cents: cfg.custom_max_cents ?? 100_000_000,
     custom_max_unlimited: cfg.custom_max_cents == null,
@@ -81,6 +93,9 @@ export async function rechargeOptionsView(db: Db, merchantId?: string) {
 }
 
 export interface RechargeQuote {
+  /** Valor pago pelo lojista (taxa inclusa) = total_cents. */
+  amount_cents: number;
+  /** Saldo líquido creditado (amount − taxa). */
   credits_cents: number; fee_bps: number; fee_cents: number;
   discount_cents: number; total_cents: number;
   package_id: string | null; package_name: string | null; coupon_code: string | null;
@@ -92,11 +107,12 @@ export interface RechargeQuote {
  */
 export async function quoteRecharge(
   db: Db, merchantId: string,
-  input: { package_id?: string; credits_cents?: number; coupon_code?: string },
+  input: { package_id?: string; amount_cents?: number; credits_cents?: number; coupon_code?: string },
 ): Promise<RechargeQuote> {
   const cfg = await getMonetizationConfig(db);
   const overrideBps = await merchantFeeOverrideBps(db, merchantId);
-  let credits: number;
+  // amount = valor pago (taxa embutida); credits_cents é alias legado do mesmo valor.
+  let amount: number;
   let feeBps: number;
   let packageId: string | null = null;
   let packageName: string | null = null;
@@ -106,20 +122,20 @@ export async function quoteRecharge(
       `select id, name, credits_cents, fee_bps from public.recharge_packages
         where id = $1 and active and archived_at is null`, [input.package_id]);
     if (!pkg) throw new ApiError(404, 'package_not_found', 'Pacote de recarga não encontrado.');
-    credits = Number(pkg.credits_cents);
+    amount = Number(pkg.credits_cents);
     feeBps = overrideBps ?? Number(pkg.fee_bps);
     packageId = String(pkg.id);
     packageName = String(pkg.name);
-  } else if (input.credits_cents != null) {
-    credits = input.credits_cents;
-    if (!Number.isInteger(credits) || credits <= 0) {
+  } else if (input.amount_cents != null || input.credits_cents != null) {
+    amount = (input.amount_cents ?? input.credits_cents)!;
+    if (!Number.isInteger(amount) || amount <= 0) {
       throw new ApiError(400, 'invalid_amount', 'Informe um valor de recarga válido.');
     }
-    if (credits < cfg.custom_min_cents) {
+    if (amount < cfg.custom_min_cents) {
       throw new ApiError(422, 'recharge_below_minimum',
         `A recarga personalizada mínima é de ${formatBRL(cfg.custom_min_cents)}.`);
     }
-    if (cfg.custom_max_cents != null && credits > cfg.custom_max_cents) {
+    if (cfg.custom_max_cents != null && amount > cfg.custom_max_cents) {
       throw new ApiError(422, 'recharge_above_maximum',
         `A recarga personalizada máxima é de ${formatBRL(cfg.custom_max_cents)}.`);
     }
@@ -127,7 +143,7 @@ export async function quoteRecharge(
       feeBps = overrideBps;
     } else {
       const tiers = await listTiers(db);
-      const tier = tiers.find((t) => credits >= t.min_cents && (t.max_cents == null || credits <= t.max_cents));
+      const tier = tiers.find((t) => amount >= t.min_cents && (t.max_cents == null || amount <= t.max_cents));
       if (!tier) {
         throw new ApiError(422, 'recharge_tier_not_found',
           'Não há faixa de taxa para esse valor. Escolha um pacote ou outro valor.');
@@ -139,7 +155,7 @@ export async function quoteRecharge(
   }
 
   if (!cfg.recharge_fee_enabled) feeBps = 0;
-  let fee = feeCentsFor(credits, feeBps);
+  let fee = feeCentsFor(amount, feeBps);
   let discount = 0;
   let couponCode: string | null = null;
   if (input.coupon_code) {
@@ -157,8 +173,8 @@ export async function quoteRecharge(
     couponCode = code;
   }
   return {
-    credits_cents: credits, fee_bps: feeBps, fee_cents: fee,
-    discount_cents: discount, total_cents: credits + fee,
+    amount_cents: amount, credits_cents: amount - fee, fee_bps: feeBps, fee_cents: fee,
+    discount_cents: discount, total_cents: amount,
     package_id: packageId, package_name: packageName, coupon_code: couponCode,
   };
 }
@@ -178,7 +194,7 @@ function randomSuffix(): string {
 
 export async function prepareRecharge(
   db: Db, merchantId: string, method: 'pix' | 'credit_card',
-  input: { package_id?: string; credits_cents?: number; coupon_code?: string },
+  input: { package_id?: string; amount_cents?: number; credits_cents?: number; coupon_code?: string },
   opts: { idempotencyKey?: string | null } = {},
 ): Promise<PreparedRecharge> {
   const merchant = await one<{ trade_name: string; cnpj: string | null; asaas_customer_id: string | null }>(db,
@@ -194,6 +210,7 @@ export async function prepareRecharge(
     return {
       recharge_id: String(existing.id), method, merchant, profile: profile!,
       quote: {
+        amount_cents: Number(existing.total_cents),
         credits_cents: Number(existing.credits_cents), fee_bps: Number(existing.fee_bps),
         fee_cents: Number(existing.fee_cents), discount_cents: Number(existing.discount_cents ?? 0),
         total_cents: Number(existing.total_cents),
@@ -205,16 +222,31 @@ export async function prepareRecharge(
     };
   }
   const quote = await quoteRecharge(db, merchantId, input);
+  // Reserva o uso do cupom já na criação (atômico): sem isso, N recargas
+  // pendentes com o mesmo cupom de uso único passariam na cotação e todas
+  // confirmariam com desconto, estourando o max_uses. A reserva é liberada
+  // em failRecharge/refundRecharge; confirmação não conta de novo.
+  if (quote.coupon_code) {
+    const reserved = await one(db,
+      `update public.monetization_coupons
+          set used_count = used_count + 1, updated_at = now()
+        where upper(code) = upper($1) and active
+          and (expires_at is null or expires_at > now())
+          and (max_uses is null or used_count < max_uses)
+        returning id`, [quote.coupon_code]);
+    if (!reserved) throw new ApiError(422, 'coupon_invalid', 'Cupom inválido ou expirado.');
+  }
   const testMode = testPaymentsEnabled() && !asaasConfigured();
   const row = await one<{ id: string }>(db,
     `insert into public.merchant_recharges(
        merchant_id, package_id, package_name, credits_cents, fee_bps, fee_cents,
        discount_cents, coupon_code, total_cents, method, status, provider, environment,
-       idempotency_key)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13) returning id`,
+       idempotency_key, metadata)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14::jsonb) returning id`,
     [merchantId, quote.package_id, quote.package_name, quote.credits_cents, quote.fee_bps,
      quote.fee_cents, quote.discount_cents, quote.coupon_code, quote.total_cents, method,
-     testMode ? 'test' : 'asaas', testMode ? 'test' : asaasEnvironment(), idem]);
+     testMode ? 'test' : 'asaas', testMode ? 'test' : asaasEnvironment(), idem,
+     JSON.stringify(quote.coupon_code ? { coupon_reserved: true } : {})]);
   return { recharge_id: row!.id, quote, method, merchant, profile: profile! };
 }
 
@@ -257,7 +289,7 @@ export async function createRechargeCharge(
       billingType: prepared.method === 'pix' ? 'PIX' : 'CREDIT_CARD',
       value: centsToValue(prepared.quote.total_cents),
       dueDate: todayInBrazil(),
-      description: `GO Delivery — recarga de créditos ${formatBRL(prepared.quote.credits_cents)}`,
+      description: `GO Delivery — recarga de créditos ${formatBRL(prepared.quote.amount_cents)} (taxa inclusa)`,
       externalReference: `recharge:${prepared.recharge_id}`,
     },
   });
@@ -324,7 +356,10 @@ export async function confirmRecharge(
       [merchantId, fee, `recharge-fee:${rechargeId}`,
        JSON.stringify({ recharge_id: rechargeId, fee_bps: Number(rec.fee_bps) })]);
   }
-  if (rec.coupon_code) {
+  // Uso do cupom já reservado na criação (prepareRecharge). Recargas
+  // pendentes anteriores a essa reserva (sem a marca) contam aqui, uma vez.
+  const couponReserved = (rec.metadata as { coupon_reserved?: boolean } | null)?.coupon_reserved === true;
+  if (rec.coupon_code && !couponReserved) {
     await query(db,
       'update public.monetization_coupons set used_count = used_count + 1, updated_at = now() where upper(code) = upper($1)',
       [rec.coupon_code]);
@@ -337,12 +372,26 @@ export async function confirmRecharge(
   return { duplicate: false, merchant_id: merchantId };
 }
 
+/** Libera a reserva do cupom feita na criação (só com a marca). */
+async function releaseCouponReservation(
+  db: Db, couponCode: unknown, metadata: unknown,
+): Promise<void> {
+  const reserved = (metadata as { coupon_reserved?: boolean } | null)?.coupon_reserved === true;
+  if (!couponCode || !reserved) return;
+  await query(db,
+    `update public.monetization_coupons
+        set used_count = greatest(used_count - 1, 0), updated_at = now()
+      where upper(code) = upper($1)`, [couponCode]);
+}
+
 export async function failRecharge(
   db: Db, rechargeId: string, status: 'failed' | 'expired', reason: string,
 ): Promise<void> {
-  await query(db,
+  const row = await one<Record<string, unknown>>(db,
     `update public.merchant_recharges set status = $2, failure_reason = $3, updated_at = now()
-      where id = $1 and status = 'pending'`, [rechargeId, status, reason]);
+      where id = $1 and status = 'pending'
+      returning coupon_code, metadata`, [rechargeId, status, reason]);
+  if (row) await releaseCouponReservation(db, row.coupon_code, row.metadata);
 }
 
 /**
@@ -356,9 +405,15 @@ export async function refundRecharge(
     'select * from public.merchant_recharges where id = $1 for update', [rechargeId]);
   if (!rec || rec.status === kind) return;
   const wasConfirmed = rec.status === 'confirmed';
+  const prevStatus = String(rec.status);
   await query(db,
     `update public.merchant_recharges set status = $2, refunded_at = now(), updated_at = now()
       where id = $1`, [rechargeId, kind]);
+  // Estorno/chargeback devolve o uso do cupom (uma vez: só na saída de
+  // pending/confirmed; refunded -> chargeback não libera de novo).
+  if (prevStatus === 'pending' || prevStatus === 'confirmed') {
+    await releaseCouponReservation(db, rec.coupon_code, rec.metadata);
+  }
   if (!wasConfirmed) return;
   const merchantId = String(rec.merchant_id);
   const credits = Number(rec.credits_cents);

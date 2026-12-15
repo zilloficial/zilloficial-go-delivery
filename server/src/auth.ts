@@ -69,8 +69,13 @@ export interface TokenPair {
 
 export async function issueTokens(db: Db, user: { id: string; email: string; role: Role }): Promise<TokenPair> {
   const now = Math.floor(Date.now() / 1000);
+  // sv = users.session_version: trocar a senha incrementa a versão e os
+  // access tokens antigos morrem na hora (loadUser confere), sem esperar o TTL.
+  const row = await one<{ session_version: number }>(
+    db, 'select session_version from public.users where id = $1', [user.id]);
   const access_token = signJwt({
-    sub: user.id, email: user.email, role: user.role, iat: now, exp: now + ACCESS_TTL_S,
+    sub: user.id, email: user.email, role: user.role, sv: row?.session_version ?? 0,
+    iat: now, exp: now + ACCESS_TTL_S,
   });
   const refresh_token = newOpaqueToken();
   await query(
@@ -117,16 +122,28 @@ export async function revokeRefreshToken(refreshToken: string): Promise<void> {
   );
 }
 
-export async function loadUser(db: Db, userId: string): Promise<AuthedUser | null> {
+/** Perfil ativo para o token apresentado. Bloqueio/suspensão/banimento e
+ *  membro admin desativado derrubam também o access token (não só o refresh);
+ *  sv (session_version) amarra o token à senha vigente. Sem sv = rotação de
+ *  refresh, onde a posse do refresh token é a credencial. */
+export async function loadUser(db: Db, userId: string, sessionVersion?: number, allowBlocked = false): Promise<AuthedUser | null> {
   const row = await one<{ id: string; email: string; role: Role }>(
     db,
     `select u.id, u.email, p.role from public.users u
      join public.profiles p on p.id = u.id
-     where u.id = $1 and u.deleted_at is null and p.deleted_at is null and p.suspended_until is null and p.banned_at is null`,
-    [userId],
+     left join public.admin_members a on a.user_id = u.id
+     where u.id = $1 and u.deleted_at is null and p.deleted_at is null
+       and (p.blocked_at is null or $3::boolean) and p.banned_at is null
+       and (p.suspended_until is null or p.suspended_until <= now())
+       and (p.role <> 'admin' or a.active)
+       and ($2::int is null or u.session_version = $2)`,
+    [userId, sessionVersion ?? null, allowBlocked],
   );
   return row ?? null;
 }
+
+const tokenSessionVersion = (payload: Record<string, unknown>): number =>
+  typeof payload.sv === 'number' && Number.isInteger(payload.sv) ? payload.sv : 0;
 
 // ------------------------------------------------------------ preHandlers
 function bearerToken(req: FastifyRequest): string | null {
@@ -136,15 +153,20 @@ function bearerToken(req: FastifyRequest): string | null {
 }
 
 /** Exige Bearer válido e perfil ativo; opcionalmente exige o papel. */
-export function requireAuth(role?: Role) {
+export function requireAuth(role?: Role, opts?: { allowBlocked?: boolean }) {
   return async (req: FastifyRequest, _reply: FastifyReply): Promise<void> => {
     const token = bearerToken(req);
     const payload = token ? verifyJwt(token) : null;
     if (!payload || typeof payload.sub !== 'string') {
       throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
     }
-    const user = await tx(null, (db) => loadUser(db, payload.sub as string));
-    if (!user) throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
+    const user = await tx(null, (db) => loadUser(db, payload.sub as string, tokenSessionVersion(payload), opts?.allowBlocked));
+    if (!user) {
+      // Bloqueado vê o motivo (403), não "sessão expirada"; demais casos 401.
+      const blocked = await tx(null, (db) => loadUser(db, payload.sub as string, tokenSessionVersion(payload), true));
+      if (blocked) throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
+      throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
+    }
     if (role && user.role !== role) {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
     }
@@ -158,7 +180,7 @@ export async function optionalUser(req: FastifyRequest): Promise<AuthedUser | nu
   const token = bearerToken(req);
   const payload = token ? verifyJwt(token) : null;
   if (!payload || typeof payload.sub !== 'string') return null;
-  return tx(null, (db) => loadUser(db, payload.sub as string));
+  return tx(null, (db) => loadUser(db, payload.sub as string, tokenSessionVersion(payload)));
 }
 
 export function clientIp(req: FastifyRequest): string {

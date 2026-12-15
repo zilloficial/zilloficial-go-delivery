@@ -7,14 +7,17 @@ import { errorMessage } from '@/lib/errors';
 import { brl, dateTime } from '@/lib/format';
 import {
   isPaymentsNotConfigured, METHOD_LABEL, parseMoneyToCents, PAYMENTS_NOT_CONFIGURED_MSG,
-  PAYMENT_STATUS_LABEL, pctFromBps, quoteCustomRecharge,
+  PAYMENT_STATUS_LABEL, pctFromBps, quoteCustomRecharge, ridesForBalance,
   type PayMethod, type PaymentCharge, type RechargeOptions, type RechargePackage,
 } from '@/lib/monetization';
 import { cn } from '@/lib/cn';
 
 interface RechargeOptionsResponse extends RechargeOptions {
+  /** Saldo total (inclui o reservado). */
   balance_cents: number;
   reserved_cents: number;
+  /** Disponível = total − reservado. */
+  available_cents?: number;
   last_recharge: RechargeHistoryItem | null;
 }
 
@@ -33,12 +36,21 @@ interface RechargeHistoryItem {
 
 type Selection = { kind: 'package'; pkg: RechargePackage } | { kind: 'custom' };
 
+export interface MerchantWallet {
+  balance_cents: number;
+  reserved_cents: number;
+  available_cents: number;
+  last_recharge: RechargeHistoryItem | null;
+}
+
 /**
- * Recarga de créditos do lojista (sem mensalidade): pacotes e valor
- * personalizado com taxa de serviço transparente — quanto maior a recarga,
- * menor a taxa. Resumo discriminado antes de pagar; cobrança real via API.
+ * "Recarregue sua carteira" (lojista, sem mensalidade): cards dos pacotes
+ * com valor pago em destaque, saldo que entra, taxa inclusa (%) e até X
+ * corridas; selos (RECOMENDADO, MELHOR CUSTO-BENEFÍCIO) vêm no `badge` da
+ * API. Taxa EMBUTIDA no valor pago — nada a mais; quanto maior a recarga,
+ * menor a taxa. Personalizada com cálculo em tempo real.
  */
-export function RechargeSection() {
+export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) => void } = {}) {
   const [opts, setOpts] = useState<RechargeOptionsResponse | null>(null);
   const [history, setHistory] = useState<RechargeHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,14 +70,26 @@ export function RechargeSection() {
         apiGet<unknown>('/merchant/recharge/history').catch(() => ({ items: [] })),
       ]);
       setOpts(o);
+      onWallet?.({
+        balance_cents: o.balance_cents, reserved_cents: o.reserved_cents,
+        available_cents: o.available_cents ?? o.balance_cents - o.reserved_cents,
+        last_recharge: o.last_recharge ?? null,
+      });
       setHistory(unwrapList<RechargeHistoryItem>(h, 'items'));
-      setSel((prev) => prev ?? (o.packages?.length
-        ? { kind: 'package', pkg: [...o.packages].sort((a, b) => a.sort - b.sort)[0] }
-        : { kind: 'custom' }));
+      setSel((prev) => {
+        if (prev) return prev;
+        const pkgs = [...(o.packages ?? [])].sort((a, b) => a.sort - b.sort);
+        if (!pkgs.length) return { kind: 'custom' };
+        // Pré-seleciona o pacote com selo RECOMENDADO, se a API mandar um.
+        const recommended = pkgs.find((p) => /recomendado|popular/i.test(p.badge ?? ''));
+        return { kind: 'package', pkg: recommended ?? pkgs[0] };
+      });
     } catch (e) {
       setError(errorMessage(e));
     }
     setLoading(false);
+    // onWallet é estável no pai (useCallback); fora das deps p/ não recarregar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -76,10 +100,11 @@ export function RechargeSection() {
     if (sel.kind === 'package') {
       const p = sel.pkg;
       return {
+        amount_cents: p.amount_cents,
         credits_cents: p.credits_cents,
         fee_bps: opts.fee_enabled ? p.fee_bps : 0,
         fee_cents: opts.fee_enabled ? p.fee_cents : 0,
-        total_cents: opts.fee_enabled ? p.total_cents : p.credits_cents,
+        total_cents: p.amount_cents,
       };
     }
     if (customCents == null) return null;
@@ -96,7 +121,7 @@ export function RechargeSection() {
     try {
       const body = sel.kind === 'package'
         ? { package_id: sel.pkg.id, method }
-        : { credits_cents: quote.credits_cents, method };
+        : { amount_cents: quote.amount_cents, method };
       const r = await apiPost<PaymentCharge>('/merchant/recharge', body);
       setCharge(r);
       if (['paid', 'confirmed', 'approved'].includes(r.status)) {
@@ -126,18 +151,18 @@ export function RechargeSection() {
   const packages = [...(opts.packages ?? [])].sort((a, b) => a.sort - b.sort);
 
   return (
-    <section aria-label="Recarga de créditos" className="mt-8">
+    <section id="recarregar" aria-label="Recarregue sua carteira" className="mt-8 scroll-mt-24">
       <div className="rounded-[2rem] bg-brand-black p-5 text-white md:p-7">
-        <h2 className="font-display text-2xl font-extrabold leading-tight">Adicione créditos e continue entregando.</h2>
+        <h2 className="font-display text-2xl font-extrabold leading-tight">Recarregue sua carteira</h2>
         <p className="mt-1 text-sm text-white/65">
           {opts.fee_enabled
-            ? 'Quanto maior sua recarga, menor sua taxa de serviço.'
-            : 'Sem mensalidade e sem taxa de recarga: você paga só os créditos que adicionar.'}
+            ? 'Escolha um pacote ou um valor personalizado. A taxa de serviço já está inclusa no valor pago — nada a mais. Quanto mais você recarrega, menos paga em taxas e mais entregas realiza!'
+            : 'Escolha um pacote ou um valor personalizado. Sem mensalidade e sem taxa de recarga: o valor inteiro vira saldo.'}
         </p>
         <div className="mt-5 grid grid-cols-3 gap-3">
           <div className="rounded-2xl bg-white/[0.06] p-3.5">
             <p className="flex items-center gap-1 text-xs text-white/55"><Wallet className="h-3.5 w-3.5" /> Saldo disponível</p>
-            <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(opts.balance_cents)}</p>
+            <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(opts.available_cents ?? opts.balance_cents - opts.reserved_cents)}</p>
           </div>
           <div className="rounded-2xl bg-white/[0.06] p-3.5">
             <p className="text-xs text-white/55">Reservado em entregas</p>
@@ -166,7 +191,7 @@ export function RechargeSection() {
               className={cn('relative rounded-3xl border-2 bg-white p-5 text-left shadow-soft transition',
                 active ? 'border-brand-orange ring-4 ring-brand-orange/15' : 'border-black/5 hover:border-brand-orange/40')}>
               {p.badge && (
-                <span className="absolute -top-3 left-4 rounded-full bg-go-gradient px-2.5 py-1 text-[11px] font-bold text-white shadow-lift">
+                <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full bg-go-gradient px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white shadow-lift">
                   {p.badge}
                 </span>
               )}
@@ -177,17 +202,17 @@ export function RechargeSection() {
                   <Check className="h-3.5 w-3.5" />
                 </span>
               </span>
-              <span className="mt-2 block font-display text-3xl font-extrabold text-brand-orange">{brl(p.credits_cents)}</span>
-              <span className="text-xs font-semibold uppercase tracking-wide text-brand-muted">em créditos</span>
+              <span className="mt-3 block text-xs font-bold uppercase tracking-wide text-brand-muted">Você paga</span>
+              <span className="block font-display text-3xl font-extrabold text-brand-orange">{brl(p.amount_cents)}</span>
               <span className="mt-3 block space-y-1 text-sm">
-                {opts.fee_enabled ? (
-                  <>
-                    <span className="flex justify-between"><span className="text-brand-muted">Taxa de serviço ({pctFromBps(p.fee_bps)})</span><span>{brl(p.fee_cents)}</span></span>
-                    <span className="flex justify-between font-bold"><span>Total a pagar</span><span>{brl(p.total_cents)}</span></span>
-                  </>
-                ) : (
-                  <span className="flex justify-between font-bold"><span>Total a pagar</span><span>{brl(p.credits_cents)}</span></span>
+                <span className="flex justify-between"><span className="text-brand-muted">Saldo que entra</span><span className="font-bold text-emerald-600">{brl(p.credits_cents)}</span></span>
+                {opts.fee_enabled && (
+                  <span className="flex justify-between"><span className="text-brand-muted">Taxa inclusa ({pctFromBps(p.fee_bps)})</span><span>{brl(p.fee_cents)}</span></span>
                 )}
+                <span className="flex justify-between">
+                  <span className="text-brand-muted">Na tarifa mínima</span>
+                  <span className="font-semibold">até {ridesForBalance(p.credits_cents, opts.base_fare_cents ?? 800)} corridas</span>
+                </span>
               </span>
               <span className={cn('mt-4 block rounded-2xl py-2.5 text-center text-sm font-bold',
                 active ? 'bg-go-gradient text-white' : 'bg-brand-bg text-brand-black')}>
@@ -202,24 +227,24 @@ export function RechargeSection() {
           className={cn('relative rounded-3xl border-2 bg-white p-5 text-left shadow-soft transition',
             sel?.kind === 'custom' ? 'border-brand-orange ring-4 ring-brand-orange/15' : 'border-dashed border-black/15 hover:border-brand-orange/40')}>
           <span className="flex items-center justify-between gap-2">
-            <span className="font-bold">Outro valor</span>
+            <span className="font-bold">Recarga personalizada</span>
             <span className={cn('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2',
               sel?.kind === 'custom' ? 'border-brand-orange bg-brand-orange text-white' : 'border-black/15 text-transparent')}>
               <Check className="h-3.5 w-3.5" />
             </span>
           </span>
           <span className="mt-2 block text-sm text-brand-muted">
-            Recarga personalizada a partir de {brl(opts.custom_min_cents)}.
+            Você escolhe o valor, a partir de {brl(opts.custom_min_cents)}.
           </span>
           <span className="mt-3 flex items-center gap-1.5 text-sm font-semibold text-brand-orange">
-            <BadgePercent className="h-4 w-4" /> Taxa calculada na hora, pela faixa do valor
+            <BadgePercent className="h-4 w-4" /> Cálculo em tempo real: saldo, taxa e corridas na hora
           </span>
         </button>
       </div>
 
       {sel?.kind === 'custom' && (
         <Card className="mt-4 p-5">
-          <Field label="Quanto em créditos você quer adicionar?"
+          <Field label="Quanto você quer recarregar? (taxa já inclusa)"
             hint={`Mínimo ${brl(opts.custom_min_cents)} · máximo ${brl(opts.custom_max_cents)}`}
             error={custom && customInvalid
               ? `Informe um valor entre ${brl(opts.custom_min_cents)} e ${brl(opts.custom_max_cents)}.`
@@ -241,6 +266,31 @@ export function RechargeSection() {
               ))}
             </div>
           )}
+          {/* Cálculo em tempo real enquanto digita */}
+          {quote && customCents != null && customCents > 0 && (
+            <div aria-live="polite" className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-brand-black p-4 text-white sm:grid-cols-4">
+              <div>
+                <p className="text-xs text-white/55">Você paga</p>
+                <p className="font-display text-lg font-extrabold">{brl(quote.total_cents)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-white/55">Saldo que entra</p>
+                <p className="font-display text-lg font-extrabold text-emerald-400">{brl(quote.credits_cents)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-white/55">Taxa inclusa</p>
+                <p className="font-display text-lg font-extrabold">
+                  {opts.fee_enabled ? `${pctFromBps(quote.fee_bps)} · ${brl(quote.fee_cents)}` : 'Sem taxa'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-white/55">Na tarifa mínima</p>
+                <p className="font-display text-lg font-extrabold">
+                  até {ridesForBalance(quote.credits_cents, opts.base_fare_cents ?? 800)} corridas
+                </p>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
@@ -249,22 +299,26 @@ export function RechargeSection() {
           <h3 className="font-display text-lg font-extrabold">Resumo do pagamento</h3>
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex justify-between">
-              <dt className="text-brand-muted">Créditos que entram no saldo</dt>
+              <dt className="text-brand-muted">Saldo que entra na carteira</dt>
               <dd className="font-bold text-emerald-600">+{brl(quote.credits_cents)}</dd>
             </div>
             {opts.fee_enabled && (
               <div className="flex justify-between">
-                <dt className="text-brand-muted">Taxa de serviço ({pctFromBps(quote.fee_bps)})</dt>
+                <dt className="text-brand-muted">Taxa de serviço inclusa ({pctFromBps(quote.fee_bps)})</dt>
                 <dd>{brl(quote.fee_cents)}</dd>
               </div>
             )}
+            <div className="flex justify-between text-xs text-brand-muted">
+              <dt>Estimativa na tarifa mínima</dt>
+              <dd>até {ridesForBalance(quote.credits_cents, opts.base_fare_cents ?? 800)} corridas</dd>
+            </div>
             <div className="flex justify-between border-t border-black/5 pt-2 text-base">
               <dt className="font-bold">Total a pagar</dt>
               <dd className="font-display font-extrabold">{brl(quote.total_cents)}</dd>
             </div>
             <div className="flex justify-between text-xs text-brand-muted">
-              <dt>Saldo após a recarga</dt>
-              <dd>{brl(opts.balance_cents + quote.credits_cents)}</dd>
+              <dt>Saldo disponível após a recarga</dt>
+              <dd>{brl((opts.available_cents ?? opts.balance_cents - opts.reserved_cents) + quote.credits_cents)}</dd>
             </div>
           </dl>
           <div className="mt-4"><PayMethodPicker value={method} onChange={setMethod} /></div>
@@ -272,7 +326,7 @@ export function RechargeSection() {
             Pagar {brl(quote.total_cents)}
           </Button>
           <p className="mt-2 text-center text-xs text-brand-muted">
-            Transparência total: os créditos entram integralmente no seu saldo; a taxa de serviço é o único custo da recarga.
+            Taxa já inclusa: você paga só o valor da recarga, nada a mais. O saldo residual permanece na sua carteira para as próximas corridas — a quantidade pode variar conforme o valor de cada entrega.
           </p>
           {charge && <div className="mt-4"><ChargeResult charge={charge} totalCents={quote.total_cents} /></div>}
         </Card>

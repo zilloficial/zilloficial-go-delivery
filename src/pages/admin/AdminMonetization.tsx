@@ -18,6 +18,10 @@ import {
   type MonetizationConfig, type MonetizationModel, type RechargePackage, type RechargeTier,
 } from '@/lib/monetization';
 import { cn } from '@/lib/cn';
+import { pricingPayload, type RawPricing } from '@/lib/pricing';
+import {
+  DistancePricingFields, formFromPricing, pricingFromForm, type DistancePricingForm,
+} from './DistancePricingFields';
 
 /* ------------------------------------------------------------------ utils */
 
@@ -620,7 +624,7 @@ function PackagesTab() {
     if (!valid) return;
     setBusy(true); setMsg(null);
     const body = {
-      name: form.name.trim(), credits_cents: credits, fee_bps: feeBps,
+      name: form.name.trim(), amount_cents: credits, fee_bps: feeBps,
       badge: form.badge.trim() || null, sort: Number(form.sort) || 0,
     };
     try {
@@ -656,15 +660,15 @@ function PackagesTab() {
                 <span className="absolute -top-3 left-4 rounded-full bg-go-gradient px-2.5 py-1 text-[11px] font-bold text-white">{p.badge}</span>
               )}
               <p className="font-bold">{p.name}</p>
-              <p className="mt-1 font-display text-3xl font-extrabold text-brand-orange">{brl(p.credits_cents)}</p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-brand-orange">{brl(p.amount_cents)}</p>
               <dl className="mt-3 space-y-1 text-sm">
-                <div className="flex justify-between"><dt className="text-brand-muted">Taxa ({pctFromBps(p.fee_bps)})</dt><dd>{brl(p.fee_cents)}</dd></div>
+                <div className="flex justify-between"><dt className="text-brand-muted">Taxa inclusa ({pctFromBps(p.fee_bps)})</dt><dd>{brl(p.fee_cents)}</dd></div>
                 <div className="flex justify-between"><dt className="text-brand-muted">Receita GO por venda</dt><dd className="font-semibold text-emerald-600">{brl(p.fee_cents)}</dd></div>
-                <div className="flex justify-between font-bold"><dt>Total p/ lojista</dt><dd>{brl(p.total_cents)}</dd></div>
+                <div className="flex justify-between font-bold"><dt>Saldo p/ lojista</dt><dd>{brl(p.credits_cents)}</dd></div>
               </dl>
               <div className="mt-4 flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => setForm({
-                  id: p.id, name: p.name, credits: centsToInput(p.credits_cents),
+                  id: p.id, name: p.name, credits: centsToInput(p.amount_cents),
                   feePct: String(p.fee_bps / 100).replace('.', ','), badge: p.badge ?? '', sort: String(p.sort ?? 0),
                 })}><Pencil className="h-4 w-4" /> Editar</Button>
                 <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(p)}>
@@ -681,7 +685,7 @@ function PackagesTab() {
           <div className="mt-4 space-y-3">
             <Field label="Nome"><Input value={form.name} placeholder="Ex.: Pacote Essencial" onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Créditos (R$)"><Input inputMode="decimal" value={form.credits} placeholder="200,00" onChange={(e) => setForm({ ...form, credits: e.target.value })} /></Field>
+              <Field label="Valor da recarga (R$, taxa inclusa)"><Input inputMode="decimal" value={form.credits} placeholder="200,00" onChange={(e) => setForm({ ...form, credits: e.target.value })} /></Field>
               <Field label="Taxa de serviço (%)"><Input inputMode="decimal" value={form.feePct} placeholder="6,99" onChange={(e) => setForm({ ...form, feePct: e.target.value })} /></Field>
               <Field label="Selo (opcional)"><Input value={form.badge} placeholder="Ex.: Mais vendido" onChange={(e) => setForm({ ...form, badge: e.target.value })} /></Field>
               <Field label="Ordem"><Input type="number" value={form.sort} onChange={(e) => setForm({ ...form, sort: e.target.value })} /></Field>
@@ -690,11 +694,11 @@ function PackagesTab() {
           <div className="mt-4 rounded-2xl bg-brand-black p-4 text-white">
             <p className="text-xs font-semibold uppercase tracking-wide text-white/55">Prévia automática</p>
             <dl className="mt-2 space-y-1 text-sm">
-              <div className="flex justify-between"><dt className="text-white/60">Créditos no saldo</dt><dd className="font-bold">{brl(credits)}</dd></div>
-              <div className="flex justify-between"><dt className="text-white/60">Taxa ({pctFromBps(feeBps)})</dt><dd>{brl(fee)}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Lojista paga</dt><dd className="font-bold">{brl(credits)}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Taxa inclusa ({pctFromBps(feeBps)})</dt><dd>{brl(fee)}</dd></div>
               <div className="flex justify-between"><dt className="text-white/60">Receita GO</dt><dd className="font-semibold text-emerald-400">{brl(fee)}</dd></div>
               <div className="flex justify-between border-t border-white/10 pt-1.5 font-display text-base font-extrabold">
-                <dt>Total p/ lojista</dt><dd>{brl(credits + fee)}</dd>
+                <dt>Saldo no lojista</dt><dd>{brl(credits - fee)}</dd>
               </div>
             </dl>
           </div>
@@ -786,6 +790,66 @@ function TiersTab() {
         {!valid && rows?.length ? (
           <p className="mt-3 text-sm font-medium text-red-600">Confira os valores: mínimo válido, máximo maior que o mínimo e taxa entre 0% e 100%.</p>
         ) : null}
+      </Card>
+    </LoadState>
+  );
+}
+
+/* ------------------------------------------------------- tabela de distância */
+
+/**
+ * Tabela de distância editável. Lê GET /admin/dynamics (pricing vigente) e
+ * salva com PUT /admin/dynamics devolvendo a dinâmica atual intacta + o
+ * pricing novo (base, distância inclusa, tier1_km, tier1/tier2 por km).
+ */
+function DistancePricingSection() {
+  const [dynamics, setDynamics] = useState<Record<string, number> | null>(null);
+  const [form, setForm] = useState<DistancePricingForm | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError(null);
+    try {
+      const r = await apiGet<{ dynamics: Record<string, number>; pricing: RawPricing | null }>('/admin/dynamics');
+      setDynamics(r.dynamics ?? {});
+      setForm(formFromPricing(r.pricing));
+    } catch (e) { setError(errorMessage(e)); }
+    setLoading(false);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const pricing = form ? pricingFromForm(form) : null;
+  const save = async () => {
+    if (!pricing || dynamics == null) return;
+    if (!confirm('Aplicar a nova tabela de distância? Vale para novas cotações; entregas já contratadas mantêm o valor.')) return;
+    setBusy(true); setMsg(null);
+    try {
+      await apiPut('/admin/dynamics', { dynamics, pricing: pricingPayload(pricing) });
+      setMsg({ tone: 'green', text: 'Tabela de distância salva e já valendo para novas cotações.' });
+      await load();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+
+  return (
+    <LoadState loading={loading} error={error} onRetry={load}>
+      {msg && <div className="mb-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+      <Card className="p-5">
+        <h3 className="font-display text-lg font-extrabold">Tabela de distância</h3>
+        <p className="mt-1 text-sm text-brand-muted">
+          Preço da corrida pela rota real: tarifa mínima até a distância inclusa e km
+          adicional cobrado por km iniciado, em duas faixas. É a mesma tabela da
+          landing e da cotação do lojista.
+        </p>
+        <div className="mt-4">
+          {form && <DistancePricingFields value={form} onChange={setForm} />}
+        </div>
+        <Button className="mt-5" size="lg" loading={busy} disabled={!pricing} onClick={save}>
+          <Save className="h-5 w-5" /> Salvar tabela de distância
+        </Button>
       </Card>
     </LoadState>
   );
@@ -1104,16 +1168,45 @@ function ConfigTab() {
 
 /* ------------------------------------------------------------------ página */
 
+/**
+ * Configurações Financeiras: mensalidade/modelo, pacotes de recarga, taxas
+ * de recarga e tabela de distância numa aba só, reaproveitando as seções
+ * existentes (sem telas duplicadas).
+ */
+function FinanceSettingsTab() {
+  const section = (title: string, text: string, body: ReactNode) => (
+    <section aria-label={title}>
+      <h2 className="font-display text-xl font-extrabold">{title}</h2>
+      <p className="mb-4 mt-0.5 text-sm text-brand-muted">{text}</p>
+      {body}
+    </section>
+  );
+  return (
+    <div className="space-y-10">
+      {section('Mensalidade do entregador e modelo',
+        'Valor da assinatura, dias grátis, modelo de monetização e liga/desliga.',
+        <ConfigTab />)}
+      {section('Pacotes de recarga do lojista',
+        'Valor pago, taxa inclusa, saldo que entra e selos (ex.: RECOMENDADO, MELHOR CUSTO-BENEFÍCIO).',
+        <PackagesTab />)}
+      {section('Taxas de recarga',
+        'Taxa de serviço da recarga personalizada, por faixa de valor.',
+        <TiersTab />)}
+      {section('Tabela de distância',
+        'Tarifa mínima e valor por km iniciado nas duas faixas de distância.',
+        <DistancePricingSection />)}
+    </div>
+  );
+}
+
 const TABS = [
   { value: 'overview', label: 'Visão geral' },
+  { value: 'finance', label: 'Configurações Financeiras' },
   { value: 'subscriptions', label: 'Assinaturas' },
-  { value: 'packages', label: 'Pacotes de créditos' },
-  { value: 'tiers', label: 'Taxas de recarga' },
   { value: 'revenues', label: 'Receitas' },
   { value: 'transactions', label: 'Transações' },
   { value: 'payouts', label: 'Repasses' },
   { value: 'delinquency', label: 'Inadimplência' },
-  { value: 'config', label: 'Configurações' },
   { value: 'audit', label: 'Histórico de alterações' },
 ] as const;
 type Tab = typeof TABS[number]['value'];
@@ -1128,9 +1221,9 @@ export default function AdminMonetization() {
   const showFilters = ['overview', 'revenues', 'transactions', 'payouts', 'delinquency'].includes(tab);
 
   return (
-    <AdminPage title="Monetização"
-      subtitle="Assinatura do entregador, recargas do lojista e receitas da GO — só Super Admin.">
-      <div className="no-scrollbar -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Seções de monetização">
+    <AdminPage title="Configurações Financeiras"
+      subtitle="Mensalidade do entregador, pacotes e taxas de recarga do lojista, tabela de distância e receitas da GO — só Super Admin.">
+      <div className="no-scrollbar -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Seções financeiras">
         {TABS.map((t) => (
           <button key={t.value} type="button" role="tab" aria-selected={tab === t.value}
             onClick={() => setTab(t.value)}
@@ -1144,9 +1237,8 @@ export default function AdminMonetization() {
       {showFilters && <FilterBar f={filters} setF={setFilters} />}
 
       {tab === 'overview' && <OverviewTab filters={filters} />}
+      {tab === 'finance' && <FinanceSettingsTab />}
       {tab === 'subscriptions' && <SubscriptionsTab />}
-      {tab === 'packages' && <PackagesTab />}
-      {tab === 'tiers' && <TiersTab />}
       {tab === 'revenues' && (
         <ListTab path={`/admin/monetization/revenues${q}`}
           emptyText="Nenhuma receita retornada pela API no período."
@@ -1167,7 +1259,6 @@ export default function AdminMonetization() {
           emptyText="Nenhum entregador inadimplente no período. 🎉"
           priority={['courier_name', 'email', 'city', 'next_due_at', 'days_overdue', 'amount_cents', 'price_cents']} />
       )}
-      {tab === 'config' && <ConfigTab />}
       {tab === 'audit' && (
         <ListTab path="/admin/monetization/audit"
           emptyText="Nenhuma alteração registrada ainda."

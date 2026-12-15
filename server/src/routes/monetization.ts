@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asaas } from '../asaas';
 import { requireAuth } from '../auth';
 import { asaasConfigured } from '../config';
+import { escapeCsvCell } from '../csv';
 import { hitRateLimit, one, pool, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
 import {
@@ -421,6 +422,8 @@ export function monetizationRoutes(app: FastifyInstance): void {
   app.post('/merchant/recharge', { preHandler: requireAuth('merchant') }, async (req) => {
     const b = parseBody(z.object({
       package_id: z.string().uuid().optional(),
+      // Valor pago pelo lojista, taxa embutida (credits_cents = alias legado).
+      amount_cents: z.number().int().positive().max(100_000_000).optional(),
       credits_cents: z.number().int().positive().max(100_000_000).optional(),
       coupon_code: z.string().trim().max(40).optional(),
       method: z.enum(['pix', 'credit_card']),
@@ -435,7 +438,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
     if (prepared.existing) {
       const e = prepared.existing;
       return {
-        recharge_id: prepared.recharge_id, credits_cents: prepared.quote.credits_cents,
+        recharge_id: prepared.recharge_id, amount_cents: prepared.quote.amount_cents, credits_cents: prepared.quote.credits_cents,
         fee_cents: prepared.quote.fee_cents, fee_bps: prepared.quote.fee_bps,
         total_cents: prepared.quote.total_cents, status: e.status,
         pix_qr_code: e.pix_qr_code ?? undefined, pix_copy_paste: e.pix_copy_paste ?? undefined,
@@ -445,7 +448,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
     try {
       const charge = await createRechargeCharge(uid, prepared);
       return {
-        recharge_id: prepared.recharge_id, credits_cents: prepared.quote.credits_cents,
+        recharge_id: prepared.recharge_id, amount_cents: prepared.quote.amount_cents, credits_cents: prepared.quote.credits_cents,
         fee_cents: prepared.quote.fee_cents, fee_bps: prepared.quote.fee_bps,
         discount_cents: prepared.quote.discount_cents,
         total_cents: prepared.quote.total_cents, status: 'pending',
@@ -473,7 +476,9 @@ export function monetizationRoutes(app: FastifyInstance): void {
   // ------------------------------------------------- pacotes/faixas (admin)
   const PackageBody = z.object({
     name: z.string().trim().min(2).max(80),
-    credits_cents: z.number().int().positive().max(100_000_000),
+    // Valor pago pelo lojista (taxa embutida); credits_cents = alias legado.
+    amount_cents: z.number().int().positive().max(100_000_000).optional(),
+    credits_cents: z.number().int().positive().max(100_000_000).optional(),
     fee_bps: z.number().int().min(0).max(10000),
     badge: z.string().trim().max(60).nullable().optional(),
     sort: z.number().int().min(-1000).max(1000).optional(),
@@ -493,11 +498,12 @@ export function monetizationRoutes(app: FastifyInstance): void {
   app.post('/admin/monetization/packages', admin, async (req, reply) => {
     await requireSuperadmin(req);
     const b = parseBody(PackageBody, req);
+    if (b.amount_cents == null && b.credits_cents == null) throw new ApiError(400, 'invalid_body', 'Informe o valor da recarga.');
     const pkg = await tx(req.user!.id, async (db) => {
       const row = await one<Record<string, unknown>>(db,
         `insert into public.recharge_packages(name, credits_cents, fee_bps, badge, sort, active)
          values ($1,$2,$3,$4,$5,$6) returning id, name, credits_cents, fee_bps, badge, sort, active`,
-        [b.name, b.credits_cents, b.fee_bps, b.badge ?? null, b.sort ?? 0, b.active ?? true]);
+        [b.name, b.amount_cents ?? b.credits_cents, b.fee_bps, b.badge ?? null, b.sort ?? 0, b.active ?? true]);
       await auditMonetization(db, req.user!.id, 'monetization.package_create',
         'recharge_packages', String(row!.id), { after: row, reason: b.reason ?? null });
       return row;
@@ -509,6 +515,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
     await requireSuperadmin(req);
     const id = uuidParam(req);
     const b = parseBody(PackageBody, req);
+    if (b.amount_cents == null && b.credits_cents == null) throw new ApiError(400, 'invalid_body', 'Informe o valor da recarga.');
     const pkg = await tx(req.user!.id, async (db) => {
       const before = await one(db, 'select * from public.recharge_packages where id = $1 for update', [id]);
       if (!before) throw new ApiError(404, 'package_not_found', 'Pacote não encontrado.');
@@ -517,7 +524,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
            badge = $5, sort = $6, active = $7, archived_at = case when $7 then null else archived_at end,
            updated_at = now()
          where id = $1 returning id, name, credits_cents, fee_bps, badge, sort, active`,
-        [id, b.name, b.credits_cents, b.fee_bps, b.badge ?? null, b.sort ?? 0, b.active ?? true]);
+        [id, b.name, b.amount_cents ?? b.credits_cents, b.fee_bps, b.badge ?? null, b.sort ?? 0, b.active ?? true]);
       await auditMonetization(db, req.user!.id, 'monetization.package_update',
         'recharge_packages', id, { before, after: row, reason: b.reason ?? null });
       return row;
@@ -1265,10 +1272,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
     await requireSuperadmin(req);
     const f = parsePanelFilters(req);
     const items = await tx(req.user!.id, (db) => panelTransactions(db, f));
-    const esc = (v: unknown) => {
-      const s = v == null ? '' : String(v);
-      return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
+    const esc = escapeCsvCell; // neutraliza injeção de fórmula (prefixo ')
     const header = ['data', 'tipo', 'fonte', 'status', 'metodo', 'valor_centavos',
       'valor_reais', 'creditos_centavos', 'taxa_centavos', 'entregador', 'lojista',
       'pacote', 'descricao'];
@@ -1282,6 +1286,6 @@ export function monetizationRoutes(app: FastifyInstance): void {
     return reply
       .header('content-type', 'text/csv; charset=utf-8')
       .header('content-disposition', 'attachment; filename="go-delivery-monetizacao.csv"')
-      .send(`\uFEFF${header.join(';')}\n${lines.join('\n')}\n`);
+      .send(`\uFEFF${header.map(esc).join(';')}\n${lines.join('\n')}\n`);
   });
 }

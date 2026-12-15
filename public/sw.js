@@ -3,8 +3,8 @@
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
  */
-const VERSION = 'go-v3';
-const SHELL = ['/offline.html', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
+const VERSION = 'go-v4';
+const SHELL = ['/offline.html', '/offline.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));
@@ -64,13 +64,28 @@ self.addEventListener('push', (e) => {
   ));
 });
 
+/**
+ * URL de destino da notificação, validada contra a origem do app: o payload
+ * do push nunca pode mandar o toque para outro site ('//evil.com',
+ * 'https://evil.com', '/\\evil.com' etc. caem no fallback). Só caminho +
+ * query + hash da própria origem são aproveitados.
+ */
+function sameOriginPath(raw, fallback) {
+  if (typeof raw !== 'string' || !raw) return fallback;
+  try {
+    const u = new URL(raw, self.location.origin);
+    if (u.origin !== self.location.origin) return fallback;
+    return u.pathname + u.search + u.hash;
+  } catch { return fallback; }
+}
+
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const d = e.notification.data || {};
   const id = d.data && d.data.delivery_id;
-  let url = typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/app';
+  let url = sameOriginPath(d.url, '/app');
   if (url === '/app' && d.type === 'new_offer') url = '/entregador';
-  else if (url === '/app' && id && String(d.type || '').startsWith('delivery_')) url = `/app?entrega=${id}`;
+  else if (url === '/app' && id && String(d.type || '').startsWith('delivery_')) url = `/app?entrega=${encodeURIComponent(id)}`;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) { if ('focus' in c) { c.navigate(url); return c.focus(); } }
     return self.clients.openWindow(url);

@@ -238,8 +238,13 @@ export function courierRoutes(app: FastifyInstance): void {
   // Mensalidade: GET/pay/cancel-auto-renew vivem em routes/monetization.ts
   // (contrato). Renovação debitando do saldo da carteira (botão legado):
   app.post('/courier/me/subscription/renew', { preHandler: requireAuth('courier') }, async (req) => {
-    return tx(req.user!.id, async (db) => {
-      const subscription = await renewSubscriptionFromBalance(db, req.user!.id);
+    const uid = req.user!.id;
+    const idempotencyKey = (req.headers['idempotency-key'] as string | undefined)?.slice(0, 120) ?? null;
+    return tx(uid, async (db) => {
+      if (!(await hitRateLimit(db, `subscription-renew:${uid}`, 5))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const subscription = await renewSubscriptionFromBalance(db, uid, { idempotencyKey });
       const wallet = await one(db,
         'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1',
         [req.user!.id]);

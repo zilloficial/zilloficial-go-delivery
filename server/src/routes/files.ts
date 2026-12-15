@@ -42,9 +42,12 @@ async function assertCanRead(
     const rel = await tx(user.id, (db) =>
       one(db, `select 1 as ok from public.deliveries where merchant_id = $1 and courier_id::text = $2
                union all
-               select 1 from public.couriers where id::text = $2 and approval_status = 'approved' and is_online
+               select 1 from public.couriers c join public.profiles p on p.id = c.id
+                where c.id::text = $2 and c.approval_status = 'approved' and c.is_online
+                  and $3 = 'merchant'
+                  and p.deleted_at is null and p.blocked_at is null and p.banned_at is null
                limit 1`,
-        [user.id, firstSegment]));
+        [user.id, firstSegment, user.role]));
     if (rel) return;
   } else if (bucket === 'courier-documents' || bucket === 'merchant-documents') {
     if (firstSegment === user.id) return;
@@ -158,6 +161,9 @@ export function fileRoutes(app: FastifyInstance): void {
     const full = diskPath(bucket, filePath);
     if (!meta || !fs.existsSync(full)) throw new ApiError(404, 'file_not_found', 'Arquivo não encontrado.');
     reply.header('Content-Type', meta.mime);
+    // Bytes são conferidos só por magic bytes: nunca deixar o navegador
+    // farejar outro tipo (ex.: HTML embutido) a partir do arquivo enviado.
+    reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Content-Length', String(meta.size));
     reply.header('Cache-Control', BUCKETS[bucket].publicRead ? 'public, max-age=86400' : 'private, max-age=300');
     return reply.send(fs.createReadStream(full));

@@ -152,4 +152,18 @@ select pg_temp.ok('releases' = any(public.admin_permission_list())
   and not ('banners' = any(public.admin_permission_list())), 'permissões: releases entra, promoções/banners saem');
 select pg_temp.expect_error($$update app_releases set preview_version = '1.1' where id = 1$$, 'app_releases_preview_version_check');
 
+-- ===== Convite de superadmin: quem tem 'team' (sem ser super) não renova/revoga
+-- (renovar devolve o link: seria aceitar o convite e virar superadmin)
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
+select admin_update_member('00000000-0000-0000-0000-0000000000f2', array['couriers', 'deliveries', 'team'], false, true);
+select admin_create_invite('novo-super@teste.dev', 'Novo Super', array[]::text[], true, 'hash-super') as sinv \gset
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000f2');
+select pg_temp.expect_error(format($$select admin_renew_invite(%L, 'hash-roubado')$$, :'sinv'), 'forbidden_permission');
+select pg_temp.expect_error(format($$select admin_revoke_invite(%L)$$, :'sinv'), 'forbidden_permission');
+select pg_temp.ok((select token_hash from admin_invites where id = :'sinv') = 'hash-super', 'convite de superadmin intacto após tentativa da equipe');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
+select admin_renew_invite(:'sinv', 'hash-super-2');
+select pg_temp.ok((select token_hash from admin_invites where id = :'sinv') = 'hash-super-2', 'superadmin renova o próprio convite de superadmin');
+select pg_temp.ok((select session_version from users where id = '00000000-0000-0000-0000-0000000000f1') = 0, 'session_version nasce em 0');
+
 \echo '✔ admin_test concluído'

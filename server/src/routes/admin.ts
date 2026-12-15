@@ -82,16 +82,20 @@ export function adminRoutes(app: FastifyInstance): void {
       // trava contra dois primeiros acessos simultâneos
       await query(db, 'select pg_advisory_xact_lock($1)', [727_002]);
       const exists = await one<{ exists: boolean }>(db, 'select public.superadmin_exists() as exists');
-      if (email !== config.superadminEmail || !safeEqual(b.code, config.superadminSetupCode)) {
+      if (email !== config.superadminEmail.trim().toLowerCase() || !safeEqual(b.code, config.superadminSetupCode)) {
         throw new ApiError(401, 'invalid_credentials', 'E-mail ou código de ativação incorretos.');
       }
       if (exists?.exists) {
         // Recuperação: o superadmin do servidor redefine a própria senha com o código de ativação.
         const su = await one<{ id: string }>(db,
-          `select u.id from public.users u join public.admin_members m on m.user_id = u.id
-           where lower(u.email) = $1 and u.deleted_at is null and m.is_superadmin`, [email]);
+          `select u.id from public.users u
+           join public.admin_members m on m.user_id = u.id
+           join public.profiles p on p.id = u.id
+           where lower(u.email) = $1 and u.deleted_at is null and p.deleted_at is null
+             and p.blocked_at is null and m.is_superadmin and m.active`, [email]);
         if (!su) throw new ApiError(409, 'superadmin_exists', 'Já existe um superadmin com outro e-mail. Entre com a conta dele.');
-        await query(db, 'update public.users set password_hash = $2 where id = $1', [su.id, await hashPassword(b.password)]);
+        await query(db, 'update public.users set password_hash = $2, session_version = session_version + 1 where id = $1', [su.id, await hashPassword(b.password)]);
+        await query(db, 'update public.password_reset_tokens set used_at = now() where user_id = $1 and used_at is null', [su.id]);
         await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [su.id]);
         const tokens = await issueTokens(db, { id: su.id, email, role: 'admin' });
         return { id: su.id, tokens };
@@ -242,7 +246,7 @@ export function adminRoutes(app: FastifyInstance): void {
       const target = await one<{email:string}>(db,'select email from public.profiles where id=$1 and role=$2 and deleted_at is null for update',[id,b.role]);
       if (!target) throw new ApiError(404,'not_found','Cadastro não encontrado.');
       if (target.email !== b.email) {
-        await query(db,'update public.users set email=$2 where id=$1',[id,b.email]);
+        await query(db,'update public.users set email=$2, session_version=session_version+1 where id=$1',[id,b.email]);
         await query(db,'delete from public.password_reset_tokens where user_id=$1',[id]);
         await query(db,'update public.refresh_tokens set revoked_at=now() where user_id=$1 and revoked_at is null',[id]);
       }
@@ -280,7 +284,11 @@ export function adminRoutes(app: FastifyInstance): void {
         and (public.is_active_status(status) or status='awaiting_payment') limit 1`,[id]))
         throw new ApiError(409,'active_deliveries','Finalize ou cancele a entrega antes de restringir o acesso.');
       await query(db,'select public.admin_set_blocked($1,$2,$3)',[id,b.action!=='restore',b.reason??null]);
-      await query(db,'update public.profiles set suspended_until=$2,banned_at=case when $3 then now() end where id=$1',[id,until,b.action==='ban']);
+      // restore limpa também o banimento (antes banned_at ficava e a conta
+      // restaurada continuava barrada no login e no gate de IP/aparelho).
+      await query(db,`update public.profiles set suspended_until=$2,
+        banned_at=case when $3 then now() when $4 then null else banned_at end where id=$1`,
+        [id,until,b.action==='ban',b.action==='restore']);
       await query(db,"insert into public.audit_logs(actor_id,action,entity,entity_id,data) values ($1,$2,'profiles',$3,$4::jsonb)",
         [req.user!.id,'admin.'+b.action,id,JSON.stringify({until,reason:b.reason})]);
     });
@@ -503,6 +511,7 @@ export function adminRoutes(app: FastifyInstance): void {
     const id = uuidParam(req);
     const docType = (req.params as { docType: string }).docType;
     if (!['cnh', 'vehicle_document', 'selfie'].includes(docType)) throw new ApiError(400, 'invalid_body', 'Tipo de documento inválido.');
+    await adminTx(req, 'couriers', async () => undefined); // permissão antes de gravar bytes
     const { buf, mime } = await readUpload(req, 'courier-documents');
     const newPath = generatedPath(id, mime);
     await writeFileToDisk('courier-documents', newPath, buf);
@@ -540,6 +549,7 @@ export function adminRoutes(app: FastifyInstance): void {
     const id = uuidParam(req);
     const docType = (req.params as { docType: string }).docType;
     if (!['registration', 'cnpj', 'address', 'identity'].includes(docType)) throw new ApiError(400, 'invalid_body', 'Tipo de documento inválido.');
+    await adminTx(req, 'merchants', async () => undefined);
     const { buf, mime } = await readUpload(req, 'merchant-documents');
     const newPath = generatedPath(id, mime);
     await writeFileToDisk('merchant-documents', newPath, buf);
@@ -574,6 +584,7 @@ export function adminRoutes(app: FastifyInstance): void {
 
   app.post('/admin/merchants/:id/logo/replace', admin, async (req) => {
     const id = uuidParam(req);
+    await adminTx(req, 'merchants', async () => undefined);
     const { buf, mime } = await readUpload(req, 'merchant-logos');
     const newPath = generatedPath(id, mime);
     await writeFileToDisk('merchant-logos', newPath, buf);
@@ -603,6 +614,20 @@ export function adminRoutes(app: FastifyInstance): void {
 
   app.post('/admin/people/:id/avatar/replace', admin, async (req) => {
     const id = uuidParam(req);
+    // Permissão da área (e alvo admin = só Super Admin) antes de gravar bytes.
+    await adminTx(req, null, async (db) => {
+      const target = await one<{ role: string }>(db,
+        'select role from public.profiles where id = $1 and deleted_at is null', [id]);
+      if (!target) throw new ApiError(404, 'not_found', 'Cadastro não encontrado.');
+      if (target.role === 'admin') {
+        if (!await one(db, 'select 1 where public.is_superadmin()')) {
+          throw new ApiError(403, 'forbidden', 'Somente o Super Admin pode trocar a foto da equipe.');
+        }
+      } else {
+        await query(db, 'select public.require_admin($1)',
+          [target.role === 'merchant' ? 'merchants' : 'couriers']);
+      }
+    });
     const { buf, mime } = await readUpload(req, 'avatars');
     const newPath = generatedPath(id, mime);
     await writeFileToDisk('avatars', newPath, buf);
@@ -611,7 +636,13 @@ export function adminRoutes(app: FastifyInstance): void {
         const prev = await one<{ avatar_path: string | null; role: string }>(db,
           'select avatar_path, role from public.profiles where id = $1 and deleted_at is null', [id]);
         if (!prev) throw new ApiError(404, 'not_found', 'Cadastro não encontrado.');
-        await query(db, 'select public.require_admin($1)', [prev.role === 'merchant' ? 'merchants' : 'couriers']);
+        if (prev.role === 'admin') {
+          if (!await one(db, 'select 1 where public.is_superadmin()')) {
+            throw new ApiError(403, 'forbidden', 'Somente o Super Admin pode trocar a foto da equipe.');
+          }
+        } else {
+          await query(db, 'select public.require_admin($1)', [prev.role === 'merchant' ? 'merchants' : 'couriers']);
+        }
         await query(db, 'update public.profiles set avatar_path = $2 where id = $1', [id, newPath]);
         await query(db,
           `insert into public.files(bucket, path, owner_id, mime, size) values ('avatars', $1, $2, $3, $4)
@@ -690,14 +721,18 @@ export function adminRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       base_fare_cents: z.number().int().positive(), included_distance_m: z.number().int().min(0),
       per_km_cents: z.number().int().min(0),
+      tier1_km: z.number().int().min(1).max(200).optional(),
+      tier1_per_km_cents: z.number().int().min(0).optional(),
+      tier2_per_km_cents: z.number().int().min(0).optional(),
       platform_fee_bps: z.number().int().min(0).max(10000).optional(),
       notes: z.string().max(200).nullable().optional(),
     }), req);
     const row = await adminTx(req, null, async (db) => {
       const cfg = await getMonetizationConfig(db);
       const bps = b.platform_fee_bps ?? cfg.commission_bps;
-      const created = await one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5) as id',
-        [b.base_fare_cents, b.included_distance_m, b.per_km_cents, bps, b.notes ?? null]);
+      const created = await one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8) as id',
+        [b.base_fare_cents, b.included_distance_m, b.per_km_cents, bps, b.notes ?? null,
+         b.tier1_km ?? 14, b.tier1_per_km_cents ?? b.per_km_cents, b.tier2_per_km_cents ?? 150]);
       if (bps !== cfg.commission_bps) {
         await saveMonetizationConfig(db, { commission_bps: bps },
           { actorId: req.user!.id, reason: 'Comissão ajustada na tarifa', action: 'monetization.commission_update' });
@@ -765,6 +800,9 @@ export function adminRoutes(app: FastifyInstance): void {
         base_fare_cents: z.number().int().positive(),
         included_distance_m: z.number().int().min(0),
         per_km_cents: z.number().int().min(0),
+        tier1_km: z.number().int().min(1).max(200).optional(),
+        tier1_per_km_cents: z.number().int().min(0).optional(),
+        tier2_per_km_cents: z.number().int().min(0).optional(),
         platform_fee_bps: z.number().int().min(0).max(10000).optional(),
       }).optional(),
     }), req);
@@ -800,12 +838,15 @@ export function adminRoutes(app: FastifyInstance): void {
         const cur = await one<Record<string, number>>(db, 'select * from public.pricing_settings where active');
         const bps = b.pricing.platform_fee_bps ?? Number(cur?.platform_fee_bps ?? 0);
         const changed = !cur || Number(cur.platform_fee_bps) !== bps
-          || ['base_fare_cents', 'included_distance_m', 'per_km_cents']
-            .some((f) => Number(cur[f]) !== b.pricing![f as keyof typeof b.pricing]);
+          || ['base_fare_cents', 'included_distance_m', 'per_km_cents', 'tier1_km', 'tier1_per_km_cents', 'tier2_per_km_cents']
+            .some((f) => b.pricing![f as keyof typeof b.pricing] !== undefined
+              && Number(cur[f]) !== b.pricing![f as keyof typeof b.pricing]);
         if (changed) {
-          await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5)',
+          await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8)',
             [b.pricing.base_fare_cents, b.pricing.included_distance_m, b.pricing.per_km_cents,
-             bps, 'Dinâmica do Super Admin']);
+             bps, 'Dinâmica do Super Admin', b.pricing.tier1_km ?? Number(cur?.tier1_km ?? 14),
+             b.pricing.tier1_per_km_cents ?? b.pricing.per_km_cents,
+             b.pricing.tier2_per_km_cents ?? Number(cur?.tier2_per_km_cents ?? 150)]);
         }
       }
       await query(db,
@@ -1032,8 +1073,24 @@ export function adminRoutes(app: FastifyInstance): void {
     return reply.code(201).send({ id: row?.id, link: inviteLink(token), token, expires_in_days: 7 });
   });
 
+  // Renovar devolve um token novo: quem só tem 'team' não pode renovar (nem
+  // revogar) convite de Super Admin ou com 'team' — capturaria a conta.
+  async function assertCanManageInvite(req: FastifyRequest, id: string): Promise<void> {
+    await adminTx(req, 'team', async (db) => {
+      const inv = await one<{ is_superadmin: boolean; permissions: string[] }>(db,
+        `select is_superadmin, permissions from public.admin_invites
+          where id = $1 and accepted_at is null`, [id]);
+      if (!inv) throw new ApiError(404, 'invite_not_found', 'Convite não encontrado.');
+      if ((inv.is_superadmin || inv.permissions.includes('team'))
+          && !await one(db, 'select 1 where public.is_superadmin()')) {
+        throw new ApiError(403, 'forbidden_permission', 'Somente o Super Admin gerencia este convite.');
+      }
+    });
+  }
+
   app.post('/admin/invites/:id/renew', admin, async (req) => {
     const id = uuidParam(req);
+    await assertCanManageInvite(req, id);
     const token = newToken();
     await adminTx(req, null, (db) => query(db, 'select public.admin_renew_invite($1, $2)', [id, sha256Hex(token)]));
     return { link: inviteLink(token), token, expires_in_days: 7 };
@@ -1041,6 +1098,7 @@ export function adminRoutes(app: FastifyInstance): void {
 
   app.delete('/admin/invites/:id', admin, async (req) => {
     const id = uuidParam(req);
+    await assertCanManageInvite(req, id);
     await adminTx(req, null, (db) => query(db, 'select public.admin_revoke_invite($1)', [id]));
     return { ok: true };
   });

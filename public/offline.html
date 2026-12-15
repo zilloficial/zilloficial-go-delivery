@@ -18,8 +18,8 @@
     <img src="/icons/icon-192.png" alt="GO Delivery" />
     <h1>Você está sem conexão</h1>
     <p>Verifique sua internet. O GO Delivery volta automaticamente quando a conexão retornar.</p>
-    <button onclick="location.reload()">Tentar novamente</button>
+    <button id="retry" type="button">Tentar novamente</button>
   </main>
-  <script>window.addEventListener('online', () => location.reload());</script>
+  <script src="/offline.js"></script>
 </body>
 </html>

@@ -12,13 +12,58 @@ function required(name: string): string {
   return v;
 }
 
+/** Trechos típicos de valor de exemplo (.env.example, tutoriais) — nunca um segredo real. */
+const PLACEHOLDER_MARKERS = [
+  'troque', 'change-me', 'changeme', 'placeholder', 'example', 'exemplo',
+  'seu-segredo', 'seu-codigo', 'your-secret', 'your-code', 'replace-me',
+  'substitua', 'defina-um', 'segredo-longo', 'codigo-longo', 'xxx', 'todo',
+];
+
+/**
+ * Segredo forte ou o servidor NÃO sobe (fail-closed): placeholder do
+ * .env.example ou menos de 32 caracteres é recusado na inicialização, em vez
+ * de assinar JWT / liberar o primeiro acesso do superadmin com valor
+ * conhecido ou fraco. A mensagem nunca inclui o valor.
+ */
+export function assertStrongSecret(name: string, value: string): string {
+  const lower = value.toLowerCase();
+  if (value.length < 32 || PLACEHOLDER_MARKERS.some((m) => lower.includes(m))
+      || /^(.)\1+$/.test(value)) {
+    throw new Error(
+      `${name} recusado: use um segredo aleatório de pelo menos 32 caracteres `
+      + '(não o placeholder do server/.env.example).');
+  }
+  return value;
+}
+
+function requiredSecret(name: string): string {
+  return assertStrongSecret(name, required(name));
+}
+
+/** Segredo opcional: ausente = recurso desligado; presente e fraco/placeholder = não sobe. */
+function optionalSecret(name: string): string {
+  const v = env(name);
+  return v ? assertStrongSecret(name, v) : '';
+}
+
+/**
+ * Origens do CORS. Sem APP_ALLOWED_ORIGINS, fail-closed: só o app em
+ * produção — nunca '*'. Para desenvolver local, liste as origens
+ * explicitamente (ex.: https://godelivery.shardweb.app,http://localhost:5173).
+ */
+export const DEFAULT_ALLOWED_ORIGINS = ['https://godelivery.shardweb.app'];
+export function parseAllowedOrigins(raw: string | undefined): string[] {
+  const list = (raw ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  return list.length ? list : [...DEFAULT_ALLOWED_ORIGINS];
+}
+
 export const config = {
   port: Number(env('PORT') ?? 3000),
   host: env('HOST') ?? '0.0.0.0',
   databaseUrl: required('DATABASE_URL'),
   databasePoolMax: Number(env('DATABASE_POOL_MAX') ?? 10),
-  jwtSecret: required('JWT_SECRET'),
-  allowedOrigins: (env('APP_ALLOWED_ORIGINS') ?? '*').split(',').map((s) => s.trim()).filter(Boolean),
+  jwtSecret: requiredSecret('JWT_SECRET'),
+  allowedOrigins: parseAllowedOrigins(env('APP_ALLOWED_ORIGINS')),
   uploadDir: path.resolve(env('UPLOAD_DIR') ?? path.join(__dirname, '..', 'uploads')),
   publicBaseUrl: env('PUBLIC_BASE_URL')?.replace(/\/$/, ''),
   // TODO(SMTP): sem servidor de e-mail na v1, a conta já nasce confirmada.
@@ -27,7 +72,7 @@ export const config = {
   requireEmailConfirmation: env('REQUIRE_EMAIL_CONFIRMATION') === 'true',
   publicAppUrl: (env('PUBLIC_APP_URL') ?? 'https://godelivery.shardweb.app').replace(/\/$/, ''),
   superadminEmail: env('SUPERADMIN_EMAIL') ?? '',
-  superadminSetupCode: env('SUPERADMIN_SETUP_CODE') ?? '',
+  superadminSetupCode: optionalSecret('SUPERADMIN_SETUP_CODE'),
 };
 
 export function asaasEnvironment(): 'sandbox' | 'production' {

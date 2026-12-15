@@ -71,6 +71,7 @@ export function priceWithZone(
     ...settings,
     base_fare_cents: zone.base_fare_cents ?? settings.base_fare_cents,
     per_km_cents: zone.per_km_cents ?? settings.per_km_cents,
+    tier1_per_km_cents: zone.per_km_cents ?? settings.tier1_per_km_cents,
   };
   const base = calculatePrice(distanceM, effective);
   const mult = Number(zone.multiplier_bps ?? 10000);

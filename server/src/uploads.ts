@@ -59,8 +59,16 @@ export function sanitizePath(raw: string): string {
 }
 
 export function diskPath(bucket: string, filePath: string): string {
-  const full = path.join(config.uploadDir, bucket, filePath);
-  if (!full.startsWith(path.join(config.uploadDir, bucket) + path.sep)) {
+  // Defesa em profundidade: caminhos vindos do banco (avatar_path/logo_path
+  // antigos) nunca podem escapar da pasta do bucket nem atravessar para a
+  // pasta de outro usuário com '..'.
+  if (!/^[a-z][a-z-]*$/.test(bucket)
+      || filePath.split('/').some((s) => !s || s === '.' || s === '..' || s.includes('\\'))) {
+    throw new ApiError(400, 'invalid_path', 'Caminho de arquivo inválido.');
+  }
+  const base = path.resolve(config.uploadDir, bucket);
+  const full = path.resolve(base, filePath);
+  if (!full.startsWith(base + path.sep)) {
     throw new ApiError(400, 'invalid_path', 'Caminho de arquivo inválido.');
   }
   return full;
@@ -73,7 +81,10 @@ export async function writeFileToDisk(bucket: string, filePath: string, buf: Buf
 }
 
 export async function removeFileFromDisk(bucket: string, filePath: string): Promise<void> {
-  await fs.promises.unlink(diskPath(bucket, filePath)).catch(() => undefined);
+  // Caminho legado inválido (ex.: com '..') é ignorado, nunca seguido.
+  let full: string;
+  try { full = diskPath(bucket, filePath); } catch { return; }
+  await fs.promises.unlink(full).catch(() => undefined);
 }
 
 export function generatedPath(ownerSegment: string, mime: string): string {

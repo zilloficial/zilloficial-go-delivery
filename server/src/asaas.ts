@@ -23,9 +23,18 @@ export async function asaas<T = Record<string, unknown>>(
       access_token: key,
     },
     body: init.body ? JSON.stringify(init.body) : undefined,
+    // Sem timeout, um gateway travado segura requisição/worker de dinheiro.
+    signal: AbortSignal.timeout(30_000),
   });
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as { errors?: Array<{ description?: string }> }) : {};
+  let data: { errors?: Array<{ description?: string }> } = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as typeof data;
+    } catch {
+      throw new ApiError(502, 'payment_provider_error', `Asaas: resposta inválida (HTTP ${res.status})`);
+    }
+  }
   if (!res.ok) {
     const desc = data?.errors?.[0]?.description ?? `HTTP ${res.status}`;
     throw new ApiError(502, 'payment_provider_error', `Asaas: ${desc}`);

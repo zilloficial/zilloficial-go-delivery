@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  centsToInput, feeCentsFor, parseMoneyToCents, pctFromBps, quoteCustomRecharge, tierFor,
+  centsToInput, feeCentsFor, parseMoneyToCents, pctFromBps, quoteCustomRecharge, ridesForBalance, tierFor,
   type RechargeTier,
 } from './monetization';
 
@@ -23,13 +23,35 @@ describe('taxa de recarga por faixas', () => {
     const small = quoteCustomRecharge(10000, tiers, true);
     const big = quoteCustomRecharge(100000, tiers, true);
     expect(small.fee_bps).toBeGreaterThan(big.fee_bps);
-    expect(small).toEqual({ credits_cents: 10000, fee_bps: 999, fee_cents: 999, total_cents: 10999 });
+    // Taxa embutida: paga 100, taxa 9,99 dentro, saldo 90,01.
+    expect(small).toEqual({ amount_cents: 10000, credits_cents: 9001, fee_bps: 999, fee_cents: 999, total_cents: 10000 });
     expect(big.total_cents).toBe(big.credits_cents + big.fee_cents);
   });
 
-  it('sem taxa ligada, total é só os créditos', () => {
+  it('sem taxa ligada, saldo é o valor inteiro', () => {
     expect(quoteCustomRecharge(10000, tiers, false))
-      .toEqual({ credits_cents: 10000, fee_bps: 0, fee_cents: 0, total_cents: 10000 });
+      .toEqual({ amount_cents: 10000, credits_cents: 10000, fee_bps: 0, fee_cents: 0, total_cents: 10000 });
+  });
+
+  it('tabela padrão embutida e corridas na tarifa de R$ 8', () => {
+    const table: Array<[number, number, number, number]> = [
+      // paga, taxa, saldo, corridas
+      [5000, 500, 4500, 5], [10000, 900, 9100, 11], [25000, 2000, 23000, 28],
+      [50000, 3500, 46500, 58], [100000, 6000, 94000, 117], [200000, 10000, 190000, 237],
+    ];
+    const std: RechargeTier[] = [
+      { min_cents: 2000, max_cents: 9999, fee_bps: 1000 },
+      { min_cents: 10000, max_cents: 24999, fee_bps: 900 },
+      { min_cents: 25000, max_cents: 49999, fee_bps: 800 },
+      { min_cents: 50000, max_cents: 99999, fee_bps: 700 },
+      { min_cents: 100000, max_cents: 199999, fee_bps: 600 },
+      { min_cents: 200000, max_cents: null, fee_bps: 500 },
+    ];
+    for (const [pay, fee, balance, rides] of table) {
+      const q = quoteCustomRecharge(pay, std, true);
+      expect(q).toMatchObject({ amount_cents: pay, fee_cents: fee, credits_cents: balance, total_cents: pay });
+      expect(ridesForBalance(q.credits_cents, 800)).toBe(rides);
+    }
   });
 
   it('arredonda a taxa em centavos', () => {
