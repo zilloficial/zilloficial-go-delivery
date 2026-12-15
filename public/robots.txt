@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /lojista
+Disallow: /entregador
+Disallow: /entrar
+Disallow: /recuperar-senha
+Disallow: /nova-senha
+Disallow: /cadastro/concluido
+Disallow: /app
+
+Sitemap: https://godelivery.shardweb.app/sitemap.xml

@@ -47,16 +47,17 @@ export default function Landing() {
   }, []);
 
   return (
-    <div className="min-h-dvh bg-white">
+    <div id="top" className="min-h-dvh bg-white">
       {/* NAV */}
       <header className="fixed inset-x-0 top-0 z-30">
         <div className="mx-auto mt-3 flex max-w-6xl items-center justify-between rounded-2xl bg-brand-black/70 px-4 py-2.5 backdrop-blur-xl md:mt-4 md:px-6">
           <Logo dark size={30} />
-          <nav className="hidden items-center gap-7 text-sm font-medium text-white/75 md:flex">
+          <nav aria-label="Seções da página" className="hidden items-center gap-7 text-sm font-medium text-white/75 md:flex">
             <a href="#como-funciona" className="hover:text-white">Como funciona</a>
             <a href="#lojistas" className="hover:text-white">Para lojistas</a>
             <a href="#entregadores" className="hover:text-white">Para entregadores</a>
             <a href="#precos" className="hover:text-white">Preços</a>
+            <a href="#faq" className="hover:text-white">Dúvidas</a>
           </nav>
           <div className="flex items-center gap-2">
             <Link to={ready ? '/app' : '/entrar'} className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 sm:block">Entrar</Link>
@@ -65,6 +66,7 @@ export default function Landing() {
         </div>
       </header>
 
+      <main>
       {/* HERO */}
       <section className="relative overflow-hidden bg-brand-black pb-20 pt-28 text-white md:pb-28 md:pt-36">
         <div className="pointer-events-none absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-brand-orange/25 blur-[120px]" />
@@ -97,7 +99,7 @@ export default function Landing() {
               <div className="absolute bottom-3 left-1/2 h-14 w-[86%] -translate-x-1/2 rounded-[50%] bg-[radial-gradient(ellipse_at_center,rgba(255,138,0,0.28),rgba(255,96,0,0.08)_55%,transparent_75%)] ring-1 ring-brand-orange/25" />
               <div className="absolute bottom-[18px] left-1/2 h-6 w-[50%] -translate-x-1/2 rounded-[50%] bg-black/80 blur-md" />
               <div className="absolute bottom-[22px] left-1/2 h-px w-[90%] -translate-x-1/2 bg-gradient-to-r from-transparent via-brand-orange/70 to-transparent" />
-              <Mascot art="scooter" ground={false} className="relative mx-auto h-[400px] md:h-[500px]" />
+              <Mascot art="scooter" ground={false} eager className="relative mx-auto h-[400px] md:h-[500px]" />
             </div>
             <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 }}
               className="glass absolute left-0 top-16 hidden rounded-2xl md:block px-4 py-3 text-brand-black shadow-soft">
@@ -126,7 +128,7 @@ export default function Landing() {
       </section>
 
       {/* COMO FUNCIONA */}
-      <section id="como-funciona" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+      <section id="como-funciona" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-20 md:py-28">
         <div className="flex items-end justify-between gap-6">
           <motion.div {...fade} className="max-w-2xl">
             <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Como funciona</p>
@@ -137,19 +139,19 @@ export default function Landing() {
         <div className="mt-12 grid gap-5 md:grid-cols-3">
           <Feature icon={<Smartphone className="h-6 w-6" />} title="Chame um motoboy" text="Informe o destino e veja na hora o valor calculado pela rota real das ruas, sem surpresas." />
           <Feature icon={<Radar className="h-6 w-6" />} title="Busca automática" text="Encontramos os entregadores mais próximos e ampliamos o raio aos poucos até alguém aceitar." />
-          <Feature icon={<MapPinned className="h-6 w-6" />} title="Acompanhe ao vivo" text="Veja o entregador no mapa, cada etapa com horário e confirmação da entrega por código ou foto." />
+          <Feature icon={<MapPinned className="h-6 w-6" />} title="Acompanhe ao vivo" text="Veja o entregador no mapa, cada etapa com horário e confirmação de cada parada pelo entregador." />
         </div>
       </section>
 
       {/* LOJISTAS */}
-      <section id="lojistas" className="bg-brand-bg py-20 md:py-28">
+      <section id="lojistas" className="scroll-mt-24 bg-brand-bg py-20 md:py-28">
         <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 md:grid-cols-2">
           <motion.div {...fade}>
             <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Para lojistas</p>
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Sua loja com entrega própria, sem frota própria</h2>
             <p className="mt-4 text-brand-muted">Restaurantes, farmácias, lojas, escritórios: qualquer estabelecimento pode chamar um motoboy quando precisar e pagar só pelo que usar.</p>
             <ul className="mt-6 space-y-3 text-sm">
-              {['Endereço da loja salvo como ponto de coleta', 'Várias entregas acontecendo ao mesmo tempo', 'Pagamento por Pix ou cartão', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
+              {['Endereço da loja salvo como ponto de coleta', 'Várias entregas acontecendo ao mesmo tempo', 'Pagamento por Pix, cartão ou créditos do app', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
                 <li key={t} className="flex items-center gap-2.5"><BadgeCheck className="h-5 w-5 text-brand-orange" />{t}</li>
               ))}
             </ul>
@@ -174,12 +176,12 @@ export default function Landing() {
       </section>
 
       {/* ENTREGADORES */}
-      <section id="entregadores" className="bg-brand-black py-20 text-white md:py-28">
+      <section id="entregadores" className="scroll-mt-24 bg-brand-black py-20 text-white md:py-28">
         <div className="mx-auto grid max-w-6xl gap-12 px-5 md:grid-cols-2">
           <motion.div {...fade}>
             <p className="text-sm font-bold uppercase tracking-wider text-brand-yellow">Para entregadores</p>
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Fique online quando quiser e ganhe por entrega</h2>
-            <p className="mt-4 text-white/65">Você vê quanto vai receber antes de aceitar. Os ganhos ficam na sua carteira e o repasse cai via Pix toda semana.</p>
+            <p className="mt-4 text-white/65">Você vê quanto vai receber antes de aceitar. O ganho fica disponível no seu saldo assim que você finaliza a entrega.</p>
             <Link to="/cadastro/entregador"><Button size="lg" className="mt-8">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
             <motion.div {...fade} className="mt-10 hidden md:block"><Mascot art="corrida" className="h-64" /></motion.div>
           </motion.div>
@@ -187,13 +189,13 @@ export default function Landing() {
             <StepItem n={1} title="Cadastre-se e envie seus documentos" text="CNH, documento da moto e uma selfie. Seus dados ficam em ambiente privado." />
             <StepItem n={2} title="Aguarde a verificação" text="Após a aprovação você já pode ficar online." />
             <StepItem n={3} title="Aceite entregas perto de você" text="Valor líquido, distância e rota aparecem antes do aceite." />
-            <StepItem n={4} title="Receba via Pix" text="Carteira digital com extrato detalhado e repasse semanal." />
+            <StepItem n={4} title="Ganho no saldo na hora" text="Finalizou, o valor já aparece no seu saldo, com extrato detalhado de cada entrega." />
           </div>
         </div>
       </section>
 
       {/* PREÇOS */}
-      <section id="precos" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
+      <section id="precos" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-20 md:py-28">
         <div className="flex items-end justify-center gap-6">
           <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="cupom" className="h-40 md:h-48" /></motion.div>
           <motion.div {...fade} className="max-w-2xl text-center sm:text-left">
@@ -216,11 +218,27 @@ export default function Landing() {
       </section>
 
       {/* VANTAGENS */}
-      <section className="mx-auto grid max-w-6xl gap-5 px-5 pb-20 md:grid-cols-4">
-        <Feature icon={<Clock className="h-6 w-6" />} title="Rápido" text="Busca por proximidade com raio progressivo." />
-        <Feature icon={<ShieldCheck className="h-6 w-6" />} title="Seguro" text="Documentos verificados e dados protegidos." />
-        <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix e cartão" text="Pagamento confirmado antes da busca." />
-        <Feature icon={<Wallet className="h-6 w-6" />} title="Sem mensalidade" text="Pague apenas pelas entregas feitas." />
+      <section aria-label="Vantagens" className="mx-auto max-w-6xl px-5 pb-20">
+        <div className="grid gap-5 md:grid-cols-4">
+          <motion.div {...fade} className="card flex items-center gap-5 p-6 md:col-span-2">
+            <Mascot art="rastreamento" className="h-28 shrink-0 sm:h-32" />
+            <div>
+              <h3 className="text-lg font-bold">Você vê tudo no mapa</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-brand-muted">Entregadores disponíveis, ocupados e offline em tempo real, rota traçada nas ruas e cada parada confirmada na ordem.</p>
+            </div>
+          </motion.div>
+          <Feature icon={<Clock className="h-6 w-6" />} title="Rápido" text="Busca por proximidade com raio progressivo: a chamada só toca para quem está disponível." />
+          <Feature icon={<ShieldCheck className="h-6 w-6" />} title="Seguro" text="Foto do rosto legível, documentos verificados e dados protegidos." />
+          <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix, cartão ou créditos" text="Pague do jeito que preferir, inclusive com saldo de créditos do app." />
+          <Feature icon={<Wallet className="h-6 w-6" />} title="Sem mensalidade" text="Pague apenas pelas entregas feitas, pelo preço da rota real." />
+          <motion.div {...fade} className="card flex items-center gap-5 p-6 md:col-span-2">
+            <Mascot art="estrela" className="h-28 shrink-0 sm:h-32" />
+            <div>
+              <h3 className="text-lg font-bold">Desafios para quem entrega</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-brand-muted">Metas com benefícios lançados pela plataforma: completou, o bônus cai no saldo do entregador.</p>
+            </div>
+          </motion.div>
+        </div>
       </section>
 
       <section className="mx-auto max-w-6xl px-5 pb-20">
@@ -231,6 +249,29 @@ export default function Landing() {
             <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-brand-muted">O tempo virou? Chame um motoboy da loja mesmo, sem sair no tempo e sem deixar o cliente esperando.</p>
           </div>
         </motion.div>
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="scroll-mt-24 mx-auto max-w-3xl px-5 pb-20">
+        <motion.div {...fade} className="text-center">
+          <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Dúvidas frequentes</p>
+          <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Perguntas e respostas</h2>
+        </motion.div>
+        <div className="mt-10 space-y-3">
+          {[
+            ['Quanto custa chamar um motoboy?', 'O valor é calculado pela rota real das ruas: tarifa mínima até a distância incluída e um valor por quilômetro adicional. Você vê o preço exato antes de confirmar a chamada, sem mensalidade.'],
+            ['Como pago a entrega?', 'Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.'],
+            ['Posso mandar várias entregas na mesma rota?', 'Sim. Monte a rota com paradas 01, 02, 03 na ordem que o motoboy deve seguir, desenhando no mapa ou pelos endereços. O preço considera o trajeto completo.'],
+            ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
+            ['Sou entregador. Quando recebo?', 'Assim que você finaliza a entrega, o ganho fica disponível no seu saldo, com extrato detalhado. Antes de aceitar, você vê valor, destino e paradas.'],
+            ['Preciso instalar algum aplicativo?', 'Não precisa baixar de loja de aplicativos: a GO Delivery roda no navegador e pode ser instalada na tela inicial do celular, com notificações de chamados.'],
+          ].map(([q, a]) => (
+            <motion.details key={q} {...fade} className="card group p-5">
+              <summary className="cursor-pointer list-none font-bold marker:hidden [&::-webkit-details-marker]:hidden">{q}</summary>
+              <p className="mt-2 text-sm leading-relaxed text-brand-muted">{a}</p>
+            </motion.details>
+          ))}
+        </div>
       </section>
 
       {/* CTA */}
@@ -248,15 +289,40 @@ export default function Landing() {
         </div>
       </section>
 
-      <footer className="border-t border-black/5">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 py-8 text-sm text-brand-muted md:flex-row">
-          <Logo size={26} />
-          <div className="flex gap-5">
-            <Link to="/termos" className="hover:text-brand-black">Termos de uso</Link>
-            <Link to="/privacidade" className="hover:text-brand-black">Privacidade</Link>
-            <Link to={ready ? '/app' : '/entrar'} className="hover:text-brand-black">Entrar</Link>
+      </main>
+      <footer className="border-t border-black/5 bg-brand-bg">
+        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 md:grid-cols-4">
+          <div>
+            <Logo size={30} />
+            <p className="mt-3 max-w-xs text-sm text-brand-muted">Você vende. A gente entrega. Motoboys sob demanda para o seu negócio, com preço pela rota real.</p>
           </div>
-          <p>© {new Date().getFullYear()} GO Delivery</p>
+          <nav aria-label="Produto">
+            <h3 className="text-sm font-bold uppercase tracking-wider">Produto</h3>
+            <ul className="mt-3 space-y-2 text-sm text-brand-muted">
+              <li><a href="#como-funciona" className="hover:text-brand-black">Como funciona</a></li>
+              <li><a href="#precos" className="hover:text-brand-black">Preços</a></li>
+              <li><a href="#faq" className="hover:text-brand-black">Dúvidas frequentes</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="Comece agora">
+            <h3 className="text-sm font-bold uppercase tracking-wider">Comece agora</h3>
+            <ul className="mt-3 space-y-2 text-sm text-brand-muted">
+              <li><Link to="/cadastro/lojista" className="hover:text-brand-black">Cadastrar minha loja</Link></li>
+              <li><Link to="/cadastro/entregador" className="hover:text-brand-black">Ser entregador</Link></li>
+              <li><Link to={ready ? '/app' : '/entrar'} className="hover:text-brand-black">Entrar</Link></li>
+            </ul>
+          </nav>
+          <nav aria-label="Legal">
+            <h3 className="text-sm font-bold uppercase tracking-wider">Legal</h3>
+            <ul className="mt-3 space-y-2 text-sm text-brand-muted">
+              <li><Link to="/termos" className="hover:text-brand-black">Termos de uso</Link></li>
+              <li><Link to="/privacidade" className="hover:text-brand-black">Privacidade</Link></li>
+              <li><a href="#top" className="hover:text-brand-black">Voltar ao topo</a></li>
+            </ul>
+          </nav>
+        </div>
+        <div className="border-t border-black/5">
+          <p className="mx-auto max-w-6xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GO Delivery. Todos os direitos reservados.</p>
         </div>
       </footer>
     </div>

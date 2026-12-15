@@ -45,7 +45,19 @@ export function Logo({ size = 32, withName = true, dark = false, className }: { 
 
 /** Mascote oficial (recorte do arquivo enviado, sem alterações no personagem).
  * Fixo, de pé sobre um chão (base/sombra sob os pés) — sem flutuar. */
-export function Mascot({ className, ground = true, art = 'original' }: { className?: string; ground?: boolean; art?: MascotArt }) {
+const MASCOT_ALT: Record<MascotArt, string> = {
+  original: 'Mascote GO Delivery', scooter: 'Mascote GO Delivery na scooter laranja',
+  acenando: 'Mascote GO Delivery acenando', encomenda: 'Mascote GO Delivery com encomenda',
+  comemoracao: 'Mascote GO Delivery comemorando', rastreamento: 'Mascote GO Delivery com rastreamento no mapa',
+  atendimento: 'Mascote GO Delivery no atendimento', coracao: 'Mascote GO Delivery com coração',
+  chuva: 'Mascote GO Delivery na chuva', cupom: 'Mascote GO Delivery com cupom',
+  natal: 'Mascote GO Delivery de Natal', pizza: 'Mascote GO Delivery com pizza',
+  mercado: 'Mascote GO Delivery com compras de mercado', 'bracos-cruzados': 'Mascote GO Delivery de braços cruzados',
+  estrela: 'Mascote GO Delivery com estrela', corrida: 'Mascote GO Delivery correndo para entregar',
+  'entregador-perfil': 'Mascote entregador GO Delivery na scooter',
+};
+
+export function Mascot({ className, ground = true, art = 'original', eager = false }: { className?: string; ground?: boolean; art?: MascotArt; eager?: boolean }) {
   // Classes de layout (margens, mx-auto, shrink) vão para o contêiner do chão;
   // o restante (altura etc.) fica na imagem.
   const parts = (className ?? '').split(/\s+/).filter(Boolean);
@@ -60,7 +72,8 @@ export function Mascot({ className, ground = true, art = 'original' }: { classNa
         </>
       )}
       <img
-        src={MASCOT_SRC[art]} alt="Mascote GO Delivery" draggable={false} loading="lazy"
+        src={MASCOT_SRC[art]} alt={MASCOT_ALT[art]} draggable={false} width={720} height={900}
+        loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'}
         className={cn('relative block select-none object-contain', imgClass)}
       />
     </span>

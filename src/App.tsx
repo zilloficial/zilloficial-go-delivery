@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
 import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole } from '@/components/layout';
@@ -8,6 +8,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PushPromptOnce } from '@/components/PushPrompt';
 import { CourierTrackingMount } from '@/components/CourierTrackingMount';
 import { isConfigured } from '@/lib/api';
+import { applyRouteMeta } from '@/lib/seo';
 import Landing from '@/pages/public/Landing';
 import { Privacy, Terms } from '@/pages/public/Legal';
 import { CheckEmail, ForgotPassword, Login, NotFound, ResetPassword } from '@/pages/public/Auth';
@@ -60,6 +61,7 @@ const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade'];
 
 function AppRoutes() {
   const { pathname } = useLocation();
+  useEffect(() => { applyRouteMeta(pathname); }, [pathname]);
   if (!isConfigured && !PUBLIC_WITHOUT_BACKEND.includes(pathname)) return <ConfigMissing />;
   return (
     <>
