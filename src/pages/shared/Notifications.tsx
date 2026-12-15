@@ -23,7 +23,7 @@ export default function Notifications() {
   };
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-3 pt-5 safe-top md:max-w-3xl md:px-8 lg:max-w-5xl">
+      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-3 safe-top [--safe-top-pad:1.25rem] md:max-w-3xl md:px-8 lg:max-w-5xl">
         <button onClick={() => nav(-1)} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-black text-white" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <div className="flex-1">
           <h1 className="text-2xl font-extrabold md:text-3xl">Notificações</h1>

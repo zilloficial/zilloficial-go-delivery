@@ -14,6 +14,7 @@
   body {
     @apply bg-white font-sans text-brand-black antialiased;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip; /* nada de rolagem lateral no celular */
   }
   h1, h2, h3, h4 { @apply font-display tracking-tight; }
   input, select, textarea { font-size: 16px; } /* evita zoom no iOS */
@@ -28,8 +29,15 @@
       placeholder:text-brand-muted/70 focus:border-brand-orange focus:bg-white focus:ring-4 focus:ring-brand-orange/15;
   }
   .text-gradient { @apply bg-go-gradient bg-clip-text text-transparent; }
-  .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.75rem); }
-  .safe-top { padding-top: max(env(safe-area-inset-top), 0.5rem); }
+}
+/* Safe-area do iPhone (PWA tela cheia, viewport-fit=cover): precisa ficar
+   na camada utilities, DEPOIS das utilidades geradas, senão um pt-5/p-3
+   qualquer sobrescreve e o conteúdo volta pra baixo da barra de status
+   (relógio/5G/bateria sobrepostos). O respiro normal de cada tela entra
+   pela variável --safe-top-pad/--safe-bottom-pad e SOMA com a safe area. */
+@layer utilities {
+  .safe-top { padding-top: calc(env(safe-area-inset-top, 0px) + var(--safe-top-pad, 0.75rem)); }
+  .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--safe-bottom-pad, 0.75rem)); }
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }

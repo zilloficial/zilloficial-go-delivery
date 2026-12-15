@@ -126,7 +126,7 @@ export default function CourierEarnings() {
 
   return (
     <div className="min-h-dvh bg-brand-black text-white">
-      <Page className="pt-5 safe-top">
+      <Page className="safe-top [--safe-top-pad:1.25rem]">
         {/* Card de saldo — estilo bancário, identidade GO */}
         <section className="relative overflow-hidden rounded-[2rem] bg-go-gradient p-5 text-brand-black shadow-lift md:p-7">
           <div aria-hidden className="absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/25 blur-2xl" />

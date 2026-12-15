@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Button } from './ui';
 import { markUpdateApplied, usePendingUpdateCount, usePublishedVersion } from '@/hooks/useAppVersion';
@@ -28,16 +28,43 @@ export function UpdateToast() {
     return () => window.removeEventListener('go:sw-update', onUpdate);
   }, []);
 
-  if (!published || !shouldNotifyUpdate(published)) return null;
   // Chave do aviso: o build publicado (ou a versão, em servidor antigo).
-  const noticeKey = published.build_id ?? published.version;
-  if (dismissed === noticeKey) return null;
-  // Já clicou em Atualizar para este build/versão: não avisa de novo,
-  // mesmo se o reload ainda cair num build em cache.
+  const noticeKey = published ? (published.build_id ?? published.version) : null;
+  let alreadyUpdated = false;
   try {
     const updatedTo = localStorage.getItem(UPDATED_KEY);
-    if (updatedTo && (updatedTo === noticeKey || compareVersions(updatedTo, published.version) >= 0)) return null;
+    alreadyUpdated = !!published && !!updatedTo
+      && (updatedTo === noticeKey || compareVersions(updatedTo, published.version) >= 0);
   } catch { /* sem storage */ }
+  // Já clicou em Atualizar para este build/versão: não avisa de novo,
+  // mesmo se o reload ainda cair num build em cache.
+  const visible = !!published && shouldNotifyUpdate(published)
+    && dismissed !== noticeKey && !alreadyUpdated;
+
+  // Publica a altura do banner numa variável CSS: cabeçalhos fixos
+  // (landing, mapa do motoboy, admin, offline) descem esse tanto e
+  // nada fica escondido atrás do aviso.
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const [bannerH, setBannerH] = useState(0);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!visible || !bannerRef.current) {
+      root.style.setProperty('--go-top-banner', '0px');
+      setBannerH(0);
+      return;
+    }
+    const el = bannerRef.current;
+    const apply = () => {
+      root.style.setProperty('--go-top-banner', `${el.offsetHeight}px`);
+      setBannerH(el.offsetHeight);
+    };
+    apply();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
+    ro?.observe(el);
+    return () => { ro?.disconnect(); root.style.setProperty('--go-top-banner', '0px'); };
+  }, [visible]);
+
+  if (!visible || !published || !noticeKey) return null;
 
   const dismiss = () => {
     try { sessionStorage.setItem(DISMISS_KEY, noticeKey); } catch { /* sem storage */ }
@@ -65,14 +92,22 @@ export function UpdateToast() {
     location.reload();
   };
 
+  // Fixo no topo, mas com um espaçador da mesma altura no fluxo: a tela
+  // começa abaixo do aviso (nada coberto) e o respiro superior soma a
+  // safe area do iPhone — nunca fica sob o relógio/5G/bateria.
   return (
-    <div className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-md items-start gap-3 rounded-2xl bg-brand-black p-3 pl-4 text-white shadow-2xl safe-top">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">Nova versão disponível (v{published.version}){pending > 1 ? ` · ${pending} atualizações` : ''}</p>
-        {published.notes && <p className="mt-0.5 line-clamp-2 text-xs text-white/70">{published.notes}</p>}
+    <>
+    <div aria-hidden style={{ height: bannerH }} />
+    <div ref={bannerRef} className="pointer-events-none fixed inset-x-0 top-0 z-[35] px-3 pb-2 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)]">
+      <div className="pointer-events-auto mx-auto flex max-w-md flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-brand-black p-3 pl-4 text-white shadow-2xl">
+        <div className="min-w-0 flex-1 basis-40">
+          <p className="text-sm font-semibold leading-snug">Nova versão disponível (v{published.version}){pending > 1 ? ` · ${pending} atualizações` : ''}</p>
+          {published.notes && <p className="mt-0.5 line-clamp-2 text-xs text-white/70">{published.notes}</p>}
+        </div>
+        <Button size="sm" className="order-3 h-11 w-full shrink-0 px-4 min-[400px]:order-none min-[400px]:w-auto" loading={updating} onClick={update}><RefreshCw className="h-4 w-4" />Atualizar</Button>
+        <button onClick={dismiss} aria-label="Agora não" className="order-2 -mr-1 grid h-11 w-11 shrink-0 min-[400px]:order-none place-items-center rounded-xl text-white/60 hover:bg-white/10 hover:text-white"><X className="h-5 w-5" /></button>
       </div>
-      <Button size="sm" loading={updating} onClick={update}><RefreshCw className="h-4 w-4" />Atualizar</Button>
-      <button onClick={dismiss} aria-label="Agora não" className="mt-1 text-white/60 hover:text-white"><X className="h-4 w-4" /></button>
     </div>
+    </>
   );
 }

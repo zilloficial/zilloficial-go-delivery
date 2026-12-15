@@ -60,7 +60,7 @@ export function OfflineBanner() {
     <AnimatePresence>
       {!online && (
         <motion.div initial={{ y: -60 }} animate={{ y: 0 }} exit={{ y: -60 }}
-          className="fixed inset-x-0 top-0 z-[60] flex items-center justify-center gap-2 bg-brand-black py-2.5 text-sm font-medium text-white safe-top">
+          className="fixed inset-x-0 top-[var(--go-top-banner,0px)] z-[60] flex items-center justify-center gap-2 bg-brand-black px-4 pb-2.5 text-center text-sm font-medium text-white safe-top [--safe-top-pad:0.625rem]">
           <WifiOff className="h-4 w-4 text-brand-yellow" /> Sem conexão — tentando reconectar…
         </motion.div>
       )}
@@ -123,16 +123,16 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
   return (
     <>
       <button onClick={() => setOpen(true)}
-        className={legacy ? "fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-brand-black px-4 py-2.5 text-sm font-semibold text-white shadow-2xl" : "mx-auto mt-4 flex items-center gap-2 rounded-full bg-brand-black px-4 py-2.5 text-sm font-semibold text-white shadow-lift"}>
+        className={legacy ? "fixed bottom-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] left-1/2 z-30 flex min-h-11 -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-brand-black px-4 py-2.5 text-sm font-semibold text-white shadow-2xl" : "mx-auto mt-4 flex items-center gap-2 rounded-full bg-brand-black px-4 py-2.5 text-sm font-semibold text-white shadow-lift"}>
         <Download className="h-4 w-4 text-brand-orange" /> Instalar aplicativo
       </button>
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] grid place-items-end bg-black/60 p-3 sm:place-items-center" role="dialog" aria-modal="true" aria-label="Como instalar o GO Delivery">
+            className="fixed inset-0 z-[70] grid place-items-end overflow-y-auto bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:place-items-center" role="dialog" aria-modal="true" aria-label="Como instalar o GO Delivery">
             <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
               className="relative w-full max-w-md rounded-3xl bg-brand-black p-5 pb-6 text-white shadow-2xl">
-              <button onClick={dismiss} className="absolute right-3 top-3 rounded-full bg-white/10 p-1.5 text-white/70" aria-label="Fechar"><X className="h-4 w-4" /></button>
+              <button onClick={dismiss} className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white/70" aria-label="Fechar"><X className="h-4 w-4" /></button>
               <div className="flex items-center gap-3 pr-8">
                 <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-go-gradient"><Download className="h-6 w-6 text-white" /></span>
                 <div>
@@ -216,7 +216,7 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
   const left = withBadge.slice(0, 2), right = withBadge.slice(2);
   const link = (i: NavItem) => (
     <NavLink key={i.to} to={i.to} end={i.end}
-      className={({ isActive }) => cn('flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
+      className={({ isActive }) => cn('flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
       {({ isActive }) => (<>
         <span className={cn('relative grid h-8 w-14 place-items-center rounded-full transition', isActive && 'bg-orange-100')}>
           {i.icon}
@@ -227,7 +227,7 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
     </NavLink>
   );
   return (
-    <nav className={cn('fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom',
+    <nav className={cn('fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom [--safe-bottom-pad:0.5rem]',
       items[0]?.to.startsWith('/lojista') && 'md:hidden')}>
       <div className="mx-auto flex max-w-xl items-end px-2 md:max-w-3xl">
         {left.map(link)}
@@ -259,7 +259,7 @@ export const courierAction = { to: '/entregador', label: 'Buscar entregas', icon
 
 export function PageHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   return (
-    <header className="mx-auto flex w-full max-w-xl items-center justify-between gap-3 px-5 pb-3 pt-5 safe-top md:max-w-3xl md:px-8 lg:max-w-5xl">
+    <header className="mx-auto flex w-full max-w-xl items-center justify-between gap-3 px-5 pb-3 safe-top [--safe-top-pad:1.25rem] md:max-w-3xl md:px-8 lg:max-w-5xl">
       <div>
         <h1 className="text-2xl font-bold">{title}</h1>
         {subtitle && <p className="text-sm text-brand-muted">{subtitle}</p>}

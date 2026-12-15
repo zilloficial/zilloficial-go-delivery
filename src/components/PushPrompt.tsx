@@ -43,7 +43,7 @@ export function PushPromptOnce() {
   };
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl safe-bottom sm:inset-x-auto sm:right-5 sm:mx-0">
+    <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-[70] mx-auto max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl sm:inset-x-auto sm:bottom-5 sm:right-5 sm:mx-0">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-orange">
           <BellRing className="h-5 w-5" />
@@ -60,7 +60,7 @@ export function PushPromptOnce() {
             Depois você liga e desliga quando quiser em Perfil › Notificações.
           </p>
         </div>
-        <button onClick={dismiss} aria-label="Agora não" className="shrink-0 rounded-full p-1 text-white/60 hover:text-white">
+        <button onClick={dismiss} aria-label="Agora não" className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-white/60 hover:bg-white/10 hover:text-white">
           <X className="h-5 w-5" />
         </button>
       </div>

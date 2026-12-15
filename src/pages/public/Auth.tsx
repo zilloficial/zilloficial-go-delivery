@@ -13,7 +13,7 @@ import { isValidEmail, passwordIssues } from '@/lib/format';
 export function AuthLayout({ title, subtitle, children, back = '/boas-vindas', mascot = 'atendimento' }: { title: string; subtitle?: string; children: ReactNode; back?: string; mascot?: MascotArt }) {
   return (
     <div className="min-h-dvh bg-white">
-      <div className="mx-auto w-full max-w-md px-6 pb-10 pt-5 safe-top md:max-w-lg md:pt-10">
+      <div className="mx-auto w-full max-w-md px-6 pb-10 safe-top [--safe-top-pad:1.25rem] md:max-w-lg md:[--safe-top-pad:2.5rem]">
         <div className="relative overflow-hidden rounded-[2rem] bg-brand-black p-5 text-white">
           <div aria-hidden className="absolute -right-8 -top-12 h-36 w-36 rounded-full bg-brand-orange/30 blur-2xl" />
           <div className="relative flex items-center justify-between">
@@ -38,7 +38,7 @@ export function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>
   return (
     <div className="relative">
       <Input type={show ? 'text' : 'password'} {...props} className="pr-12" />
-      <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-3 text-brand-muted" aria-label="Mostrar senha">
+      <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-xl text-brand-muted" aria-label="Mostrar senha">
         {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
       </button>
     </div>

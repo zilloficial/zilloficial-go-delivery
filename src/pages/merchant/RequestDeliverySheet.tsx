@@ -347,7 +347,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         </motion.div>
       </AnimatePresence>
       {general && <div className="mt-4"><Alert tone="red">{general}</Alert></div>}
-      <div className="sticky bottom-0 mt-6 flex gap-3 bg-white pt-2">
+      <div className="sticky bottom-0 mt-6 flex flex-wrap gap-3 bg-white pb-1 pt-2">
         {step > 0 && <Button variant="outline" size="lg" onClick={() => setStep((s) => s - 1)} disabled={creating}>Voltar</Button>}
         {step < 3 && <Button size="lg" block onClick={next}>Continuar</Button>}
         {step === 3 && (quote

@@ -44,7 +44,7 @@ function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: 
 
 function StepItem({ n, title, text }: { n: number; title: string; text: string }) {
   return (
-    <motion.div {...fade} className="flex gap-4">
+    <motion.div {...fade} className="flex gap-4 rounded-3xl border border-white/10 bg-white/[0.04] p-5">
       <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-go-gradient font-display font-bold text-white">{n}</div>
       <div>
         <h4 className="font-bold">{title}</h4>
@@ -95,8 +95,8 @@ export default function Landing() {
   return (
     <div id="top" className="min-h-dvh bg-white">
       {/* NAV */}
-      <header className="fixed inset-x-0 top-0 z-30">
-        <div className="mx-auto mt-3 flex max-w-6xl items-center justify-between rounded-2xl bg-brand-black/70 px-4 py-2.5 backdrop-blur-xl md:mt-4 md:px-6">
+      <header className="fixed inset-x-0 top-[var(--go-top-banner,0px)] z-30 px-3 sm:px-0">
+        <div className="mx-auto mt-[calc(env(safe-area-inset-top,0px)+0.75rem)] flex max-w-6xl xl:max-w-7xl items-center justify-between rounded-2xl bg-brand-black/70 px-4 py-2.5 backdrop-blur-xl md:mt-4 md:px-6">
           <Logo dark size={30} />
           <nav aria-label="Seções da página" className="hidden items-center gap-7 text-sm font-medium text-white/75 md:flex">
             <a href="#como-funciona" className="hover:text-white">Como funciona</a>
@@ -115,10 +115,10 @@ export default function Landing() {
 
       <main>
       {/* HERO */}
-      <section className="relative overflow-hidden bg-brand-black pb-20 pt-28 text-white md:pb-28 md:pt-36">
+      <section className="relative overflow-hidden bg-brand-black pb-20 pt-[calc(7rem+env(safe-area-inset-top,0px))] text-white md:pb-28 md:pt-[calc(9rem+env(safe-area-inset-top,0px))]">
         <div className="pointer-events-none absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-brand-orange/25 blur-[120px]" />
         <div className="pointer-events-none absolute -bottom-40 right-0 h-[460px] w-[460px] rounded-full bg-brand-yellow/15 blur-[120px]" />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-5 md:grid-cols-2">
+        <div className="relative mx-auto grid max-w-6xl xl:max-w-7xl items-center gap-10 px-5 md:grid-cols-2">
           <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
             <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-brand-yellow">
               <Zap className="h-3.5 w-3.5" /> Entregas sob demanda para o seu negócio
@@ -159,7 +159,7 @@ export default function Landing() {
       </section>
 
       {/* CATEGORIAS */}
-      <section className="mx-auto max-w-6xl px-5 pt-14 md:pt-20">
+      <section className="mx-auto max-w-6xl xl:max-w-7xl px-5 pt-14 md:pt-20">
         <div className="grid grid-cols-3 items-end gap-3 text-center sm:gap-6">
           {([
             ['pizza', 'Restaurantes e lanchonetes'],
@@ -176,7 +176,7 @@ export default function Landing() {
       </section>
 
       {/* COMO FUNCIONA */}
-      <section id="como-funciona" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-20 md:py-28">
+      <section id="como-funciona" className="scroll-mt-24 mx-auto max-w-6xl xl:max-w-7xl px-5 py-20 md:py-28">
         <div className="flex items-end justify-between gap-6">
           <motion.div {...fade} className="max-w-2xl">
             <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Como funciona</p>
@@ -193,7 +193,7 @@ export default function Landing() {
 
       {/* LOJISTAS */}
       <section id="lojistas" className="scroll-mt-24 bg-brand-bg py-20 md:py-28">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 md:grid-cols-2">
+        <div className="mx-auto grid max-w-6xl xl:max-w-7xl items-center gap-12 px-5 md:grid-cols-2">
           <motion.div {...fade}>
             <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Para lojistas</p>
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Sua loja com entrega própria, sem frota própria</h2>
@@ -207,7 +207,7 @@ export default function Landing() {
             </ul>
             <Link to="/cadastro/lojista"><Button size="lg" className="mt-8">Cadastrar minha loja <ArrowRight className="h-5 w-5" /></Button></Link>
           </motion.div>
-          <motion.div {...fade} className="card mx-auto w-full max-w-sm p-5">
+          <motion.div {...fade} className="card mx-auto w-full max-w-md p-6 lg:max-w-lg lg:p-8">
             <div className="flex items-center justify-between">
               <div><p className="text-xs text-brand-muted">Sua entrega</p><p className="font-bold">A caminho do destino</p></div>
               <span className="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-bold text-brand-orange">Ao vivo</span>
@@ -227,7 +227,7 @@ export default function Landing() {
 
       {/* ENTREGADORES */}
       <section id="entregadores" className="scroll-mt-24 bg-brand-black py-20 text-white md:py-28">
-        <div className="mx-auto grid max-w-6xl gap-12 px-5 md:grid-cols-2">
+        <div className="mx-auto grid max-w-6xl xl:max-w-7xl gap-12 px-5 md:grid-cols-2 lg:gap-16">
           <motion.div {...fade}>
             <p className="text-sm font-bold uppercase tracking-wider text-brand-yellow">Para entregadores</p>
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você entrega. Você ganha. 100% é seu!</h2>
@@ -286,19 +286,22 @@ export default function Landing() {
             </motion.div>
 
             <Link to="/cadastro/entregador"><Button size="lg" className="mt-8">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
-            <motion.div {...fade} className="mt-10 hidden md:block"><Mascot art="corrida" className="h-64" /></motion.div>
           </motion.div>
-          <div className="space-y-6">
+          <div className="flex flex-col gap-4">
             <StepItem n={1} title="Cadastre-se e envie seus documentos" text="CNH, documento da moto e uma selfie. Seus dados ficam em ambiente privado." />
             <StepItem n={2} title="Aguarde a verificação" text="Cadastro gratuito. Após a aprovação, com a assinatura ativa (ou no período grátis), você já pode ficar online e receber chamados." />
             <StepItem n={3} title="Aceite entregas perto de você" text="Valor integral do frete, distância e rota aparecem antes do aceite — sem comissão por corrida." />
             <StepItem n={4} title="Ganho no saldo na hora" text="Finalizou, o valor já aparece no seu saldo, com extrato detalhado de cada entrega." />
+            <motion.div {...fade} className="relative mt-4 hidden flex-1 items-end justify-center md:flex">
+              <div aria-hidden className="pointer-events-none absolute bottom-6 h-56 w-56 rounded-full bg-brand-orange/25 blur-3xl" />
+              <Mascot art="corrida" className="relative h-72 lg:h-80" />
+            </motion.div>
           </div>
         </div>
       </section>
 
       {/* PREÇOS */}
-      <section id="precos" className="scroll-mt-24 mx-auto max-w-6xl px-5 py-20 md:py-28">
+      <section id="precos" className="scroll-mt-24 mx-auto max-w-6xl xl:max-w-7xl px-5 py-20 md:py-28">
         <div className="flex items-end justify-center gap-6">
           <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="cupom" className="h-40 md:h-48" /></motion.div>
           <motion.div {...fade} className="max-w-2xl text-center sm:text-left">
@@ -307,7 +310,7 @@ export default function Landing() {
             <p className="mt-3 text-brand-muted">O valor é calculado no servidor pela rota nas ruas, nunca em linha reta. Pague com Pix, cartão ou créditos do app.</p>
           </motion.div>
         </div>
-        <div className="mx-auto mt-12 grid max-w-4xl gap-5 sm:grid-cols-3">
+        <div className="mx-auto mt-12 grid max-w-4xl gap-5 sm:grid-cols-3 xl:max-w-5xl">
           <Price
             label={`Até ${kmLabel(tariff.included_distance_m / 1000)} km`}
             value={brl(tariff.base_fare_cents)}
@@ -324,7 +327,7 @@ export default function Landing() {
             note="por km iniciado"
           />
         </div>
-        <motion.div {...fade} className="card mx-auto mt-5 max-w-4xl p-5">
+        <motion.div {...fade} className="card mx-auto mt-5 max-w-4xl p-5 xl:max-w-5xl">
           <p className="text-center text-sm font-bold">Exemplos pela rota real</p>
           <div className="mt-3 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
             {[5, 10, 14, 20].map((km) => (
@@ -345,7 +348,7 @@ export default function Landing() {
 
       {/* CRÉDITOS DO LOJISTA — taxa embutida nos pacotes */}
       <section id="creditos" className="scroll-mt-24 bg-brand-bg py-20 md:py-28">
-        <div className="mx-auto max-w-6xl px-5">
+        <div className="mx-auto max-w-6xl xl:max-w-7xl px-5">
           <div className="flex items-end justify-center gap-6">
             <motion.div {...fade} className="max-w-2xl text-center sm:text-left">
               <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Créditos para lojista</p>
@@ -359,7 +362,7 @@ export default function Landing() {
             <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="comemoracao" className="h-40 md:h-48" /></motion.div>
           </div>
 
-          <motion.div {...fade} className="card mx-auto mt-12 max-w-4xl overflow-hidden p-0">
+          <motion.div {...fade} className="card mx-auto mt-12 max-w-4xl overflow-hidden p-0 xl:max-w-5xl">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
                 <thead>
@@ -399,7 +402,7 @@ export default function Landing() {
             </div>
           </motion.div>
 
-          <motion.div {...fade} className="mx-auto mt-5 grid max-w-4xl gap-5 sm:grid-cols-3">
+          <motion.div {...fade} className="mx-auto mt-5 grid max-w-4xl gap-5 sm:grid-cols-3 xl:max-w-5xl">
             <div className="card p-5 text-center">
               <p className="font-display text-2xl font-extrabold">Recarga personalizada</p>
               <p className="mt-1 text-sm text-brand-muted">
@@ -427,7 +430,7 @@ export default function Landing() {
       </section>
 
       {/* VANTAGENS */}
-      <section aria-label="Vantagens" className="mx-auto max-w-6xl px-5 pb-20">
+      <section aria-label="Vantagens" className="mx-auto max-w-6xl xl:max-w-7xl px-5 pb-20">
         <div className="grid gap-5 sm:grid-cols-2 md:auto-rows-fr md:grid-cols-4">
           <motion.div {...fade} className="card flex h-full min-h-[13rem] flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:col-span-2">
             <Mascot art="rastreamento" className="h-36 shrink-0 sm:h-44" />
@@ -452,7 +455,7 @@ export default function Landing() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-5 pb-20">
+      <section className="mx-auto max-w-6xl xl:max-w-7xl px-5 pb-20">
         <motion.div {...fade} className="card flex flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:gap-10">
           <Mascot art="chuva" className="h-36 shrink-0 sm:h-48" />
           <div className="min-w-0 flex-1">
@@ -496,7 +499,7 @@ export default function Landing() {
 
       {/* CTA */}
       <section className="px-5 pb-20">
-        <div className="relative mx-auto flex max-w-6xl items-center gap-8 overflow-hidden rounded-[2rem] bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left">
+        <div className="relative mx-auto flex max-w-6xl xl:max-w-7xl items-center justify-between gap-8 overflow-hidden rounded-[2rem] bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left lg:px-16">
           <div className="hidden shrink-0 md:block"><Mascot art="acenando" className="h-64" /></div>
           <div className="mx-auto md:mx-0">
           <h2 className="text-3xl font-extrabold md:text-4xl">Vamos mais longe juntos.</h2>
@@ -511,7 +514,7 @@ export default function Landing() {
 
       </main>
       <footer className="border-t border-black/5 bg-brand-bg">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 md:grid-cols-4">
+        <div className="mx-auto grid max-w-6xl xl:max-w-7xl gap-10 px-5 py-12 md:grid-cols-4">
           <div>
             <Logo size={30} />
             <p className="mt-3 max-w-xs text-sm text-brand-muted">Você vende. A gente entrega. Motoboys sob demanda para o seu negócio, com preço pela rota real.</p>
@@ -543,7 +546,7 @@ export default function Landing() {
           </nav>
         </div>
         <div className="border-t border-black/5">
-          <p className="mx-auto max-w-6xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GO Delivery. Todos os direitos reservados.</p>
+          <p className="mx-auto max-w-6xl xl:max-w-7xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GO Delivery. Todos os direitos reservados.</p>
         </div>
       </footer>
     </div>

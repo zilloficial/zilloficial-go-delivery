@@ -141,11 +141,11 @@ export default function App() {
       <AuthProvider>
         <MapsProvider>
           <OfflineBanner />
+          <UpdateToast />
           <AppRoutes />
 
           <InstallPrompt legacy />
           <PushPromptOnce />
-          <UpdateToast />
         </MapsProvider>
       </AuthProvider>
       </ErrorBoundary>

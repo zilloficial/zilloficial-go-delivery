@@ -1137,7 +1137,7 @@ function ConfigTab() {
       </Card>
 
       {pending && (
-        <div className="fixed inset-0 z-50 grid place-items-end bg-black/60 p-3 sm:place-items-center"
+        <div className="fixed inset-0 z-50 grid place-items-end overflow-y-auto bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:place-items-center"
           role="dialog" aria-modal="true" aria-label="Confirmar troca de modelo">
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl">
             <h3 className="font-display text-xl font-extrabold">Trocar para {pending.title}?</h3>

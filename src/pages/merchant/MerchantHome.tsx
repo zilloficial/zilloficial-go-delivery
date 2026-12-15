@@ -57,7 +57,7 @@ export default function MerchantHome() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex max-w-xl items-center justify-between px-5 pb-3 pt-4 safe-top md:max-w-7xl md:px-8">
+      <header className="mx-auto flex max-w-xl items-center justify-between px-5 pb-3 safe-top [--safe-top-pad:1rem] md:max-w-7xl md:px-8">
         <div className="flex items-center gap-3">
           <Avatar url={publicUrl('merchant-logos', merchant?.logo_path)} name={merchant?.trade_name ?? profile?.full_name} />
           <div>

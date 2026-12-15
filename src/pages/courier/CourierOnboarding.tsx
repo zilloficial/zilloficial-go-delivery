@@ -33,7 +33,7 @@ function FileBox({ label, done, onFile, accept = 'image/*', capture }: { label: 
 export function StatusScreen({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children?: ReactNode }) {
   const { signOut } = useAuth();
   return (
-    <div className="flex min-h-dvh flex-col bg-white px-6 pt-6 safe-top">
+    <div className="flex min-h-dvh flex-col bg-white px-6 safe-top [--safe-top-pad:1.5rem]">
       <div className="mx-auto flex w-full max-w-md items-center justify-between md:max-w-2xl"><Logo size={28} />
         <button onClick={signOut} className="flex items-center gap-1 text-sm text-brand-muted"><LogOut className="h-4 w-4" />Sair</button></div>
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col md:max-w-2xl items-center justify-center pb-16 text-center">
@@ -164,7 +164,7 @@ export default function CourierOnboarding() {
   const titles = ['Fotos', 'Documentos', 'Sua moto', 'Chave Pix'];
   return (
     <div className="min-h-dvh bg-white">
-      <div className="mx-auto w-full max-w-md px-6 pb-10 pt-6 safe-top md:max-w-2xl md:px-8">
+      <div className="mx-auto w-full max-w-md px-6 pb-10 safe-top [--safe-top-pad:1.5rem] md:max-w-2xl md:px-8">
         <div className="flex items-center justify-between rounded-[2rem] bg-brand-black p-5 text-white">
           <div>
             <Logo size={26} dark />

@@ -51,7 +51,7 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
       : offer.dropoff_district;
   return (
     <motion.div initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: 'spring', damping: 26 }}
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[92dvh] max-w-xl overflow-y-auto rounded-t-[2rem] bg-white p-5 md:max-w-2xl md:p-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom">
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)] max-w-xl overflow-y-auto rounded-t-[2rem] bg-white px-5 pt-5 md:max-w-2xl md:px-7 md:pt-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom [--safe-bottom-pad:1.25rem]">
       <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-[2rem] bg-brand-black px-5 py-3 text-white">
         <p className="font-display text-base font-extrabold uppercase tracking-wide">Nova entrega</p>
         <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-sm font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>
@@ -228,7 +228,7 @@ export default function CourierHome() {
         </MapView>
 
       {/* cabeçalho flutuante */}
-      <div className="absolute inset-x-0 top-0 z-10 mx-auto flex w-full max-w-xl items-center gap-3 p-4 md:max-w-3xl md:p-6 lg:max-w-5xl safe-top">
+      <div className="absolute inset-x-0 top-[var(--go-top-banner,0px)] z-10 mx-auto flex w-full max-w-xl items-center gap-3 px-4 pb-4 md:max-w-3xl md:px-6 md:pb-6 lg:max-w-5xl safe-top [--safe-top-pad:1rem] md:[--safe-top-pad:1.5rem]">
         <div className="glass flex flex-1 items-center gap-3 rounded-2xl p-2 pr-4 shadow-soft">
           <Avatar url={avatarUrl} name={profile?.full_name} size={42} />
           <div className="min-w-0 flex-1">
@@ -245,11 +245,11 @@ export default function CourierHome() {
         <NotificationBell to="/entregador/notificacoes" />
       </div>
 
-      <div className="absolute right-4 top-24 z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
+      <div className="absolute right-4 top-[calc(var(--go-top-banner,0px)+6rem)] z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
 
       {/* painel inferior recolhível: minimizado, o mapa fica inteiro e a
           oferta continua aparecendo por cima (OfferCard, z-40) */}
-      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto pb-24' : 'pb-20'}`}>
+      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto pb-[calc(env(safe-area-inset-bottom,0px)+7rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6rem)]'}`}>
         <button type="button" onClick={togglePanel} aria-expanded={panelOpen}
           aria-label={panelOpen ? 'Minimizar painel e ver o mapa inteiro' : 'Expandir painel'}
           className="mx-auto flex w-full flex-col items-center gap-0.5 py-1.5 text-brand-muted">

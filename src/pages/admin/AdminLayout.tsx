@@ -40,7 +40,7 @@ export default function AdminLayout() {
       aria-label={sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
       aria-expanded={!sidebarCollapsed}
       title={sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
-      className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white">
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white">
       {sidebarCollapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
     </button>
   );
@@ -86,7 +86,7 @@ export default function AdminLayout() {
     <NavLink key={n.to} to={n.to} end={n.to === '/admin'}
       aria-label={collapsed ? n.label : undefined}
       title={collapsed ? n.label : undefined}
-      className={({ isActive }) => cn('relative flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',
+      className={({ isActive }) => cn('relative flex min-h-11 items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',
         collapsed && 'justify-center px-0',
         mobile ? (isActive ? 'bg-brand-orange text-white' : 'bg-white/10 text-white/80')
           : (isActive ? 'bg-go-gradient text-white shadow-lift' : 'text-white/70 hover:bg-white/5 hover:text-white'))}>
@@ -99,7 +99,7 @@ export default function AdminLayout() {
   };
   return (
     <div className="min-h-dvh bg-brand-bg lg:flex">
-      <aside className={cn('sticky top-3 m-3 mr-0 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col rounded-[2rem] bg-brand-black p-4 text-white shadow-soft transition-[width] duration-200 lg:flex',
+      <aside className={cn('sticky top-[calc(var(--go-top-banner,0px)+0.75rem)] m-3 mr-0 hidden h-[calc(100dvh-var(--go-top-banner,0px)-1.5rem)] shrink-0 flex-col rounded-[2rem] bg-brand-black p-4 text-white shadow-soft transition-[width] duration-200 lg:flex',
         sidebarCollapsed ? 'w-[4.5rem] items-center px-2' : 'w-64')}>
         {sidebarCollapsed ? (
           <div className="flex flex-col items-center gap-3">
@@ -124,14 +124,14 @@ export default function AdminLayout() {
           </button>
         </div>
       </aside>
-      <div className="sticky top-0 z-20 bg-brand-black px-4 pb-3 pt-3 text-white lg:hidden safe-top">
+      <div className="sticky top-[var(--go-top-banner,0px)] z-20 bg-brand-black px-4 pb-3 text-white lg:hidden safe-top [--safe-top-pad:0.75rem]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">{toggleSidebar}<Logo dark size={26} /></div>
-          <button onClick={signOut} aria-label="Sair"><LogOut className="h-5 w-5 text-white/70" /></button>
+          <button onClick={signOut} aria-label="Sair" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-white/10"><LogOut className="h-5 w-5 text-white/70" /></button>
         </div>
         {!sidebarCollapsed && <nav className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">{items.map((n) => link(n, true))}</nav>}
       </div>
-      <main className="min-w-0 flex-1 p-4 pb-16 md:p-8 xl:p-10">
+      <main className="min-w-0 flex-1 p-4 pb-[calc(env(safe-area-inset-bottom,0px)+4rem)] md:p-8 xl:p-10">
         <Outlet />
       </main>
     </div>

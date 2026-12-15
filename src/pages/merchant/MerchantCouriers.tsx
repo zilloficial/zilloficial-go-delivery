@@ -87,8 +87,8 @@ export default function MerchantCouriers() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-3 pt-4 safe-top md:max-w-7xl md:px-8">
-        <Link to="/lojista" aria-label="Voltar" className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-bg"><ChevronLeft className="h-5 w-5" /></Link>
+      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-3 safe-top [--safe-top-pad:1rem] md:max-w-7xl md:px-8">
+        <Link to="/lojista" aria-label="Voltar" className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-bg"><ChevronLeft className="h-5 w-5" /></Link>
         <div>
           <h1 className="font-display text-xl font-extrabold leading-tight">Entregadores</h1>
           <p className="text-xs text-brand-muted">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza em tempo real</p>
@@ -122,7 +122,7 @@ export default function MerchantCouriers() {
             {fullscreen ? 'Sair' : 'Tela cheia'}
           </button>
           {fullscreen && (
-            <div className="absolute inset-x-3 bottom-3 safe-bottom mx-auto flex max-w-2xl items-center gap-3 rounded-[1.75rem] bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
+            <div className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] mx-auto flex max-w-2xl items-center gap-3 rounded-[1.75rem] bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
               <div className="min-w-0 flex-1 px-2">
                 <p className="truncate font-display font-extrabold">{available.length} disponível{available.length === 1 ? '' : 'is'} · {busy.length} ocupado{busy.length === 1 ? '' : 's'} · {offline} offline</p>
                 <p className="truncate text-xs text-white/60">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza em tempo real</p>
