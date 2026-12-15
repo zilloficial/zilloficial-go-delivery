@@ -41,15 +41,15 @@ console.log('Gestão de cadastros OK');
 
 const publicVersion = async () => (await (await fetch('http://127.0.0.1:3999/app-version')).json()).version;
 assert.equal(await publicVersion(),'1.0.0');
-await post('/admin/app-release/preview',{version:'1.1.1'},admin);
+await post('/admin/app-release/preview',{version:'1.1.1',build_id:'stable-previous'},admin);
 await post('/admin/app-release/publish',{},admin);
 assert.equal(await publicVersion(),'1.1.1');
 const state=await fetch('http://127.0.0.1:3999/admin/app-release',{headers:{Authorization:'Bearer '+admin}});
 assert.equal((await state.json()).release.published_version,'1.1.1');
 assert.equal(await publicVersion(),'1.1.1');
-await post('/admin/app-release/publish-next',{app_version:'1.3.0'},admin);
+await post('/admin/app-release/publish-next',{app_version:'1.3.0',build_id:'review-current'},admin);
 assert.equal(await publicVersion(),'1.3.0');
-await post('/admin/app-release/publish-next',{app_version:'1.3.0'},admin,undefined,'',409);
+await post('/admin/app-release/publish-next',{app_version:'1.3.0',build_id:'review-current'},admin,undefined,'',409);
 
 const api='http://127.0.0.1:3999';
 async function send(method,path,token,body,expected=200){
@@ -102,5 +102,6 @@ await send('POST','/admin/app-release/rollback',shop,back,403);
 await send('POST','/admin/app-release/rollback',admin,back);
 assert.equal(await publicVersion(),'1.1.1');
 assert.equal((await store()).document_status,'legacy');
+assert.equal((await (await fetch(api+'/app-version')).json()).build_id,'stable-previous');
 await send('POST','/admin/app-release/rollback',admin,back,409);
 console.log('Documentos e reversão OK');
