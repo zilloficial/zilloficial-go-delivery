@@ -40,7 +40,7 @@ r = await call('GET', '/admin/me', undefined, sa);
 ok(r.data.admin?.is_superadmin === true && r.data.admin.permissions.length === 11 && r.data.admin.permissions.includes('releases') && !r.data.admin.permissions.includes('promotions'), 'superadmin com as 11 áreas (sem promoções/banners, com versão do app)', r);
 
 // ---- convite da equipe por link
-r = await call('POST', '/admin/invites', { email: 'ops@teste.dev', full_name: 'Operador Teste', permissions: ['couriers', 'deliveries'] }, sa);
+r = await call('POST', '/admin/invites', { email: 'ops@teste.dev', full_name: 'Operador Teste', permissions: ['couriers', 'deliveries', 'releases'] }, sa);
 ok(r.status === 201 && r.data.link.startsWith('https://godelivery.shardweb.app/admin/convite/'), 'convite gera link para enviar', r);
 const token = r.data.token;
 r = await call('GET', `/admin/invites/by-token/${token}`);
@@ -108,6 +108,12 @@ r = await call('POST', `/admin/merchants/${me.data.user.id}/logo/replace`, undef
 ok(r.status === 403, 'operador sem área lojistas não substitui logo', r);
 r = await call('POST', `/admin/merchants/${me.data.user.id}/logo/replace`, undefined, sa, docForm());
 ok(r.status === 200 && r.data.path, 'superadmin substitui a logo do lojista', r);
+r = await call('POST', `/admin/merchants/${me.data.user.id}/documents/cnpj/replace`, undefined, ops, docForm());
+ok(r.status === 403, 'operador sem área lojistas não substitui documento da loja', r);
+r = await call('POST', `/admin/merchants/${me.data.user.id}/documents/cnpj/replace`, undefined, sa, docForm());
+ok(r.status === 200 && r.data.path, 'superadmin substitui documento da loja', r);
+r = await call('GET', `/admin/merchants/${me.data.user.id}/documents`, undefined, sa);
+ok(r.data.documents?.some((d) => d.doc_type === 'cnpj' && d.mime), 'documentos da loja vêm com tipo para a galeria', r);
 r = await call('GET', '/admin/audit', undefined, sa);
 ok(r.data.logs?.some((l) => l.action === 'admin.replace_document') && r.data.logs?.some((l) => l.action === 'admin.replace_logo'),
   'auditoria registra as substituições de arquivo', r.data.logs?.slice(0, 3));
@@ -116,7 +122,7 @@ ok(r.data.logs?.some((l) => l.action === 'admin.replace_document') && r.data.log
 r = await call('GET', '/app-version');
 ok(r.status === 200 && r.data.version === '1.0.0', 'versão publicada inicial é 1.0.0', r);
 r = await call('GET', '/admin/app-release', undefined, ops);
-ok(r.status === 403, 'operador sem a área de versão é barrado', r);
+ok(r.status === 403, 'equipe com permissão releases (não superadmin) não vê o estado da versão', r);
 r = await call('GET', '/admin/app-release', undefined, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.0.0' && r.data.release.preview_version === null, 'superadmin vê o estado da versão', r);
 r = await call('POST', '/admin/app-release/publish', {}, sa);
@@ -130,7 +136,7 @@ ok(r.status === 200 && r.data.release.preview_version === '1.1.0' && r.data.rele
 r = await call('GET', '/app-version');
 ok(r.data.version === '1.0.0', 'usuário continua na versão antiga durante a preparação', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.1.0' }, ops);
-ok(r.status === 403, 'operador sem a área de versão não atualiza em um clique', r);
+ok(r.status === 403, 'equipe com permissão releases (não superadmin) não atualiza em um clique', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0' }, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.3.0' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'botão Atualizar publica exatamente a versão implantada (1.0.0 -> 1.3.0, sem inflar)', r);
 r = await call('GET', '/app-version');

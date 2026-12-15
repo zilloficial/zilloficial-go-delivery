@@ -11,7 +11,7 @@ import { parseBody } from './helpers';
  * Publicação de versão do aplicativo (botão "Publicar versão" do painel).
  *
  * - GET  /app-version              público: versão liberada aos usuários.
- * - GET  /admin/app-release        equipe (permissão 'releases'): estado completo.
+ * - GET  /admin/app-release        somente Super Admin: estado completo.
  * - POST /admin/app-release/preview prepara/atualiza (ou limpa, com version=null)
  *                                  a versão em preparação — só a equipe vê.
  * - POST /admin/app-release/publish promove a preparação a publicada e registra
@@ -58,9 +58,10 @@ const SELECT_STATE = `
 
 function adminTx<T>(req: FastifyRequest, fn: (db: PoolClient) => Promise<T>): Promise<T> {
   return tx(req.user!.id, async (db) => {
-    await query(db, `select public.require_admin('releases')`);
-    if (req.method==='POST' && !await one(db,'select 1 where public.is_superadmin()'))
-      throw new ApiError(403,'forbidden','Somente o Super Admin pode alterar a versão.');
+    // Estado e publicação da versão são exclusivos do Super Admin
+    // (aba Admin › Versão do app); equipe com permissão 'releases' não acessa.
+    if (!await one(db,'select 1 where public.is_superadmin()'))
+      throw new ApiError(403,'forbidden','Somente o Super Admin pode ver e atualizar a versão do app.');
     return fn(db);
   });
 }

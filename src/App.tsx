@@ -41,6 +41,7 @@ const AdminSettings = lazy(() => import('@/pages/admin/AdminSystem').then((m) =>
 const AdminTeam = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
 const AdminAudit = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
 const RequirePerm = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
+const RequireSuperAdmin = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequireSuperAdmin })));
 
 const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade'];
 
@@ -95,7 +96,7 @@ function AppRoutes() {
             <Route path="/admin/equipe" element={<RequirePerm perm="team"><AdminTeam /></RequirePerm>} />
             <Route path="/admin/auditoria" element={<RequirePerm perm="audit"><AdminAudit /></RequirePerm>} />
             <Route path="/admin/atualizacoes" element={<Releases />} />
-            <Route path="/admin/versao" element={<RequirePerm perm="releases"><AdminRelease /></RequirePerm>} />
+            <Route path="/admin/versao" element={<RequireSuperAdmin><AdminRelease /></RequireSuperAdmin>} />
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />

@@ -309,8 +309,10 @@ export function adminRoutes(app: FastifyInstance): void {
   app.get('/admin/couriers/:id/documents', admin, async (req) => {
     const id = uuidParam(req);
     return { documents: await adminTx(req, 'couriers', (db) => query(db,
-      `select doc_type, storage_path, cnh_expires_at, status, created_at from public.courier_documents
-       where courier_id = $1 and (new_review or not public.go_documents_live()) order by created_at desc`, [id])) };
+      `select d.doc_type, d.storage_path, d.cnh_expires_at, d.status, d.created_at, f.mime, f.size
+         from public.courier_documents d
+         left join public.files f on f.bucket = 'courier-documents' and f.path = d.storage_path
+        where d.courier_id = $1 and (d.new_review or not public.go_documents_live()) order by d.created_at desc`, [id])) };
   });
 
   app.post('/admin/couriers/:id/decision', admin, async (req) => {
@@ -322,7 +324,11 @@ export function adminRoutes(app: FastifyInstance): void {
 
   // ------------------------------------------------------------ lojistas
   app.get('/admin/merchants/:id/documents',admin,async req=>({
-    documents:await adminTx(req,'merchants',db=>query(db,'select doc_type,storage_path from public.merchant_documents where merchant_id=$1',[uuidParam(req)]))
+    documents:await adminTx(req,'merchants',db=>query(db,
+      `select d.doc_type, d.storage_path, f.mime, f.size, f.created_at
+         from public.merchant_documents d
+         left join public.files f on f.bucket = 'merchant-documents' and f.path = d.storage_path
+        where d.merchant_id = $1 order by d.doc_type`,[uuidParam(req)]))
   }));
   app.post('/admin/merchants/:id/decision',admin,async req=>{
     const id=uuidParam(req);
@@ -399,6 +405,42 @@ export function adminRoutes(app: FastifyInstance): void {
       if (old && old !== newPath) await removeFileFromDisk('courier-documents', old);
     } catch (e) {
       await removeFileFromDisk('courier-documents', newPath);
+      throw e;
+    }
+    return { ok: true, path: newPath };
+  });
+
+  app.post('/admin/merchants/:id/documents/:docType/replace', admin, async (req) => {
+    const id = uuidParam(req);
+    const docType = (req.params as { docType: string }).docType;
+    if (!['registration', 'cnpj', 'address', 'identity'].includes(docType)) throw new ApiError(400, 'invalid_body', 'Tipo de documento inválido.');
+    const { buf, mime } = await readUpload(req, 'merchant-documents');
+    const newPath = generatedPath(id, mime);
+    await writeFileToDisk('merchant-documents', newPath, buf);
+    try {
+      const old = await adminTx(req, 'merchants', async (db) => {
+        const merchant = await one(db, 'select id from public.merchants where id = $1', [id]);
+        if (!merchant) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
+        const prev = await one<{ storage_path: string }>(db,
+          'select storage_path from public.merchant_documents where merchant_id = $1 and doc_type = $2', [id, docType]);
+        await query(db,
+          `insert into public.merchant_documents(merchant_id, doc_type, storage_path) values ($1, $2, $3)
+           on conflict (merchant_id, doc_type) do update set storage_path = excluded.storage_path`,
+          [id, docType, newPath]);
+        await query(db,
+          `insert into public.files(bucket, path, owner_id, mime, size) values ('merchant-documents', $1, $2, $3, $4)
+           on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size`,
+          [newPath, id, mime, buf.length]);
+        if (prev) await query(db, "delete from public.files where bucket = 'merchant-documents' and path = $1", [prev.storage_path]);
+        await query(db,
+          `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+           values ($1, 'admin.replace_document', 'merchants', $2, $3::jsonb)`,
+          [req.user!.id, id, JSON.stringify({ doc_type: docType, old_path: prev?.storage_path ?? null, new_path: newPath })]);
+        return prev?.storage_path ?? null;
+      });
+      if (old && old !== newPath) await removeFileFromDisk('merchant-documents', old);
+    } catch (e) {
+      await removeFileFromDisk('merchant-documents', newPath);
       throw e;
     }
     return { ok: true, path: newPath };

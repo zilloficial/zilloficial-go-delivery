@@ -49,8 +49,7 @@ export default function Releases() {
             {data.total > data.changes.length && <p>Exibindo os últimos {data.changes.length} commits.</p>}
             <ul className="max-h-96 divide-y overflow-auto">{data.changes.map(c =>
               <li key={c.sha} className="whitespace-pre-wrap break-words py-3"><code>{c.sha.slice(0, 8)}</code> {c.message}</li>)}</ul>
-            <button disabled={busy} className="w-full rounded-xl bg-brand-orange px-5 py-3 font-bold text-white md:w-auto"
-              onClick={() => refresh(data)}>Atualizar para todos</button>
+            <p className="text-sm text-brand-muted">Para liberar a atualização aos usuários, use o botão <strong>Atualizar</strong> em <strong>Versão do app</strong>.</p>
           </>}
       </>}
     </div>

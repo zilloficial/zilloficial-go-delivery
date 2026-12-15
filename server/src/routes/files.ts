@@ -28,10 +28,13 @@ async function assertCanRead(
   const firstSegment = filePath.split('/')[0];
   // equipe com a permissão da área lê documentos, fotos e comprovantes
   if (user.role === 'admin') {
-    const perm = bucket === 'merchant-documents' ? 'merchants' : bucket === 'delivery-proofs' ? 'deliveries' : 'couriers';
+    const perms = bucket === 'merchant-documents' ? ['merchants']
+      : bucket === 'delivery-proofs' ? ['deliveries']
+      : bucket === 'avatars' ? ['couriers', 'merchants', 'deliveries']
+      : ['couriers'];
     const ok = await tx(user.id, (db) =>
-      one<{ ok: boolean }>(db, 'select (public.has_admin_perm($1) or ($2 and public.has_admin_perm($3))) as ok',
-        [perm, bucket === 'avatars', 'deliveries']));
+      one<{ ok: boolean }>(db,
+        'select exists(select 1 from unnest($1::text[]) as p where public.has_admin_perm(p)) as ok', [perms]));
     if (ok?.ok) return;
   }
   if (bucket === 'avatars') {

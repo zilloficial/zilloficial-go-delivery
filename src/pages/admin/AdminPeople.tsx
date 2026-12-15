@@ -1,7 +1,7 @@
 import type { FormEvent } from 'react';
 import { useAdmin } from '@/hooks/useAdmin';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FileText, RefreshCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, RefreshCcw, X, XCircle } from 'lucide-react';
 import { Avatar } from '@/components/layout';
 import { Alert, Badge, Button, Chips, Field, Input, Sheet, Skeleton, Textarea } from '@/components/ui';
 import { api, apiGet, apiPost } from '@/lib/api';
@@ -126,14 +126,68 @@ function ReplaceFile({ endpoint, accept, label = 'Substituir', onDone }: {
   );
 }
 
-function DocLink({ path, label, bucket="courier-documents" }: { bucket?:string; path: string; label: string }) {
-  const url = useSignedUrl(bucket, path);
-  return url ? <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl bg-brand-bg p-3 text-sm font-medium hover:bg-orange-50"><FileText className="h-4 w-4 text-brand-orange" />{label}</a>
-    : <span className="rounded-xl bg-brand-bg p-3 text-sm text-brand-muted">{label}…</span>;
+interface GalleryFile {
+  bucket: string; path: string; label: string; date?: string | null; mime?: string | null;
+  replaceEndpoint?: string; accept?: string; onReplaced?: () => void;
+}
+
+/** Miniatura clicável: imagem abre grande na tela; PDF abre em nova aba. */
+function FileCard({ f }: { f: GalleryFile }) {
+  const url = useSignedUrl(f.bucket, f.path);
+  const [open, setOpen] = useState(false);
+  const isPdf = f.mime === 'application/pdf' || f.path.toLowerCase().endsWith('.pdf');
+  return (
+    <div className="overflow-hidden rounded-2xl border border-black/5 bg-brand-bg">
+      <button type="button" disabled={!url} onClick={() => { if (!url) return; if (isPdf) window.open(url, '_blank', 'noopener'); else setOpen(true); }}
+        className="block w-full" aria-label={`Ver ${f.label}`}>
+        {url && !isPdf
+          ? <img src={url} alt={f.label} className="h-36 w-full object-cover" loading="lazy" />
+          : <span className="grid h-36 w-full place-items-center text-brand-muted">
+              <FileText className="h-10 w-10 text-brand-orange" />
+              <span className="text-xs">{url ? (isPdf ? 'PDF — toque para abrir' : '') : 'Carregando…'}</span>
+            </span>}
+      </button>
+      <div className="space-y-2 p-3">
+        <p className="text-sm font-medium leading-tight">{f.label}</p>
+        {f.date && <p className="text-xs text-brand-muted">Enviado em {dateTime(f.date)}</p>}
+        {f.replaceEndpoint && <ReplaceFile endpoint={f.replaceEndpoint}
+          accept={f.accept ?? 'image/jpeg,image/png,image/webp,application/pdf'}
+          onDone={() => f.onReplaced?.()} />}
+      </div>
+      {open && url && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4" role="dialog" aria-label={f.label}
+          onClick={() => setOpen(false)}>
+          <button type="button" aria-label="Fechar" className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white">
+            <X className="h-5 w-5" />
+          </button>
+          <figure className="max-h-full" onClick={(e) => e.stopPropagation()}>
+            <img src={url} alt={f.label} className="max-h-[85dvh] w-auto max-w-full rounded-xl object-contain" />
+            <figcaption className="mt-2 text-center text-sm text-white">{f.label}</figcaption>
+          </figure>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MissingFileCard({ label, replaceEndpoint, accept, onReplaced }: {
+  label: string; replaceEndpoint: string; accept?: string; onReplaced?: () => void;
+}) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-dashed border-black/10 bg-brand-bg">
+      <div className="grid h-36 w-full place-items-center text-sm text-brand-muted">Não enviado</div>
+      <div className="space-y-2 p-3">
+        <p className="text-sm font-medium leading-tight">{label}</p>
+        <ReplaceFile endpoint={replaceEndpoint} label="Enviar"
+          accept={accept ?? 'image/jpeg,image/png,image/webp,application/pdf'}
+          onDone={() => onReplaced?.()} />
+      </div>
+    </div>
+  );
 }
 
 function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: () => void; onDone: () => void }) {
-  const [docs, setDocs] = useState<{ doc_type: string; storage_path: string; cnh_expires_at: string | null; created_at: string }[]>([]);
+  const [docs, setDocs] = useState<{ doc_type: string; storage_path: string; cnh_expires_at: string | null; created_at: string; mime?: string | null }[]>([]);
   const [notes, setNotes] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -170,25 +224,24 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <Info k="Saldo disponível" v={brl(c.wallet?.available_cents)} />
         <Info k="Saldo pendente" v={brl(c.wallet?.pending_cents)} />
       </div>
-      <h3 className="mb-2 mt-5 font-bold">Documentos (links temporários)</h3>
-      <div className="grid gap-2">{docs.length ? docs.map((d) => (
-        <div key={d.storage_path} className="flex items-center gap-2">
-          <div className="min-w-0 flex-1"><DocLink path={d.storage_path} label={`${label[d.doc_type] ?? d.doc_type} · ${dateTime(d.created_at)}`} /></div>
-          <ReplaceFile endpoint={`/admin/couriers/${c.id}/documents/${d.doc_type}/replace`}
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            onDone={() => apiGet<{ documents: typeof docs }>(`/admin/couriers/${c.id}/documents`).then((r) => setDocs(r.documents ?? [])).catch(() => undefined)} />
-        </div>)) : <p className="text-sm text-brand-muted">Nenhum documento enviado.</p>}
+      <h3 className="mb-2 mt-5 font-bold">Fotos e documentos enviados</h3>
+      <div className="grid grid-cols-2 gap-3">
+        {c.profile.avatar_path
+          ? <FileCard f={{ bucket: 'avatars', path: c.profile.avatar_path, label: 'Foto de perfil',
+              replaceEndpoint: `/admin/people/${c.profile.id}/avatar/replace`,
+              accept: 'image/jpeg,image/png,image/webp', onReplaced: onDone }} />
+          : <MissingFileCard label="Foto de perfil" replaceEndpoint={`/admin/people/${c.profile.id}/avatar/replace`}
+              accept="image/jpeg,image/png,image/webp" onReplaced={onDone} />}
+        {docs.map((d) => (
+          <FileCard key={d.storage_path} f={{ bucket: 'courier-documents', path: d.storage_path,
+            label: label[d.doc_type] ?? d.doc_type, date: d.created_at, mime: d.mime,
+            replaceEndpoint: `/admin/couriers/${c.id}/documents/${d.doc_type}/replace`,
+            onReplaced: () => apiGet<{ documents: typeof docs }>(`/admin/couriers/${c.id}/documents`).then((r) => setDocs(r.documents ?? [])).catch(() => undefined) }} />
+        ))}
         {(['cnh', 'vehicle_document', 'selfie'] as const).filter((t) => !docs.some((d) => d.doc_type === t)).map((t) => (
-          <div key={t} className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 rounded-xl bg-brand-bg p-3 text-sm text-brand-muted">{label[t]} — não enviado</p>
-            <ReplaceFile endpoint={`/admin/couriers/${c.id}/documents/${t}/replace`} label="Enviar"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              onDone={() => apiGet<{ documents: typeof docs }>(`/admin/couriers/${c.id}/documents`).then((r) => setDocs(r.documents ?? [])).catch(() => undefined)} />
-          </div>))}
-      </div>
-      <div className="mt-3 flex items-center gap-2">
-        <p className="text-sm font-medium">Foto do cadastro</p>
-        <ReplaceFile endpoint={`/admin/people/${c.profile.id}/avatar/replace`} accept="image/jpeg,image/png,image/webp" onDone={onDone} />
+          <MissingFileCard key={t} label={label[t]} replaceEndpoint={`/admin/couriers/${c.id}/documents/${t}/replace`}
+            onReplaced={() => apiGet<{ documents: typeof docs }>(`/admin/couriers/${c.id}/documents`).then((r) => setDocs(r.documents ?? [])).catch(() => undefined)} />
+        ))}
       </div>
       {c.approval_notes && <div className="mt-4"><Alert tone="gray">Observação anterior: {c.approval_notes}</Alert></div>}
       <div className="mt-5 space-y-3">
@@ -217,6 +270,7 @@ export function AdminCouriers() {
     apiGet<{ couriers: CourierRow[] }>('/admin/couriers').then((r) => setRows(r.couriers ?? [])).catch(() => setRows([]));
   }, []);
   useEffect(load, [load]);
+  useEffect(() => { if (sel && rows) { const fresh = rows.find((r) => r.id === sel.id); if (fresh && fresh !== sel) setSel(fresh); } }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => (rows ?? []).filter((r) => (filter === 'all' || r.approval_status === filter)
     && (!q || [r.profile.full_name, r.profile.email ?? '', r.profile.cpf ?? '', r.vehicle?.plate ?? ''].some((x) => x.toLowerCase().includes(q.toLowerCase())))), [rows, filter, q]);
   const count = (s: string) => (rows ?? []).filter((r) => r.approval_status === s).length;
@@ -257,13 +311,12 @@ interface MerchantRow {
 const merchantLabels:Record<string,string>={registration:'CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço',identity:'Documento do responsável'};
 const reviewStatus:Record<string,string>={pending:'Documentação pendente',in_review:'Em análise',approved:'Aprovada',rejected:'Reprovada'};
 function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
-  const [docs,setDocs]=useState<{doc_type:string;storage_path:string}[]>([]);
+  const [docs,setDocs]=useState<{doc_type:string;storage_path:string;mime?:string|null;created_at?:string|null}[]>([]);
   const [notes,setNotes]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  useEffect(()=>{
-    apiGet<{documents:typeof docs}>('/admin/merchants/'+shop.id+'/documents').then(r=>setDocs(r.documents)).catch(()=>setError('Erro ao carregar documentos.'));
-  },[shop.id]);
+  const loadDocs=()=>apiGet<{documents:typeof docs}>('/admin/merchants/'+shop.id+'/documents').then(r=>setDocs(r.documents)).catch(()=>setError('Erro ao carregar documentos.'));
+  useEffect(()=>{ void loadDocs(); },[shop.id]);
   async function decide(status:string){
     setBusy(true);
     try{await apiPost('/admin/merchants/'+shop.id+'/decision',{status,notes,revision:shop.document_revision});done();}
@@ -271,7 +324,14 @@ function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
   }
   return <div className="my-4 grid gap-3">
     <h3 className="font-bold">Documentação · {reviewStatus[shop.document_status]}</h3>
-    {docs.map(d=><DocLink key={d.doc_type} bucket="merchant-documents" path={d.storage_path} label={merchantLabels[d.doc_type]}/>)}
+    <div className="grid grid-cols-2 gap-3">
+      {docs.map(d=><FileCard key={d.doc_type} f={{ bucket:'merchant-documents', path:d.storage_path,
+        label:merchantLabels[d.doc_type] ?? d.doc_type, date:d.created_at, mime:d.mime,
+        replaceEndpoint:`/admin/merchants/${shop.id}/documents/${d.doc_type}/replace`, onReplaced:loadDocs }} />)}
+      {Object.keys(merchantLabels).filter(t=>!docs.some(d=>d.doc_type===t)).map(t=>
+        <MissingFileCard key={t} label={merchantLabels[t]}
+          replaceEndpoint={`/admin/merchants/${shop.id}/documents/${t}/replace`} onReplaced={loadDocs} />)}
+    </div>
     {shop.document_notes&&<p>{shop.document_notes}</p>}
     {error&&<Alert tone="red">{error}</Alert>}
     {shop.document_status==='in_review'&&<>
@@ -291,6 +351,7 @@ export function AdminMerchants() {
     apiGet<{ merchants: MerchantRow[] }>('/admin/merchants').then((r) => setRows(r.merchants ?? [])).catch(() => setRows([]));
   }, []);
   useEffect(load, [load]);
+  useEffect(() => { if (sel && rows) { const fresh = rows.find((r) => r.id === sel.id); if (fresh && fresh !== sel) setSel(fresh); } }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = (rows ?? []).filter((r) => !q || [r.trade_name, r.profile.full_name, r.profile.email ?? '', r.cnpj ?? ''].some((x) => x.toLowerCase().includes(q.toLowerCase())));
   const addr = sel?.address;
   return (
@@ -321,18 +382,20 @@ export function AdminMerchants() {
               <Info k="Total em entregas" v={brl(sel.deliveries_total_cents)} />
             </div>
             <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">{addr ? `${addr.street}, ${addr.number} - ${addr.district}, ${addr.city}/${addr.state}` : 'Sem endereço de coleta'}</p>
-            <h3 className="mb-2 mt-5 font-bold">Arquivos do cadastro</h3>
-            <div className="grid gap-2">
-              <div className="flex items-center gap-2">
-                <p className="min-w-0 flex-1 rounded-xl bg-brand-bg p-3 text-sm">{sel.logo_path ? 'Logo da loja enviada' : 'Logo da loja — não enviada'}</p>
-                <ReplaceFile endpoint={`/admin/merchants/${sel.id}/logo/replace`} label={sel.logo_path ? 'Substituir' : 'Enviar'}
-                  accept="image/jpeg,image/png,image/webp" onDone={load} />
-              </div>
-              <div className="flex items-center gap-2">
-                <p className="min-w-0 flex-1 rounded-xl bg-brand-bg p-3 text-sm">{sel.profile.avatar_path ? 'Foto do responsável enviada' : 'Foto do responsável — não enviada'}</p>
-                <ReplaceFile endpoint={`/admin/people/${sel.profile.id}/avatar/replace`} label={sel.profile.avatar_path ? 'Substituir' : 'Enviar'}
-                  accept="image/jpeg,image/png,image/webp" onDone={load} />
-              </div>
+            <h3 className="mb-2 mt-5 font-bold">Fotos e documentos enviados</h3>
+            <div className="grid grid-cols-2 gap-3">
+              {sel.logo_path
+                ? <FileCard f={{ bucket: 'merchant-logos', path: sel.logo_path, label: 'Logo da loja',
+                    replaceEndpoint: `/admin/merchants/${sel.id}/logo/replace`,
+                    accept: 'image/jpeg,image/png,image/webp', onReplaced: load }} />
+                : <MissingFileCard label="Logo da loja" replaceEndpoint={`/admin/merchants/${sel.id}/logo/replace`}
+                    accept="image/jpeg,image/png,image/webp" onReplaced={load} />}
+              {sel.profile.avatar_path
+                ? <FileCard f={{ bucket: 'avatars', path: sel.profile.avatar_path, label: 'Foto do responsável',
+                    replaceEndpoint: `/admin/people/${sel.profile.id}/avatar/replace`,
+                    accept: 'image/jpeg,image/png,image/webp', onReplaced: load }} />
+                : <MissingFileCard label="Foto do responsável" replaceEndpoint={`/admin/people/${sel.profile.id}/avatar/replace`}
+                    accept="image/jpeg,image/png,image/webp" onReplaced={load} />}
             </div>
 
             {reviewStatus[sel.document_status] && <ReviewShop key={sel.id} shop={sel} done={()=>{load();setSel(null);}}/>}

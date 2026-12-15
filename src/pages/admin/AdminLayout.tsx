@@ -4,6 +4,7 @@ import {
   Bike, Gauge, PanelLeftClose, PanelLeftOpen, History, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet,
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
+import goSimbolo from '@/assets/go-simbolo.png';
 import { FullScreenLoader } from '@/components/layout';
 import { Badge } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
@@ -21,7 +22,6 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
   { to: '/admin/equipe', label: 'Equipe', perm: 'team', icon: <Users className="h-4 w-4" /> },
   { to: '/admin/configuracoes', label: 'Configurações', perm: 'settings', icon: <Settings2 className="h-4 w-4" /> },
   { to: '/admin/auditoria', label: 'Auditoria', perm: 'audit', icon: <History className="h-4 w-4" /> },
-  { to: '/admin/versao', label: 'Versão do app', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
 ];
 
 export default function AdminLayout() {
@@ -50,7 +50,11 @@ export default function AdminLayout() {
     return <div className="grid min-h-dvh place-items-center p-6 text-center"><div><h1 className="text-xl font-bold">Acesso da equipe desativado</h1><button onClick={signOut} className="mt-4 font-semibold text-brand-orange">Sair</button></div></div>;
   }
   const items = NAV.filter((n) => can(n.perm));
-  if (info.is_superadmin) items.push({ to: '/admin/atualizacoes', label: 'Código e abertura', perm: 'releases', icon: <Rocket className="h-4 w-4" /> });
+  // Versão do app (botão Atualizar) é exclusiva do Super Admin.
+  if (info.is_superadmin) items.push(
+    { to: '/admin/versao', label: 'Versão do app', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
+    { to: '/admin/atualizacoes', label: 'Código e abertura', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
+  );
   const link = (n: (typeof NAV)[number], mobile = false) => {
     const collapsed = !mobile && sidebarCollapsed;
     return (
@@ -69,9 +73,16 @@ export default function AdminLayout() {
     <div className="min-h-dvh bg-brand-bg lg:flex">
       <aside className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col bg-brand-black p-4 text-white transition-[width] duration-200 lg:flex',
         sidebarCollapsed ? 'w-[4.5rem] items-center px-2' : 'w-64')}>
-        <div className={cn('flex items-center gap-2', sidebarCollapsed ? 'justify-center' : 'justify-between')}>
-          {!sidebarCollapsed && <Logo dark size={30} />}{toggleSidebar}
-        </div>
+        {sidebarCollapsed ? (
+          <div className="flex flex-col items-center gap-3">
+            <img src={goSimbolo} alt="GO Delivery" className="h-11 w-auto" draggable={false} />
+            {toggleSidebar}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <Logo dark size={30} />{toggleSidebar}
+          </div>
+        )}
         {!sidebarCollapsed && <Badge tone="orange" className="mt-3 w-fit">{info.is_superadmin ? 'Superadmin' : 'Equipe'}</Badge>}
         <nav className="no-scrollbar mt-6 w-full flex-1 space-y-1 overflow-y-auto">{items.map((n) => link(n))}</nav>
         <div className={cn('w-full border-t border-white/10 pt-3 text-sm', sidebarCollapsed && 'flex justify-center')}>
@@ -115,5 +126,13 @@ export function RequirePerm({ perm, children }: { perm: AdminPerm; children: Rea
   const { can, loading } = useAdmin();
   if (loading) return null;
   if (!can(perm)) return <div className="card p-8 text-center text-brand-muted">Você não tem permissão para esta área.</div>;
+  return <>{children}</>;
+}
+
+export function RequireSuperAdmin({ children }: { children: ReactNode }) {
+  const { info, loading } = useAdmin();
+  if (loading) return null;
+  if (!info?.active || !info.is_superadmin)
+    return <div className="card p-8 text-center text-brand-muted">Área exclusiva do Super Admin.</div>;
   return <>{children}</>;
 }
