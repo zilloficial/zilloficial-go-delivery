@@ -1,10 +1,12 @@
-import { asaas, centsToValue, todayInBrazil } from './asaas';
-import { asaasConfigured, asaasEnvironment } from './config';
+import { config, infinitepayConfigured } from './config';
 import { one, query, tx, type Db } from './db';
 import { ApiError } from './errors';
 import {
-  gatewayNotConfiguredError, gatewayReady, getMonetizationConfig,
-  testPaymentsEnabled, type MonetizationConfig,
+  captureMethodToMethod, createInfinitePayLink, infinitepayWebhookUrl,
+} from './infinitepay';
+import {
+  assertCanCharge, gatewayNotConfiguredError, getMonetizationConfig,
+  infinitepayEnabledFor, type MonetizationConfig,
 } from './monetization';
 import { formatBRL } from './subscription';
 
@@ -80,6 +82,10 @@ export async function rechargeOptionsView(db: Db, merchantId?: string) {
     'select base_fare_cents from public.pricing_settings where active order by created_at desc limit 1')
     .catch(() => null);
   return {
+    infinitepay: {
+      configured: infinitepayConfigured(),
+      enabled: infinitepayEnabledFor(cfg, 'recharge'),
+    },
     fee_enabled: cfg.recharge_fee_enabled,
     fee_embedded: true,
     base_fare_cents: pricing ? Number(pricing.base_fare_cents) : 800,
@@ -183,6 +189,8 @@ export interface PreparedRecharge {
   recharge_id: string;
   quote: RechargeQuote;
   method: 'pix' | 'credit_card';
+  /** Quem cobra: InfinitePay (produção) ou modo de teste local. */
+  provider: 'infinitepay' | 'test' | string;
   merchant: { trade_name: string; cnpj: string | null; asaas_customer_id: string | null };
   profile: { full_name: string; cpf: string | null; email: string | null; phone: string | null };
   existing?: Record<string, unknown>;
@@ -209,6 +217,7 @@ export async function prepareRecharge(
   if (existing) {
     return {
       recharge_id: String(existing.id), method, merchant, profile: profile!,
+      provider: String(existing.provider ?? 'asaas'),
       quote: {
         amount_cents: Number(existing.total_cents),
         credits_cents: Number(existing.credits_cents), fee_bps: Number(existing.fee_bps),
@@ -221,6 +230,12 @@ export async function prepareRecharge(
       existing,
     };
   }
+  // Provedor decidido antes de reservar cupom/criar a pendência: sem
+  // InfinitePay configurada (503) ou desligada pelo Admin (409), nenhuma
+  // cobrança nasce — e nunca cai para outro gateway. Link já gerado
+  // (existing, acima) continua valendo mesmo com o toggle desligado.
+  const cfg = await getMonetizationConfig(db);
+  const provider = assertCanCharge(cfg, 'recharge');
   const quote = await quoteRecharge(db, merchantId, input);
   // Reserva o uso do cupom já na criação (atômico): sem isso, N recargas
   // pendentes com o mesmo cupom de uso único passariam na cotação e todas
@@ -236,7 +251,6 @@ export async function prepareRecharge(
         returning id`, [quote.coupon_code]);
     if (!reserved) throw new ApiError(422, 'coupon_invalid', 'Cupom inválido ou expirado.');
   }
-  const testMode = testPaymentsEnabled() && !asaasConfigured();
   const row = await one<{ id: string }>(db,
     `insert into public.merchant_recharges(
        merchant_id, package_id, package_name, credits_cents, fee_bps, fee_cents,
@@ -245,64 +259,67 @@ export async function prepareRecharge(
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14::jsonb) returning id`,
     [merchantId, quote.package_id, quote.package_name, quote.credits_cents, quote.fee_bps,
      quote.fee_cents, quote.discount_cents, quote.coupon_code, quote.total_cents, method,
-     testMode ? 'test' : 'asaas', testMode ? 'test' : asaasEnvironment(), idem,
+     provider, provider === 'infinitepay' ? 'production' : 'test', idem,
      JSON.stringify(quote.coupon_code ? { coupon_reserved: true } : {})]);
-  return { recharge_id: row!.id, quote, method, merchant, profile: profile! };
+  return { recharge_id: row!.id, quote, method, merchant, profile: profile!, provider };
 }
 
-/** Cria a cobrança no gateway (ou pendência de teste). 503 honesto sem gateway. */
+export interface RechargeCharge {
+  provider: string;
+  checkout_url?: string;
+  invoice_url?: string;
+  expires_at?: string | null;
+  pix_qr_code?: string;
+  pix_copy_paste?: string;
+  provider_payment_id: string;
+}
+
+/**
+ * Cria a cobrança: link InfinitePay (Pix e cartão no checkout dela; o
+ * method do body é compatibilidade — o método real é gravado na
+ * confirmação) ou pendência do modo de teste local. O checkout_url é
+ * salvo no registro ANTES de responder (a API não consulta link por
+ * order_nsu). order_nsu = id da recarga.
+ */
 export async function createRechargeCharge(
   merchantId: string, prepared: PreparedRecharge,
-): Promise<{ pix_qr_code?: string; pix_copy_paste?: string; invoice_url?: string; provider_payment_id: string }> {
-  if (!gatewayReady()) throw gatewayNotConfiguredError();
-  if (testPaymentsEnabled() && !asaasConfigured()) {
+  opts: { publicBaseUrl?: string } = {},
+): Promise<RechargeCharge> {
+  void merchantId;
+  if (prepared.provider === 'test') {
     const providerId = `test_rec_${prepared.recharge_id}`;
     const copyPaste = `TESTE-GO-RECARGA-${prepared.recharge_id}`;
     const invoiceUrl = `https://teste.local/recarga/${prepared.recharge_id}`;
     await tx(null, (db) => query(db,
       `update public.merchant_recharges set provider_payment_id = $2, pix_copy_paste = $3,
-         invoice_url = $4, updated_at = now() where id = $1`,
+         invoice_url = $4, checkout_url = $4, updated_at = now() where id = $1`,
       [prepared.recharge_id, providerId, copyPaste, invoiceUrl]));
-    return { pix_copy_paste: copyPaste, invoice_url: invoiceUrl, provider_payment_id: providerId };
+    return {
+      provider: 'test', checkout_url: invoiceUrl, invoice_url: invoiceUrl,
+      expires_at: null, pix_copy_paste: copyPaste, provider_payment_id: providerId,
+    };
   }
-  let customerId = prepared.merchant.asaas_customer_id;
-  if (!customerId) {
-    const created = await asaas<{ id: string }>('/customers', {
-      method: 'POST',
-      body: {
-        name: prepared.merchant.trade_name ?? prepared.profile.full_name,
-        cpfCnpj: prepared.merchant.cnpj ?? prepared.profile.cpf,
-        email: prepared.profile.email,
-        mobilePhone: prepared.profile.phone,
-        externalReference: merchantId,
-        notificationDisabled: true,
-      },
-    });
-    customerId = created.id;
-    await tx(null, (db) => query(db,
-      'update public.merchants set asaas_customer_id = $2 where id = $1', [merchantId, customerId]));
-  }
-  const charge = await asaas<{ id: string; invoiceUrl?: string }>('/payments', {
-    method: 'POST',
-    body: {
-      customer: customerId,
-      billingType: prepared.method === 'pix' ? 'PIX' : 'CREDIT_CARD',
-      value: centsToValue(prepared.quote.total_cents),
-      dueDate: todayInBrazil(),
-      description: `GO Delivery — recarga de créditos ${formatBRL(prepared.quote.amount_cents)} (taxa inclusa)`,
-      externalReference: `recharge:${prepared.recharge_id}`,
+  if (prepared.provider !== 'infinitepay') throw gatewayNotConfiguredError();
+  const link = await createInfinitePayLink({
+    orderNsu: prepared.recharge_id,
+    amountCents: prepared.quote.total_cents,
+    description: 'GO Delivery - créditos',
+    redirectUrl: `${config.publicAppUrl}/lojista/financeiro`,
+    webhookUrl: infinitepayWebhookUrl(opts.publicBaseUrl),
+    customer: {
+      name: prepared.merchant.trade_name ?? prepared.profile.full_name,
+      email: prepared.profile.email,
+      phone: prepared.profile.phone,
     },
   });
-  let pix: { encodedImage?: string; payload?: string } = {};
-  if (prepared.method === 'pix') pix = await asaas(`/payments/${charge.id}/pixQrCode`);
   await tx(null, (db) => query(db,
-    `update public.merchant_recharges set provider_payment_id = $2, pix_qr_code = $3,
-       pix_copy_paste = $4, invoice_url = $5, updated_at = now() where id = $1`,
-    [prepared.recharge_id, charge.id, pix.encodedImage ?? null, pix.payload ?? null,
-     charge.invoiceUrl ?? null]));
+    `update public.merchant_recharges set checkout_url = $2, invoice_url = $2,
+       expires_at = $3, updated_at = now() where id = $1`,
+    [prepared.recharge_id, link.checkout_url, link.expires_at]));
   return {
-    pix_qr_code: pix.encodedImage, pix_copy_paste: pix.payload,
-    invoice_url: charge.invoiceUrl, provider_payment_id: charge.id,
+    provider: 'infinitepay', checkout_url: link.checkout_url,
+    invoice_url: link.checkout_url, expires_at: link.expires_at,
+    provider_payment_id: prepared.recharge_id,
   };
 }
 
@@ -310,15 +327,42 @@ export async function createRechargeCharge(
  * Confirma a recarga e credita os créditos (uma única vez). Registra
  * tarifa do gateway e receita líquida da taxa de serviço.
  */
+export interface ConfirmChargeInfo {
+  receiptUrl?: string | null;
+  txid?: string | null;
+  gatewayFeeCents?: number | null;
+  captureMethod?: string | null;
+  paidAmountCents?: number | null;
+  transactionNsu?: string | null;
+  invoiceSlug?: string | null;
+}
+
 export async function confirmRecharge(
   db: Db, rechargeId: string,
-  info: { receiptUrl?: string | null; txid?: string | null; gatewayFeeCents?: number | null } = {},
+  info: ConfirmChargeInfo = {},
 ): Promise<{ duplicate: boolean; merchant_id: string }> {
   const rec = await one<Record<string, unknown>>(db,
     'select * from public.merchant_recharges where id = $1 for update', [rechargeId]);
   if (!rec) throw new ApiError(404, 'not_found', 'Recarga não encontrada.');
   const merchantId = String(rec.merchant_id);
-  if (rec.status === 'confirmed' || rec.status === 'refunded' || rec.status === 'chargeback') {
+  const prevStatus = String(rec.status);
+  if (prevStatus === 'confirmed' || prevStatus === 'refunded' || prevStatus === 'chargeback') {
+    // Repetido não credita de novo; só completa dados do provedor que
+    // ainda faltam (ex.: webhook traz o recibo depois do retorno).
+    if (prevStatus === 'confirmed') {
+      await query(db,
+        `update public.merchant_recharges set
+           capture_method = coalesce(capture_method, $2),
+           paid_amount_cents = coalesce(paid_amount_cents, $3),
+           provider_transaction_nsu = coalesce(provider_transaction_nsu, $4),
+           provider_invoice_slug = coalesce(provider_invoice_slug, $5),
+           receipt_url = coalesce(receipt_url, $6),
+           method = coalesce($7, method), updated_at = now()
+         where id = $1`,
+        [rechargeId, info.captureMethod ?? null, info.paidAmountCents ?? null,
+         info.transactionNsu ?? null, info.invoiceSlug ?? null,
+         info.receiptUrl ?? null, captureMethodToMethod(info.captureMethod)]);
+    }
     return { duplicate: true, merchant_id: merchantId };
   }
   const credits = Number(rec.credits_cents);
@@ -344,9 +388,17 @@ export async function confirmRecharge(
   await query(db,
     `update public.merchant_recharges set status = 'confirmed', credited_at = now(),
        receipt_url = coalesce($2, receipt_url), txid = coalesce($3, txid),
-       gateway_fee_cents = $4, net_revenue_cents = $5, failure_reason = null, updated_at = now()
+       gateway_fee_cents = $4, net_revenue_cents = $5, failure_reason = null,
+       capture_method = coalesce($6, capture_method),
+       paid_amount_cents = coalesce($7, paid_amount_cents),
+       provider_transaction_nsu = coalesce($8, provider_transaction_nsu),
+       provider_invoice_slug = coalesce($9, provider_invoice_slug),
+       method = coalesce($10, method), updated_at = now()
      where id = $1`,
-    [rechargeId, info.receiptUrl ?? null, info.txid ?? null, gatewayFee, fee - gatewayFee]);
+    [rechargeId, info.receiptUrl ?? null, info.txid ?? null, gatewayFee, fee - gatewayFee,
+     info.captureMethod ?? null, info.paidAmountCents ?? null,
+     info.transactionNsu ?? null, info.invoiceSlug ?? null,
+     captureMethodToMethod(info.captureMethod)]);
   if (fee > 0) {
     await query(db,
       `insert into public.financial_transactions(
@@ -359,7 +411,10 @@ export async function confirmRecharge(
   // Uso do cupom já reservado na criação (prepareRecharge). Recargas
   // pendentes anteriores a essa reserva (sem a marca) contam aqui, uma vez.
   const couponReserved = (rec.metadata as { coupon_reserved?: boolean } | null)?.coupon_reserved === true;
-  if (rec.coupon_code && !couponReserved) {
+  // Link expirado/falho que pagou mesmo assim: a reserva do cupom foi
+  // liberada na falha, então o uso volta a contar aqui (dinheiro entrou).
+  const couponReleased = ['failed', 'expired', 'cancelled'].includes(prevStatus);
+  if (rec.coupon_code && (!couponReserved || couponReleased)) {
     await query(db,
       'update public.monetization_coupons set used_count = used_count + 1, updated_at = now() where upper(code) = upper($1)',
       [rec.coupon_code]);

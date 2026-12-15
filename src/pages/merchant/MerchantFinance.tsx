@@ -70,6 +70,15 @@ export default function MerchantFinance() {
 
   const onWallet = useCallback((w: MerchantWallet) => setWallet(w), []);
 
+  // Atalho "Recarregar" (home/sheet) chega em #recarregar: rola até a seção.
+  useEffect(() => {
+    if (window.location.hash !== '#recarregar') return;
+    const t = setTimeout(() => {
+      document.getElementById('recarregar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 350);
+    return () => clearTimeout(t);
+  }, []);
+
   useEffect(() => {
     if (!profile) return;
     apiGet<CreditsResponse>('/merchant/credits')

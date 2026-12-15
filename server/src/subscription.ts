@@ -1,10 +1,12 @@
-import { asaas, centsToValue, todayInBrazil } from './asaas';
-import { asaasConfigured, asaasEnvironment } from './config';
+import { config, infinitepayConfigured } from './config';
 import { one, query, tx, type Db } from './db';
 import { ApiError } from './errors';
 import {
-  gatewayNotConfiguredError, gatewayReady, getMonetizationConfig,
-  modelName, testPaymentsEnabled, type MonetizationConfig,
+  captureMethodToMethod, createInfinitePayLink, infinitepayWebhookUrl,
+} from './infinitepay';
+import {
+  assertCanCharge, gatewayNotConfiguredError, getMonetizationConfig,
+  infinitepayEnabledFor, modelName, type MonetizationConfig,
 } from './monetization';
 
 /**
@@ -102,7 +104,7 @@ export interface DerivedSubscription {
 export function deriveSubscription(
   sub: SubscriptionRow | null, cfg: MonetizationConfig, now = new Date(),
 ): DerivedSubscription {
-  const price = sub ? Number(sub.price_cents) : cfg.subscription_price_cents;
+  const price = cfg.subscription_price_cents;
   const discountBps = sub ? Number(sub.discount_bps ?? 0) : 0;
   const amountDue = Math.round((price * (10000 - discountBps)) / 10000);
   const base: DerivedSubscription = {
@@ -199,7 +201,8 @@ export async function subscriptionView(db: Db, courierId: string) {
   const d = deriveSubscription(fresh, cfg);
   const payments = await query(db,
     `select id, amount_cents, method, status, created_at, paid_at, receipt_url,
-            discount_cents, gateway_fee_cents, net_cents, period_start, period_end
+            discount_cents, gateway_fee_cents, net_cents, period_start, period_end,
+            provider, checkout_url, expires_at, capture_method, paid_amount_cents
        from public.subscription_payments where courier_id = $1
       order by created_at desc limit 50`, [courierId]);
   const balance = await balanceCents(db, courierId);
@@ -212,6 +215,7 @@ export async function subscriptionView(db: Db, courierId: string) {
     status,
     status_label: approved ? STATUS_LABELS[d.status] : 'Cadastro em análise',
     required: cfg.subscriptions_enabled,
+    payments_enabled: infinitepayConfigured() && infinitepayEnabledFor(cfg, 'subscription'),
     model: modelName(cfg.model),
     model_id: cfg.model,
     started_at: iso(fresh?.started_at),
@@ -238,6 +242,11 @@ export async function subscriptionView(db: Db, courierId: string) {
       net_cents: Number(p.net_cents ?? 0),
       period_start: iso(p.period_start as Date | null),
       period_end: iso(p.period_end as Date | null),
+      provider: (p.provider as string | null) ?? null,
+      checkout_url: (p.checkout_url as string | null) ?? null,
+      expires_at: iso(p.expires_at as Date | null),
+      capture_method: (p.capture_method as string | null) ?? null,
+      paid_amount_cents: p.paid_amount_cents == null ? null : Number(p.paid_amount_cents),
     })),
     active: d.eligible,
     eligible: d.eligible,
@@ -281,6 +290,8 @@ export interface PreparedSubscriptionPayment {
   amount_cents: number;
   discount_cents: number;
   method: 'pix' | 'credit_card';
+  /** Quem cobra: InfinitePay (produção), teste local ou interno (R$ 0). */
+  provider: 'infinitepay' | 'test' | 'internal' | string;
   courier: { full_name: string; cpf: string | null; email: string | null; phone: string | null };
   asaas_customer_id: string | null;
   auto_renew: boolean;
@@ -343,23 +354,27 @@ export async function prepareSubscriptionPayment(
     return {
       payment_id: String(existing.id), amount_cents: Number(existing.amount_cents),
       discount_cents: Number(existing.discount_cents ?? 0), method,
+      provider: String(existing.provider ?? 'asaas'),
       courier: profile!, asaas_customer_id: courier.asaas_customer_id,
       auto_renew: autoRenew, existing,
     };
   }
   assertZeroAmountNotStacking(d.amount_due_cents, sub);
   const discount = d.price_cents - d.amount_due_cents;
-  const testMode = testPaymentsEnabled() && !asaasConfigured();
+  // R$ 0 confirma sem gateway; acima disso, InfinitePay configurada+ligada
+  // ou modo de teste local — senão 503/409 honesto, sem cair p/ outro gateway.
+  const provider = d.amount_due_cents === 0 ? 'internal' : assertCanCharge(cfg, 'subscription');
   const row = await one<{ id: string }>(db,
     `insert into public.subscription_payments(
        courier_id, amount_cents, discount_cents, method, status, provider, environment,
        auto_renew, idempotency_key)
      values ($1, $2, $3, $4, 'pending', $5, $6, $7, $8) returning id`,
     [courierId, d.amount_due_cents, discount, method,
-     testMode ? 'test' : 'asaas', testMode ? 'test' : asaasEnvironment(), autoRenew, idem]);
+     provider, provider === 'infinitepay' ? 'production' : provider, autoRenew, idem]);
   return {
     payment_id: row!.id, amount_cents: d.amount_due_cents, discount_cents: discount,
-    method, courier: profile!, asaas_customer_id: courier.asaas_customer_id, auto_renew: autoRenew,
+    method, provider, courier: profile!, asaas_customer_id: courier.asaas_customer_id,
+    auto_renew: autoRenew,
   };
 }
 
@@ -368,15 +383,40 @@ export async function prepareSubscriptionPayment(
  * validade atual (pagar no grátis não perde o grátis) ou de agora.
  * Idempotente; desbloqueia na hora.
  */
+export interface ConfirmSubscriptionInfo {
+  receiptUrl?: string | null;
+  txid?: string | null;
+  gatewayFeeCents?: number | null;
+  captureMethod?: string | null;
+  paidAmountCents?: number | null;
+  transactionNsu?: string | null;
+  invoiceSlug?: string | null;
+}
+
 export async function confirmSubscriptionPayment(
   db: Db, paymentId: string,
-  info: { receiptUrl?: string | null; txid?: string | null; gatewayFeeCents?: number | null } = {},
+  info: ConfirmSubscriptionInfo = {},
 ): Promise<{ duplicate: boolean; courier_id: string }> {
   const pay = await one<Record<string, unknown>>(db,
     'select * from public.subscription_payments where id = $1 for update', [paymentId]);
   if (!pay) throw new ApiError(404, 'not_found', 'Pagamento não encontrado.');
   const courierId = String(pay.courier_id);
   if (pay.status === 'confirmed' || pay.status === 'refunded' || pay.status === 'chargeback') {
+    // Repetido não estende de novo; só completa dados do provedor que faltam.
+    if (pay.status === 'confirmed') {
+      await query(db,
+        `update public.subscription_payments set
+           capture_method = coalesce(capture_method, $2),
+           paid_amount_cents = coalesce(paid_amount_cents, $3),
+           provider_transaction_nsu = coalesce(provider_transaction_nsu, $4),
+           provider_invoice_slug = coalesce(provider_invoice_slug, $5),
+           receipt_url = coalesce(receipt_url, $6),
+           method = coalesce($7, method), updated_at = now()
+         where id = $1`,
+        [paymentId, info.captureMethod ?? null, info.paidAmountCents ?? null,
+         info.transactionNsu ?? null, info.invoiceSlug ?? null,
+         info.receiptUrl ?? null, captureMethodToMethod(info.captureMethod)]);
+    }
     return { duplicate: true, courier_id: courierId };
   }
   const cfg = await getMonetizationConfig(db);
@@ -393,10 +433,18 @@ export async function confirmSubscriptionPayment(
     `update public.subscription_payments set status = 'confirmed', paid_at = now(),
        receipt_url = coalesce($2, receipt_url), txid = coalesce($3, txid),
        gateway_fee_cents = $4, net_cents = $5, period_start = $6, period_end = $7,
-       failure_reason = null, updated_at = now()
+       failure_reason = null,
+       capture_method = coalesce($8, capture_method),
+       paid_amount_cents = coalesce($9, paid_amount_cents),
+       provider_transaction_nsu = coalesce($10, provider_transaction_nsu),
+       provider_invoice_slug = coalesce($11, provider_invoice_slug),
+       method = coalesce($12, method), updated_at = now()
      where id = $1`,
     [paymentId, info.receiptUrl ?? null, info.txid ?? null, gatewayFee,
-     amount - gatewayFee, periodStart.toISOString(), periodEnd.toISOString()]);
+     amount - gatewayFee, periodStart.toISOString(), periodEnd.toISOString(),
+     info.captureMethod ?? null, info.paidAmountCents ?? null,
+     info.transactionNsu ?? null, info.invoiceSlug ?? null,
+     captureMethodToMethod(info.captureMethod)]);
   await query(db,
     `insert into public.courier_subscriptions(courier_id, plan_name, price_cents, status, started_at)
      values ($1, $2, $3, 'active', now())
@@ -416,7 +464,7 @@ export async function confirmSubscriptionPayment(
        values ($1, 'subscription_charge', $2, 'available', now(), now(), $3, $4, $5::jsonb)
        on conflict (idempotency_key) do nothing`,
       [courierId, amount, `subscription-pay:${paymentId}`,
-       `Mensalidade GO Delivery (${pay.method === 'pix' ? 'Pix' : 'cartão'})`,
+       `Mensalidade GO Delivery (${(captureMethodToMethod(info.captureMethod) ?? pay.method) === 'pix' ? 'Pix' : 'cartão'})`,
        JSON.stringify({ subscription_payment_id: paymentId, period_end: periodEnd.toISOString() })]);
   }
   const renewed = !!sub && (!!toDate(sub.paid_until) || sub.trial_used === true);
@@ -661,136 +709,88 @@ export async function sweepSubscriptionNotifications(db: Db, onlyCourierId?: str
 }
 
 /**
- * Renovação automática no vencimento (worker): cartão com assinatura no
- * Asaas renova pelo gateway; Pix gera nova cobrança e avisa. Sem gateway,
- * registra a falha uma vez por período — sem fingir cobrança.
+ * Vencimento de quem ligou a renovação automática: a InfinitePay não tem
+ * recorrência integrada, então NUNCA cobramos no gateway (nem no Asaas
+ * legado) — o entregador paga um link novo no app. Aqui só garantimos o
+ * aviso/bloqueio pelo sweep existente (dedup por período).
  */
 export async function runAutoRenewals(log: (m: string) => void): Promise<void> {
+  void log;
   const due = await tx(null, async (db) => {
     const cfg = await getMonetizationConfig(db);
     if (!cfg.subscriptions_enabled || !cfg.auto_renew_enabled) return [];
-    return query<{ courier_id: string; provider_subscription_id: string | null }>(db,
-      `select courier_id, provider_subscription_id from public.courier_subscriptions
+    return query<{ courier_id: string }>(db,
+      `select courier_id from public.courier_subscriptions
         where auto_renew and status not in ('suspended', 'cancelled', 'exempt')
           and not exempt_permanent
           and coalesce(paid_until, trial_ends_at) is not null
           and coalesce(paid_until, trial_ends_at) <= now() + interval '1 day'`);
   });
   for (const row of due) {
-    try {
-      if (row.provider_subscription_id && asaasConfigured()) continue;
-      if (!gatewayReady()) {
-        await tx(null, async (db) => {
-          const sub = await loadSubscription(db, row.courier_id);
-          const periodKey = (toDate(sub?.paid_until) ?? toDate(sub?.trial_ends_at))
-            ?.toISOString().slice(0, 10) ?? 'sem-periodo';
-          await query(db,
-            `select public.notify_user_dedup($1, 'subscription_renewal_failed', $2, $3, '{}'::jsonb, $4)`,
-            [row.courier_id, 'Falha na renovação da assinatura',
-             'A renovação automática está indisponível no momento. Regularize sua mensalidade no aplicativo.',
-             `subscription:renewal_failed:${row.courier_id}:${periodKey}`]);
-        });
-        continue;
-      }
-      const prepared = await tx(row.courier_id, (db) =>
-        prepareSubscriptionPayment(db, row.courier_id, 'pix', {
-          idempotencyKey: `auto-renew:${new Date().toISOString().slice(0, 10)}`,
-          autoRenew: true,
-        }));
-      if (!prepared.existing) {
-        await createGatewayCharge(row.courier_id, prepared).catch(async (e) => {
-          log(`renovação automática ${row.courier_id}: ${(e as Error).message}`);
-          await tx(null, (db) => failSubscriptionPayment(db, prepared.payment_id, 'failed', (e as Error).message));
-        });
-      }
-    } catch (e) {
-      log(`renovação automática ${row.courier_id}: ${(e as Error).message}`);
-    }
+    await tx(null, (db) => sweepSubscriptionNotifications(db, row.courier_id))
+      .catch(() => undefined);
   }
 }
 
+export interface SubscriptionCharge {
+  provider: string;
+  checkout_url?: string;
+  invoice_url?: string;
+  expires_at?: string | null;
+  pix_qr_code?: string;
+  pix_copy_paste?: string;
+  provider_payment_id: string;
+}
+
 /**
- * Cria a cobrança no gateway (ou a pendência de teste) e grava
- * QR/copia-e-cola/fatura. Lança 503 honesto sem gateway.
+ * Cria a cobrança da mensalidade: link InfinitePay (Pix e cartão no
+ * checkout dela; method do body é compatibilidade — o método real é
+ * gravado na confirmação), pendência do modo de teste, ou confirmação
+ * interna quando o valor é R$ 0. checkout_url salvo antes de responder;
+ * order_nsu = id da cobrança. Sem recorrência: cada ciclo é um link novo.
  */
 export async function createGatewayCharge(
   courierId: string, prepared: PreparedSubscriptionPayment,
-): Promise<{ pix_qr_code?: string; pix_copy_paste?: string; invoice_url?: string; provider_payment_id: string }> {
+  opts: { publicBaseUrl?: string } = {},
+): Promise<SubscriptionCharge> {
+  void courierId;
   if (prepared.amount_cents === 0) {
     await tx(null, (db) => confirmSubscriptionPayment(db, prepared.payment_id));
-    return { provider_payment_id: 'internal-zero' };
+    return { provider: 'internal', checkout_url: undefined, expires_at: null, provider_payment_id: 'internal-zero' };
   }
-  if (!gatewayReady()) throw gatewayNotConfiguredError();
-  if (testPaymentsEnabled() && !asaasConfigured()) {
+  if (prepared.provider === 'test') {
     const providerId = `test_sub_${prepared.payment_id}`;
     const copyPaste = `TESTE-GO-ASSINATURA-${prepared.payment_id}`;
     const invoiceUrl = `https://teste.local/assinatura/${prepared.payment_id}`;
     await tx(null, (db) => query(db,
       `update public.subscription_payments set provider_payment_id = $2, pix_copy_paste = $3,
-         invoice_url = $4, updated_at = now() where id = $1`,
+         invoice_url = $4, checkout_url = $4, updated_at = now() where id = $1`,
       [prepared.payment_id, providerId, copyPaste, invoiceUrl]));
-    return { pix_copy_paste: copyPaste, invoice_url: invoiceUrl, provider_payment_id: providerId };
+    return {
+      provider: 'test', checkout_url: invoiceUrl, invoice_url: invoiceUrl,
+      expires_at: null, pix_copy_paste: copyPaste, provider_payment_id: providerId,
+    };
   }
-  let customerId = prepared.asaas_customer_id;
-  if (!customerId) {
-    const created = await asaas<{ id: string }>('/customers', {
-      method: 'POST',
-      body: {
-        name: prepared.courier.full_name,
-        cpfCnpj: prepared.courier.cpf,
-        email: prepared.courier.email,
-        mobilePhone: prepared.courier.phone,
-        externalReference: courierId,
-        notificationDisabled: true,
-      },
-    });
-    customerId = created.id;
-    await tx(null, (db) => query(db,
-      'update public.couriers set asaas_customer_id = $2 where id = $1', [courierId, customerId]));
-  }
-  if (prepared.method === 'credit_card' && prepared.auto_renew) {
-    const sub = await tx(null, (db) => loadSubscription(db, courierId));
-    if (!sub?.provider_subscription_id) {
-      const created = await asaas<{ id: string }>('/subscriptions', {
-        method: 'POST',
-        body: {
-          customer: customerId,
-          billingType: 'CREDIT_CARD',
-          value: centsToValue(prepared.amount_cents),
-          // A cobrança manual logo abaixo cobre o período atual; a
-          // recorrente só começa no mês seguinte (senão o Asaas gera duas
-          // cobranças da mesma mensalidade).
-          nextDueDate: addOneMonth(new Date()).toISOString().slice(0, 10),
-          cycle: 'MONTHLY',
-          description: 'GO Delivery — mensalidade do entregador',
-          externalReference: `courier-sub:${courierId}`,
-        },
-      });
-      await tx(null, (db) => query(db,
-        `update public.courier_subscriptions set provider_subscription_id = $2, auto_renew = true,
-           updated_at = now() where courier_id = $1`, [courierId, created.id]));
-    }
-  }
-  const charge = await asaas<{ id: string; invoiceUrl?: string }>('/payments', {
-    method: 'POST',
-    body: {
-      customer: customerId,
-      billingType: prepared.method === 'pix' ? 'PIX' : 'CREDIT_CARD',
-      value: centsToValue(prepared.amount_cents),
-      dueDate: todayInBrazil(),
-      description: 'GO Delivery — mensalidade do entregador',
-      externalReference: `subscription:${prepared.payment_id}`,
+  if (prepared.provider !== 'infinitepay') throw gatewayNotConfiguredError();
+  const link = await createInfinitePayLink({
+    orderNsu: prepared.payment_id,
+    amountCents: prepared.amount_cents,
+    description: 'GO Delivery - assinatura',
+    redirectUrl: `${config.publicAppUrl}/entregador/assinatura`,
+    webhookUrl: infinitepayWebhookUrl(opts.publicBaseUrl),
+    customer: {
+      name: prepared.courier.full_name,
+      email: prepared.courier.email,
+      phone: prepared.courier.phone,
     },
   });
-  let pix: { encodedImage?: string; payload?: string } = {};
-  if (prepared.method === 'pix') pix = await asaas(`/payments/${charge.id}/pixQrCode`);
   await tx(null, (db) => query(db,
-    `update public.subscription_payments set provider_payment_id = $2, pix_qr_code = $3,
-       pix_copy_paste = $4, invoice_url = $5, updated_at = now() where id = $1`,
-    [prepared.payment_id, charge.id, pix.encodedImage ?? null, pix.payload ?? null,
-     charge.invoiceUrl ?? null]));
+    `update public.subscription_payments set checkout_url = $2, invoice_url = $2,
+       expires_at = $3, updated_at = now() where id = $1`,
+    [prepared.payment_id, link.checkout_url, link.expires_at]));
   return {
-    pix_qr_code: pix.encodedImage, pix_copy_paste: pix.payload,
-    invoice_url: charge.invoiceUrl, provider_payment_id: charge.id,
+    provider: 'infinitepay', checkout_url: link.checkout_url,
+    invoice_url: link.checkout_url, expires_at: link.expires_at,
+    provider_payment_id: prepared.payment_id,
   };
 }

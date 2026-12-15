@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BadgePercent, Check, History, RefreshCw, TriangleAlert, Wallet } from 'lucide-react';
-import { ChargeResult, PayMethodPicker } from '@/components/monetization';
+import {
+  ChargeResult, CheckoutWaiting, InfinitePayNote, PayMethodPicker,
+  useCheckoutReturn, usePaymentPolling,
+} from '@/components/monetization';
 import { Alert, Badge, Button, Card, Field, Input, Skeleton } from '@/components/ui';
 import { apiGet, apiPost, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime } from '@/lib/format';
 import {
-  isPaymentsNotConfigured, METHOD_LABEL, parseMoneyToCents, PAYMENTS_NOT_CONFIGURED_MSG,
+  balanceWarning, isConfirmedStatus, METHOD_LABEL, parseMoneyToCents, paymentErrorMessage,
   PAYMENT_STATUS_LABEL, pctFromBps, quoteCustomRecharge, ridesForBalance,
   type PayMethod, type PaymentCharge, type RechargeOptions, type RechargePackage,
+  type RechargeStatus, type SubscriptionPaymentStatus,
 } from '@/lib/monetization';
 import { cn } from '@/lib/cn';
 
@@ -32,6 +36,8 @@ interface RechargeHistoryItem {
   created_at: string;
   paid_at?: string | null;
   package_name?: string | null;
+  capture_method?: string | null;
+  checkout_url?: string | null;
 }
 
 type Selection = { kind: 'package'; pkg: RechargePackage } | { kind: 'custom' };
@@ -41,6 +47,23 @@ export interface MerchantWallet {
   reserved_cents: number;
   available_cents: number;
   last_recharge: RechargeHistoryItem | null;
+  estimated_rides_left?: number;
+  low_balance_warning?: boolean;
+  can_call_couriers?: boolean;
+  base_fare_cents?: number;
+}
+
+/** Cobrança InfinitePay em espera de confirmação (gerada aqui ou retorno do checkout). */
+interface WaitState {
+  key: string;
+  kind: 'recharge' | 'subscription';
+  initialStatus: string;
+  checkoutUrl: string | null;
+  expiresAt: string | null;
+  totalCents: number | null;
+  captureMethod: string | null;
+  receiptUrl: string | null;
+  fromReturn: boolean;
 }
 
 /**
@@ -61,6 +84,10 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   const [busy, setBusy] = useState(false);
   const [charge, setCharge] = useState<PaymentCharge | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red' | 'orange'; text: string } | null>(null);
+  const [wait, setWait] = useState<WaitState | null>(null);
+  const [waitAvailable, setWaitAvailable] = useState<number | null>(null);
+  const waitRef = useRef<HTMLDivElement>(null);
+  const confirmedKeyRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -74,6 +101,10 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         balance_cents: o.balance_cents, reserved_cents: o.reserved_cents,
         available_cents: o.available_cents ?? o.balance_cents - o.reserved_cents,
         last_recharge: o.last_recharge ?? null,
+        estimated_rides_left: o.estimated_rides_left,
+        low_balance_warning: o.low_balance_warning,
+        can_call_couriers: o.can_call_couriers,
+        base_fare_cents: o.base_fare_cents,
       });
       setHistory(unwrapList<RechargeHistoryItem>(h, 'items'));
       setSel((prev) => {
@@ -93,6 +124,77 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Espera InfinitePay: polling do status até o webhook confirmar ("Pago ✅"
+  // sem recarregar a página; saldo/histórico atualizam via load()).
+  const polling = usePaymentPolling({
+    pollKey: wait?.key ?? null,
+    initialStatus: wait?.initialStatus,
+    expiresAt: wait?.expiresAt,
+    fetchStatus: async () => {
+      if (!wait) throw new Error('sem cobrança em espera');
+      if (wait.kind === 'subscription') {
+        const s = await apiGet<SubscriptionPaymentStatus>(
+          `/courier/me/subscription/payments/${encodeURIComponent(wait.key)}`);
+        return {
+          status: s.status, expires_at: s.expires_at, checkout_url: s.checkout_url,
+          capture_method: s.capture_method, total_cents: s.amount_cents,
+          available_cents: null as number | null,
+        };
+      }
+      const s = await apiGet<RechargeStatus>(`/merchant/recharge/${encodeURIComponent(wait.key)}`);
+      return {
+        status: s.status, expires_at: s.expires_at, checkout_url: s.checkout_url,
+        capture_method: s.capture_method, total_cents: s.total_cents,
+        available_cents: s.available_cents as number | null,
+      };
+    },
+    onStatus: (s) => {
+      setWait((w) => (w ? {
+        ...w,
+        checkoutUrl: s.checkout_url ?? w.checkoutUrl,
+        expiresAt: s.expires_at ?? w.expiresAt,
+        captureMethod: s.capture_method ?? w.captureMethod,
+        totalCents: s.total_cents ?? w.totalCents,
+      } : w));
+      if (s.available_cents != null) setWaitAvailable(s.available_cents);
+      if (isConfirmedStatus(s.status) && wait && confirmedKeyRef.current !== wait.key) {
+        confirmedKeyRef.current = wait.key;
+        setMsg({
+          tone: 'green',
+          text: wait.kind === 'subscription'
+            ? 'Pago ✅ Assinatura confirmada.'
+            : 'Pago ✅ Recarga confirmada e saldo atualizado.',
+        });
+        void load();
+      }
+    },
+  });
+
+  // Retorno do checkout (redirect_url): repassa os params uma vez ao
+  // servidor e, se ainda pendente, entra na mesma tela de espera.
+  const checkoutReturn = useCheckoutReturn((r, p) => {
+    setWait({
+      key: p.order_nsu,
+      kind: r.kind === 'subscription' ? 'subscription' : 'recharge',
+      initialStatus: r.status,
+      checkoutUrl: null,
+      expiresAt: null,
+      totalCents: null,
+      captureMethod: p.capture_method ?? null,
+      receiptUrl: p.receipt_url ?? null,
+      fromReturn: true,
+    });
+    if (isConfirmedStatus(r.status)) {
+      confirmedKeyRef.current = p.order_nsu;
+      setMsg({ tone: 'green', text: 'Pago ✅ Pagamento confirmado e saldo atualizado.' });
+      void load();
+    }
+  });
+
+  useEffect(() => {
+    if (wait) waitRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [wait?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const customCents = parseMoneyToCents(custom);
   const quote = useMemo(() => {
@@ -115,23 +217,44 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
     customCents == null || customCents < opts.custom_min_cents || customCents > opts.custom_max_cents
   );
 
+  const infinitepay = opts?.infinitepay;
+  const infinitepayMode = !!infinitepay;
+  const paymentsBlocked = !!infinitepay && (!infinitepay.configured || !infinitepay.enabled);
+
   const pay = async () => {
-    if (!sel || !quote || customInvalid) return;
-    setBusy(true); setMsg(null); setCharge(null);
+    if (!sel || !quote || customInvalid || paymentsBlocked) return;
+    setBusy(true); setMsg(null); setCharge(null); setWait(null); setWaitAvailable(null);
     try {
+      // InfinitePay: sem `method` — Pix e cartão são oferecidos no checkout.
       const body = sel.kind === 'package'
-        ? { package_id: sel.pkg.id, method }
-        : { amount_cents: quote.amount_cents, method };
+        ? { package_id: sel.pkg.id, ...(infinitepayMode ? {} : { method }) }
+        : { amount_cents: quote.amount_cents, ...(infinitepayMode ? {} : { method }) };
       const r = await apiPost<PaymentCharge>('/merchant/recharge', body);
-      setCharge(r);
-      if (['paid', 'confirmed', 'approved'].includes(r.status)) {
-        setMsg({ tone: 'green', text: `Recarga confirmada! ${brl(r.credits_cents ?? quote.credits_cents)} de créditos adicionados ao saldo.` });
-        await load();
+      const chargeId = r.recharge_id ?? r.payment_id;
+      if (r.checkout_url && chargeId) {
+        // Não abre sozinho (popup/PWA): a tela de espera fica aqui e o botão
+        // "Pagar com Pix ou cartão" abre o checkout em nova aba.
+        setWait({
+          key: chargeId, kind: 'recharge', initialStatus: r.status,
+          checkoutUrl: r.checkout_url, expiresAt: r.expires_at ?? null,
+          totalCents: r.total_cents ?? quote.total_cents,
+          captureMethod: r.capture_method ?? null, receiptUrl: null, fromReturn: false,
+        });
+        if (isConfirmedStatus(r.status)) {
+          confirmedKeyRef.current = chargeId;
+          setMsg({ tone: 'green', text: `Pago ✅ Recarga confirmada! ${brl(r.credits_cents ?? quote.credits_cents)} de créditos adicionados ao saldo.` });
+          await load();
+        }
+      } else {
+        setCharge(r);
+        if (isConfirmedStatus(r.status)) {
+          setMsg({ tone: 'green', text: `Recarga confirmada! ${brl(r.credits_cents ?? quote.credits_cents)} de créditos adicionados ao saldo.` });
+          await load();
+        }
       }
     } catch (e) {
-      setMsg(isPaymentsNotConfigured(e)
-        ? { tone: 'orange', text: PAYMENTS_NOT_CONFIGURED_MSG }
-        : { tone: 'red', text: errorMessage(e) });
+      const known = paymentErrorMessage(e);
+      setMsg(known ? { tone: 'orange', text: known } : { tone: 'red', text: errorMessage(e) });
     }
     setBusy(false);
   };
@@ -149,6 +272,12 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   }
 
   const packages = [...(opts.packages ?? [])].sort((a, b) => a.sort - b.sort);
+  const availableCents = opts.available_cents ?? opts.balance_cents - opts.reserved_cents;
+  const warn = balanceWarning({
+    availableCents, baseFareCents: opts.base_fare_cents,
+    estimatedRidesLeft: opts.estimated_rides_left,
+    lowBalanceWarning: opts.low_balance_warning, canCallCouriers: opts.can_call_couriers,
+  });
 
   return (
     <section id="recarregar" aria-label="Recarregue sua carteira" className="mt-8 scroll-mt-24">
@@ -181,6 +310,60 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
       </div>
 
       {msg && <div className="mt-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+
+      {warn.level === 'blocked' && (
+        <div className="mt-4">
+          <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+            <b>Saldo insuficiente para chamar entregadores.</b>{' '}
+            Você tem {brl(availableCents)} disponível — recarregue abaixo para voltar a chamar motoboy.
+          </Alert>
+        </div>
+      )}
+      {warn.level === 'low' && (
+        <div className="mt-4">
+          <Alert tone="orange" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+            <b>Seu saldo está acabando.</b>{' '}
+            {warn.ridesLeft != null
+              ? <>Faltam ~{warn.ridesLeft} {warn.ridesLeft === 1 ? 'entrega estimada' : 'entregas estimadas'} na tarifa mínima ({brl(availableCents)} disponível). Recarregue para não parar.</>
+              : <>Recarregue para não ficar sem saldo e parar de chamar entregadores.</>}
+          </Alert>
+        </div>
+      )}
+
+      {checkoutReturn.params && checkoutReturn.error && !wait && (
+        <div className="mt-4">
+          <Alert tone="orange">
+            Você voltou do pagamento, mas não consegui confirmar o retorno agora ({checkoutReturn.error}).
+            Se já pagou, o crédito cai automaticamente pelo webhook — confira o saldo em instantes.
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => void checkoutReturn.recheck()}>
+              <RefreshCw className="h-4 w-4" /> Verificar de novo
+            </Button>
+          </Alert>
+        </div>
+      )}
+
+      {wait && (
+        <div ref={waitRef} className="mt-4 scroll-mt-24">
+          <CheckoutWaiting
+            phase={polling.phase}
+            totalCents={wait.totalCents}
+            checkoutUrl={wait.checkoutUrl}
+            expiresAt={wait.expiresAt}
+            captureMethod={wait.captureMethod}
+            receiptUrl={wait.receiptUrl}
+            confirmedDetail={wait.kind === 'recharge'
+              ? `Saldo disponível agora: ${brl(waitAvailable ?? availableCents)}.`
+              : 'Assinatura atualizada.'}
+            checking={polling.checking}
+            pollError={polling.pollError}
+            onCheckAgain={() => {
+              // Retorno do checkout: repassa os params de novo antes de consultar.
+              if (wait.fromReturn) void checkoutReturn.recheck().then(() => polling.checkNow());
+              else polling.checkNow();
+            }}
+          />
+        </div>
+      )}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Pacotes de créditos">
         {packages.map((p) => {
@@ -321,12 +504,26 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               <dd>{brl((opts.available_cents ?? opts.balance_cents - opts.reserved_cents) + quote.credits_cents)}</dd>
             </div>
           </dl>
-          <div className="mt-4"><PayMethodPicker value={method} onChange={setMethod} /></div>
-          <Button block size="lg" className="mt-4" loading={busy} onClick={pay}>
-            Pagar {brl(quote.total_cents)}
+          {infinitepayMode ? (
+            <InfinitePayNote className="mt-4" />
+          ) : (
+            <div className="mt-4"><PayMethodPicker value={method} onChange={setMethod} /></div>
+          )}
+          {paymentsBlocked && (
+            <div className="mt-4">
+              <Alert tone="orange">
+                {infinitepay && !infinitepay.configured
+                  ? 'Os pagamentos via InfinitePay ainda não estão configurados no servidor. Nenhuma cobrança será feita — tente novamente quando a GO Delivery ativar.'
+                  : 'As recargas via InfinitePay estão desativadas no momento. Nenhuma cobrança será feita — tente novamente mais tarde.'}
+              </Alert>
+            </div>
+          )}
+          <Button block size="lg" className="mt-4" loading={busy} disabled={paymentsBlocked} onClick={pay}>
+            {infinitepayMode ? `Pagar com Pix ou cartão · ${brl(quote.total_cents)}` : `Pagar ${brl(quote.total_cents)}`}
           </Button>
           <p className="mt-2 text-center text-xs text-brand-muted">
             Taxa já inclusa: você paga só o valor da recarga, nada a mais. O saldo residual permanece na sua carteira para as próximas corridas — a quantidade pode variar conforme o valor de cada entrega.
+            {infinitepayMode && ' No Pix não há taxa da InfinitePay; no cartão, as condições aparecem na página de pagamento.'}
           </p>
           {charge && <div className="mt-4"><ChargeResult charge={charge} totalCents={quote.total_cents} /></div>}
         </Card>
@@ -347,11 +544,15 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
                   {h.package_name ? `${h.package_name} · ` : ''}+{brl(h.credits_cents)} em créditos
                 </p>
                 <p className="text-xs text-brand-muted">
-                  {dateTime(h.paid_at ?? h.created_at)} · {METHOD_LABEL[h.method] ?? h.method}
+                  {dateTime(h.paid_at ?? h.created_at)} · {METHOD_LABEL[h.capture_method ?? h.method] ?? h.capture_method ?? h.method}
                   {h.fee_cents > 0 && ` · taxa ${brl(h.fee_cents)}${h.fee_bps ? ` (${pctFromBps(h.fee_bps)})` : ''}`}
+                  {h.checkout_url && !isConfirmedStatus(h.status) && (
+                    <> · <a href={h.checkout_url} target="_blank" rel="noopener noreferrer"
+                      className="font-bold text-brand-orange">Pagar com Pix ou cartão</a></>
+                  )}
                 </p>
               </div>
-              <Badge tone={['paid', 'confirmed', 'approved'].includes(h.status) ? 'green' : h.status === 'pending' ? 'yellow' : 'gray'}>
+              <Badge tone={isConfirmedStatus(h.status) ? 'green' : h.status === 'pending' ? 'yellow' : 'gray'}>
                 {PAYMENT_STATUS_LABEL[h.status] ?? h.status}
               </Badge>
               <p className="font-display font-bold">{brl(h.total_cents)}</p>

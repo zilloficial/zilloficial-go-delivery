@@ -22,6 +22,7 @@ import { pricingPayload, type RawPricing } from '@/lib/pricing';
 import {
   DistancePricingFields, formFromPricing, pricingFromForm, type DistancePricingForm,
 } from './DistancePricingFields';
+import { InfinitePayCard } from './InfinitePayCard';
 
 /* ------------------------------------------------------------------ utils */
 
@@ -1183,6 +1184,9 @@ function FinanceSettingsTab() {
   );
   return (
     <div className="space-y-10">
+      {section('Recebimento InfinitePay',
+        'Status da conexão, liga/desliga de recargas e assinatura, teste de conexão e pagamentos recentes.',
+        <InfinitePayCard />)}
       {section('Mensalidade do entregador e modelo',
         'Valor da assinatura, dias grátis, modelo de monetização e liga/desliga.',
         <ConfigTab />)}

@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BadgeCheck, CalendarClock, Check, Infinity as InfinityIcon, Receipt, RefreshCw, TriangleAlert, Wallet,
 } from 'lucide-react';
 import { BottomNav, courierAction, courierNav, Page } from '@/components/layout';
 import { Mascot } from '@/components/brand';
-import { ChargeResult, PayMethodPicker } from '@/components/monetization';
+import {
+  ChargeResult, CheckoutWaiting, InfinitePayNote, PayMethodPicker,
+  useCheckoutReturn, usePaymentPolling,
+} from '@/components/monetization';
 import { Alert, Badge, Button, Card, Skeleton } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime } from '@/lib/format';
 import {
-  dateBR, isPaymentsNotConfigured, METHOD_LABEL, PAYMENTS_NOT_CONFIGURED_MSG, PAYMENT_STATUS_LABEL,
+  dateBR, isConfirmedStatus, METHOD_LABEL, paymentErrorMessage, PAYMENT_STATUS_LABEL,
   type CourierSubscription as Sub, type MonetizationPublic, type PayMethod, type PaymentCharge,
+  type RechargeStatus, type SubscriptionPaymentStatus,
 } from '@/lib/monetization';
 import { CourierHero } from './ui';
 import { BLOCKED_MESSAGE } from './SubscriptionCard';
@@ -25,6 +29,19 @@ const BENEFITS = [
   'Ganho disponível no saldo assim que finaliza a entrega',
 ];
 
+/** Cobrança InfinitePay em espera de confirmação (gerada aqui ou retorno do checkout). */
+interface WaitState {
+  key: string;
+  kind: 'recharge' | 'subscription';
+  initialStatus: string;
+  checkoutUrl: string | null;
+  expiresAt: string | null;
+  totalCents: number | null;
+  captureMethod: string | null;
+  receiptUrl: string | null;
+  fromReturn: boolean;
+}
+
 export default function CourierSubscription() {
   const [sub, setSub] = useState<Sub | null>(null);
   const [trialDays, setTrialDays] = useState<number | null>(null);
@@ -34,6 +51,9 @@ export default function CourierSubscription() {
   const [busy, setBusy] = useState<'pay' | 'cancel' | null>(null);
   const [charge, setCharge] = useState<PaymentCharge | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red' | 'orange'; text: string } | null>(null);
+  const [wait, setWait] = useState<WaitState | null>(null);
+  const waitRef = useRef<HTMLDivElement>(null);
+  const confirmedKeyRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
@@ -52,19 +72,113 @@ export default function CourierSubscription() {
       .catch(() => undefined);
   }, []);
 
+  // Espera InfinitePay: polling até o webhook confirmar ("Pago ✅" e o
+  // bloqueio liberado na própria tela, sem recarregar).
+  const polling = usePaymentPolling({
+    pollKey: wait?.key ?? null,
+    initialStatus: wait?.initialStatus,
+    expiresAt: wait?.expiresAt,
+    fetchStatus: async () => {
+      if (!wait) throw new Error('sem cobrança em espera');
+      if (wait.kind === 'recharge') {
+        const s = await apiGet<RechargeStatus>(`/merchant/recharge/${encodeURIComponent(wait.key)}`);
+        return {
+          status: s.status, expires_at: s.expires_at, checkout_url: s.checkout_url,
+          capture_method: s.capture_method, total_cents: s.total_cents,
+          subscription: undefined as Sub | undefined,
+        };
+      }
+      const s = await apiGet<SubscriptionPaymentStatus>(
+        `/courier/me/subscription/payments/${encodeURIComponent(wait.key)}`);
+      return {
+        status: s.status, expires_at: s.expires_at, checkout_url: s.checkout_url,
+        capture_method: s.capture_method, total_cents: s.amount_cents,
+        subscription: s.subscription,
+      };
+    },
+    onStatus: (s) => {
+      setWait((w) => (w ? {
+        ...w,
+        checkoutUrl: s.checkout_url ?? w.checkoutUrl,
+        expiresAt: s.expires_at ?? w.expiresAt,
+        captureMethod: s.capture_method ?? w.captureMethod,
+        totalCents: s.total_cents ?? w.totalCents,
+      } : w));
+      if (s.subscription) setSub(s.subscription);
+      if (isConfirmedStatus(s.status) && wait && confirmedKeyRef.current !== wait.key) {
+        confirmedKeyRef.current = wait.key;
+        setMsg({
+          tone: 'green',
+          text: wait.kind === 'subscription'
+            ? 'Pago ✅ Assinatura ativa — você já pode receber entregas.'
+            : 'Pago ✅ Pagamento confirmado.',
+        });
+        void load();
+      }
+    },
+  });
+
+  // Retorno do checkout (redirect_url): repassa os params uma vez ao
+  // servidor e, se ainda pendente, entra na mesma tela de espera.
+  const checkoutReturn = useCheckoutReturn((r, p) => {
+    setWait({
+      key: p.order_nsu,
+      kind: r.kind === 'recharge' ? 'recharge' : 'subscription',
+      initialStatus: r.status,
+      checkoutUrl: null,
+      expiresAt: null,
+      totalCents: null,
+      captureMethod: p.capture_method ?? null,
+      receiptUrl: p.receipt_url ?? null,
+      fromReturn: true,
+    });
+    if (isConfirmedStatus(r.status)) {
+      confirmedKeyRef.current = p.order_nsu;
+      setMsg({ tone: 'green', text: 'Pago ✅ Assinatura ativa — você já pode receber entregas.' });
+      void load();
+    }
+  });
+
+  useEffect(() => {
+    if (wait) waitRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [wait?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // payments_enabled presente = servidor já cobra via InfinitePay (sem
+  // escolha Pix/cartão aqui: quem oferece os dois é o checkout).
+  const infinitepayMode = sub?.payments_enabled !== undefined;
+  const paymentsBlocked = sub?.payments_enabled === false;
+
   const pay = async () => {
-    setBusy('pay'); setMsg(null); setCharge(null);
+    if (paymentsBlocked) return;
+    setBusy('pay'); setMsg(null); setCharge(null); setWait(null);
     try {
-      const r = await apiPost<PaymentCharge>('/courier/me/subscription/pay', { method });
-      setCharge(r);
-      if (['paid', 'confirmed', 'approved'].includes(r.status)) {
-        setMsg({ tone: 'green', text: 'Assinatura paga! Você já pode receber entregas.' });
-        await load();
+      const r = await apiPost<PaymentCharge>('/courier/me/subscription/pay',
+        infinitepayMode ? {} : { method });
+      const chargeId = r.payment_id ?? r.recharge_id;
+      if (r.checkout_url && chargeId) {
+        // Não abre sozinho (popup/PWA): a espera fica nesta tela e o botão
+        // "Pagar com Pix ou cartão" abre o checkout em nova aba.
+        setWait({
+          key: chargeId, kind: 'subscription', initialStatus: r.status,
+          checkoutUrl: r.checkout_url, expiresAt: r.expires_at ?? null,
+          totalCents: r.amount_cents ?? sub?.price_cents ?? null,
+          captureMethod: r.capture_method ?? null, receiptUrl: null, fromReturn: false,
+        });
+        if (isConfirmedStatus(r.status)) {
+          confirmedKeyRef.current = chargeId;
+          setMsg({ tone: 'green', text: 'Pago ✅ Assinatura ativa — você já pode receber entregas.' });
+          await load();
+        }
+      } else {
+        setCharge(r);
+        if (isConfirmedStatus(r.status)) {
+          setMsg({ tone: 'green', text: 'Assinatura paga! Você já pode receber entregas.' });
+          await load();
+        }
       }
     } catch (e) {
-      setMsg(isPaymentsNotConfigured(e)
-        ? { tone: 'orange', text: PAYMENTS_NOT_CONFIGURED_MSG }
-        : { tone: 'red', text: errorMessage(e) });
+      const known = paymentErrorMessage(e);
+      setMsg(known ? { tone: 'orange', text: known } : { tone: 'red', text: errorMessage(e) });
     }
     setBusy(null);
   };
@@ -117,6 +231,9 @@ export default function CourierSubscription() {
               <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
                 <b>{BLOCKED_MESSAGE}</b>
                 <span className="mt-1 block">Seu saldo, histórico e perfil continuam acessíveis normalmente.</span>
+                <a href="#pagar-assinatura" className="mt-3 block">
+                  <Button block size="lg">Renovar agora · {brl(sub.price_cents)}/mês</Button>
+                </a>
               </Alert>
             )}
             {sub.trial && !sub.blocked && (
@@ -130,6 +247,40 @@ export default function CourierSubscription() {
               </Alert>
             )}
             {msg && <div className="mt-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+
+            {checkoutReturn.params && checkoutReturn.error && !wait && (
+              <div className="mt-4">
+                <Alert tone="orange">
+                  Você voltou do pagamento, mas não consegui confirmar o retorno agora ({checkoutReturn.error}).
+                  Se já pagou, a assinatura é ativada automaticamente pelo webhook — confira o status em instantes.
+                  <Button size="sm" variant="outline" className="mt-2" onClick={() => void checkoutReturn.recheck()}>
+                    <RefreshCw className="h-4 w-4" /> Verificar de novo
+                  </Button>
+                </Alert>
+              </div>
+            )}
+
+            {wait && (
+              <div ref={waitRef} className="mt-4 scroll-mt-24">
+                <CheckoutWaiting
+                  phase={polling.phase}
+                  totalCents={wait.totalCents}
+                  checkoutUrl={wait.checkoutUrl}
+                  expiresAt={wait.expiresAt}
+                  captureMethod={wait.captureMethod}
+                  receiptUrl={wait.receiptUrl}
+                  confirmedDetail={wait.kind === 'subscription'
+                    ? 'Sua assinatura está ativa e você já pode receber entregas.'
+                    : 'Pagamento confirmado.'}
+                  checking={polling.checking}
+                  pollError={polling.pollError}
+                  onCheckAgain={() => {
+                    if (wait.fromReturn) void checkoutReturn.recheck().then(() => polling.checkNow());
+                    else polling.checkNow();
+                  }}
+                />
+              </div>
+            )}
 
             <Card className={cn('p-5', (sub.blocked || sub.trial) && 'mt-4')}>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -169,8 +320,10 @@ export default function CourierSubscription() {
                   <dd className="mt-0.5 font-bold">{days ?? '—'}</dd>
                 </div>
                 <div className="rounded-2xl bg-brand-bg p-3">
-                  <dt className="text-xs text-brand-muted">Renovação automática</dt>
-                  <dd className="mt-0.5 font-bold">{sub.auto_renew ? 'Ativada' : 'Desativada'}</dd>
+                  <dt className="text-xs text-brand-muted">Renovação</dt>
+                  <dd className="mt-0.5 font-bold">
+                    {infinitepayMode ? 'Manual, todo mês' : sub.auto_renew ? 'Automática' : 'Manual'}
+                  </dd>
                 </div>
               </dl>
 
@@ -190,23 +343,42 @@ export default function CourierSubscription() {
             </Card>
 
             <Card className="mt-4 p-5">
+              <div id="pagar-assinatura" className="scroll-mt-24">
               <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
                 <Wallet className="h-5 w-5 text-brand-orange" />
                 {sub.blocked ? 'Regularizar mensalidade' : sub.trial ? 'Assinar agora' : 'Pagar / renovar'}
               </h2>
               <p className="mt-1 text-sm text-brand-muted">
-                {brl(sub.price_cents)} por mês, sem comissão por corrida. Escolha como pagar:
+                {brl(sub.price_cents)} por mês, sem comissão por corrida.
+                {infinitepayMode ? ' Pague pelo link seguro:' : ' Escolha como pagar:'}
               </p>
-              <div className="mt-4"><PayMethodPicker value={method} onChange={setMethod} /></div>
-              <Button block size="lg" className="mt-4" loading={busy === 'pay'} onClick={pay}>
-                {sub.blocked ? 'Regularizar agora' : 'Pagar'} · {brl(sub.price_cents)}
+              {infinitepayMode ? (
+                <InfinitePayNote className="mt-4" />
+              ) : (
+                <div className="mt-4"><PayMethodPicker value={method} onChange={setMethod} /></div>
+              )}
+              {paymentsBlocked && (
+                <div className="mt-4">
+                  <Alert tone="orange">
+                    A cobrança da assinatura está desativada ou ainda não configurada no momento.
+                    Nenhuma cobrança será feita — tente novamente mais tarde. Se sua assinatura
+                    vencer nesse período, fale com a GO Delivery.
+                  </Alert>
+                </div>
+              )}
+              <Button block size="lg" className="mt-4" loading={busy === 'pay'}
+                disabled={paymentsBlocked} onClick={pay}>
+                {infinitepayMode
+                  ? `${sub.blocked ? 'Renovar agora' : 'Pagar'} com Pix ou cartão · ${brl(sub.price_cents)}`
+                  : `${sub.blocked ? 'Regularizar agora' : 'Pagar'} · ${brl(sub.price_cents)}`}
               </Button>
+              </div>
               {charge && <div className="mt-4"><ChargeResult charge={charge} totalCents={sub.price_cents} /></div>}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={load}>
                   <RefreshCw className="h-4 w-4" /> Atualizar status
                 </Button>
-                {sub.auto_renew && (
+                {sub.auto_renew && !infinitepayMode && (
                   <Button variant="danger" size="sm" loading={busy === 'cancel'} onClick={cancelAutoRenew}>
                     Cancelar renovação automática
                   </Button>
@@ -214,9 +386,11 @@ export default function CourierSubscription() {
               </div>
               <p className="mt-3 flex items-center gap-1.5 text-xs text-brand-muted">
                 <CalendarClock className="h-3.5 w-3.5" />
-                {sub.auto_renew
-                  ? 'Com a renovação automática ativada, a próxima mensalidade é cobrada no vencimento.'
-                  : 'Sem renovação automática: pague manualmente antes do vencimento para não parar de receber entregas.'}
+                {infinitepayMode
+                  ? 'Sem cobrança automática no cartão: todo mês você paga pelo link (Pix ou cartão à vista). Pague antes do vencimento para não parar de receber entregas — vencida sem renovar, os chamados param.'
+                  : sub.auto_renew
+                    ? 'Com a renovação automática ativada, a próxima mensalidade é cobrada no vencimento.'
+                    : 'Sem renovação automática: pague manualmente antes do vencimento para não parar de receber entregas.'}
               </p>
             </Card>
 
@@ -237,7 +411,7 @@ export default function CourierSubscription() {
                         )}
                       </p>
                     </div>
-                    <Badge tone={['paid', 'confirmed', 'approved'].includes(p.status) ? 'green' : p.status === 'pending' ? 'yellow' : 'gray'}>
+                    <Badge tone={isConfirmedStatus(p.status) ? 'green' : p.status === 'pending' ? 'yellow' : 'gray'}>
                       {PAYMENT_STATUS_LABEL[p.status] ?? p.status}
                     </Badge>
                     <p className="font-display font-bold">{brl(p.amount_cents)}</p>

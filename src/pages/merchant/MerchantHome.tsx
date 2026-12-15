@@ -2,7 +2,7 @@ import { MerchantDocuments } from './MerchantDocuments';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bike, CheckCircle2, CircleDollarSign, Clock, Package, Users } from 'lucide-react';
+import { Bike, CheckCircle2, CircleDollarSign, Clock, Package, TriangleAlert, Users, Wallet } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { Avatar, BottomNav, merchantNav, NotificationBell } from '@/components/layout';
 import { MapView } from '@/components/map/MapView';
@@ -14,7 +14,14 @@ import { startOfToday, useMerchant, useMerchantDeliveries } from '@/hooks/useMer
 import { apiGet } from '@/lib/api';
 import { publicUrl } from '@/lib/storage';
 import { ACTIVE_STATUSES, brl } from '@/lib/format';
+import { balanceWarning, type RechargeOptions } from '@/lib/monetization';
 import RequestDeliverySheet from './RequestDeliverySheet';
+
+interface WalletOptions extends RechargeOptions {
+  balance_cents: number;
+  reserved_cents: number;
+  available_cents?: number;
+}
 
 function greeting() {
   const h = new Date().getHours();
@@ -30,6 +37,28 @@ export default function MerchantHome() {
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(params.get('nova') === '1');
   const [available, setAvailable] = useState<number | null>(null);
+  const [wallet, setWallet] = useState<WalletOptions | null>(null);
+
+  // Saldo/aviso de recarga: campos do servidor (options). Sem resposta, não
+  // inventa aviso nem bloqueio — o sheet valida de novo ao confirmar.
+  useEffect(() => {
+    if (open) return; // recarrega ao fechar o sheet (saldo pode ter mudado)
+    let alive = true;
+    apiGet<WalletOptions>('/merchant/recharge/options')
+      .then((r) => { if (alive) setWallet(r); })
+      .catch(() => { if (alive) setWallet(null); });
+    return () => { alive = false; };
+  }, [open]);
+
+  const walletAvailable = wallet
+    ? wallet.available_cents ?? wallet.balance_cents - wallet.reserved_cents
+    : null;
+  const warn = balanceWarning({
+    availableCents: walletAvailable, baseFareCents: wallet?.base_fare_cents,
+    estimatedRidesLeft: wallet?.estimated_rides_left,
+    lowBalanceWarning: wallet?.low_balance_warning, canCallCouriers: wallet?.can_call_couriers,
+  });
+  const balanceBlocked = warn.level === 'blocked';
 
   useEffect(() => { if (params.get('nova') === '1') { setOpen(true); setParams({}, { replace: true }); } }, [params, setParams]);
 
@@ -88,10 +117,38 @@ export default function MerchantHome() {
         </div>
 
         <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3 md:mx-auto md:max-w-xl md:px-0">
-          <Button size="lg" block className="h-16 rounded-3xl text-lg" disabled={!address || needsDocs} onClick={() => setOpen(true)}>
+          <Button size="lg" block className="h-16 rounded-3xl text-lg"
+            disabled={!address || needsDocs || balanceBlocked} onClick={() => setOpen(true)}>
             <Bike className="h-6 w-6" /> Chamar motoboy
           </Button>
         </motion.div>
+
+        {balanceBlocked && (
+          <div className="mt-4 md:mx-auto md:max-w-xl">
+            <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+              <b>Saldo insuficiente para chamar entregadores.</b>{' '}
+              {walletAvailable != null && <>Você tem {brl(walletAvailable)} disponível. </>}
+              Recarregue sua carteira para voltar a chamar motoboy.
+              <Link to="/lojista/financeiro#recarregar" className="mt-3 block">
+                <Button block size="lg"><Wallet className="h-5 w-5" /> Recarregar carteira</Button>
+              </Link>
+            </Alert>
+          </div>
+        )}
+        {warn.level === 'low' && (
+          <div className="mt-4 md:mx-auto md:max-w-xl">
+            <Alert tone="orange" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+              <b>Seu saldo está acabando.</b>{' '}
+              {warn.ridesLeft != null
+                ? <>Faltam ~{warn.ridesLeft} {warn.ridesLeft === 1 ? 'entrega estimada' : 'entregas estimadas'} na tarifa mínima
+                    {walletAvailable != null && <> ({brl(walletAvailable)} disponível)</>}. </>
+                : null}
+              <Link to="/lojista/financeiro#recarregar" className="font-bold text-brand-orange">
+                Recarregar agora
+              </Link>{' '}para não parar de chamar entregadores.
+            </Alert>
+          </div>
+        )}
 
         {active.length > 0 && (
           <section className="mt-6">
@@ -132,7 +189,10 @@ export default function MerchantHome() {
       </main>
 
       {!needsDocs && merchant && address && <RequestDeliverySheet open={open} onClose={() => setOpen(false)} merchant={merchant} address={address} phone={profile?.phone ?? null} />}
-      <BottomNav items={merchantNav} action={needsDocs ? undefined : { to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
+      <BottomNav items={merchantNav} action={needsDocs ? undefined
+        : balanceBlocked
+          ? { to: '/lojista/financeiro#recarregar', label: 'Recarregar carteira' }
+          : { to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
     </div>
   );
 }

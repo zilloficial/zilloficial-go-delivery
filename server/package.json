@@ -26,7 +26,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:db": "bash tests/run.sh",
     "test:api": "node tests/api_smoke.mjs",
-    "test:unit": "npm run build && node --test tests/version_test.mjs tests/csv_test.mjs tests/config_test.mjs tests/authz_test.mjs tests/money_security_test.mjs",
+    "test:unit": "npm run build && node --test tests/version_test.mjs tests/csv_test.mjs tests/config_test.mjs tests/authz_test.mjs tests/money_security_test.mjs tests/infinitepay_test.mjs",
     "vapid": "node scripts/generate-vapid.mjs"
   },
   "type": "commonjs",

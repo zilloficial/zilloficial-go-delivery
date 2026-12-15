@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { safeEqual } from '../auth';
 import { env } from '../config';
-import { one, query, tx, type Db } from '../db';
+import { hitRateLimit, one, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
 import {
   confirmSubscriptionPayment, failSubscriptionPayment, refundSubscriptionPayment,
 } from '../subscription';
 import { confirmRecharge, failRecharge, refundRecharge } from '../recharge';
+import { confirmInfinitePayPayment } from '../infinitepay-payments';
 
 const PAYMENT_OK = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']);
 const PAYMENT_FAIL = new Set(['PAYMENT_OVERDUE', 'PAYMENT_DELETED', 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', 'PAYMENT_REPROVED_BY_RISK_ANALYSIS']);
@@ -232,6 +233,39 @@ export function webhookRoutes(app: FastifyInstance): void {
       throw e; // 5xx faz o Asaas reenviar
     }
     return { ok: true };
+  });
+
+  // Webhook da InfinitePay (sem assinatura): o payload é só gatilho — a
+  // confirmação exige payment_check paid=true com amount conferindo
+  // (confirmInfinitePayPayment). Idempotente; order_nsu desconhecido é
+  // registrado e ignorado com 200 (sem vazar existência); 400 só para
+  // payload inválido. Erro transitório do provedor vira 502 p/ retry.
+  app.post('/webhooks/infinitepay', async (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const str = (v: unknown): string | null =>
+      (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200)
+        : typeof v === 'number' && Number.isFinite(v) ? String(v) : null);
+    const orderNsu = str(body.order_nsu);
+    const transactionNsu = str(body.transaction_nsu);
+    const slug = str(body.invoice_slug) ?? str(body.slug);
+    if (!orderNsu || !transactionNsu || !slug) {
+      throw new ApiError(400, 'invalid_body',
+        'Payload inválido: order_nsu, transaction_nsu e invoice_slug são obrigatórios.');
+    }
+    const withinLimit = await tx(null, (db) =>
+      hitRateLimit(db, `webhook-infinitepay:${req.ip}`, 300));
+    if (!withinLimit) {
+      throw new ApiError(429, 'too_many_requests', 'Muitas requisições. Tente novamente em instantes.');
+    }
+    const result = await confirmInfinitePayPayment({
+      order_nsu: orderNsu,
+      transaction_nsu: transactionNsu,
+      slug,
+      capture_method: str(body.capture_method),
+      receipt_url: str(body.receipt_url),
+      source: 'webhook',
+    });
+    return { ok: true, status: result.status, kind: result.kind };
   });
 
   // Callback do provedor de verificação de identidade, assinado em

@@ -82,6 +82,11 @@ export function SubscriptionCard({ dark = false }: { dark?: boolean }) {
           </Link>
         )}
       </div>
+      {blocked && sub.payments_enabled === false && (
+        <p className="mt-3 text-sm text-red-600">
+          A cobrança da assinatura está desativada no momento — fale com a GO Delivery para regularizar.
+        </p>
+      )}
       {blocked ? (
         <Link to="/entregador/assinatura" className="mt-4 block">
           <Button block size="lg">Regularizar agora</Button>

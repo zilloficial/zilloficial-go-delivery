@@ -56,6 +56,10 @@ test('pagamentos de teste nunca em produção', () => {
 });
 
 function rechargeDb(reserveRows) {
+  // Recarga/assinatura cobram via InfinitePay ou modo de teste local:
+  // sem nenhum dos dois, prepare responde 503 (não cai p/ outro gateway).
+  process.env.GO_TEST_PAYMENTS = '1';
+  process.env.ASAAS_ENVIRONMENT = 'sandbox';
   return mockDb([
     ['from public.merchants where id', [{ trade_name: 'Loja', cnpj: null, asaas_customer_id: 'cus_1' }]],
     ['from public.profiles where id', [{ full_name: 'Lojista', cpf: null, email: null, phone: null }]],

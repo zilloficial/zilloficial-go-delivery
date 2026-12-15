@@ -83,6 +83,19 @@ export function asaasConfigured(): boolean {
   return !!env('ASAAS_API_KEY') && !!env('ASAAS_WEBHOOK_TOKEN');
 }
 
+/**
+ * InfinitePay (Checkout Integrado) — provedor de RECEBIMENTO da recarga do
+ * lojista e da mensalidade do entregador. Handle + API Key só no servidor
+ * (header X-Api-Key); nunca vão para o front nem para logs/respostas.
+ */
+export function infinitepayHandle(): string | undefined {
+  return env('INFINITEPAY_HANDLE');
+}
+
+export function infinitepayConfigured(): boolean {
+  return !!env('INFINITEPAY_HANDLE') && !!env('INFINITEPAY_API_KEY');
+}
+
 
 export function verificationConfigured(): boolean {
   return !!env('VERIFICATION_API_URL') && !!env('VERIFICATION_API_KEY') && !!env('VERIFICATION_WEBHOOK_SECRET');
@@ -95,8 +108,11 @@ export function capabilities(pushPublicKey?: string | null) {
   const vapidPublicKey = pushPublicKey ?? env('VAPID_PUBLIC_KEY') ?? null;
   return {
     routes: osrmConfigured() || !!env('GOOGLE_ROUTES_API_KEY'),
-    payments: asaasConfigured(),
-    payments_environment: asaasEnvironment(),
+    // Recebimento (recarga/assinatura) é InfinitePay; Asaas segue só para
+    // fluxos legados (pagamento de entrega/repasses).
+    payments: infinitepayConfigured() || asaasConfigured(),
+    payments_environment: infinitepayConfigured() ? 'production' : asaasEnvironment(),
+    infinitepay: infinitepayConfigured(),
     payouts: asaasConfigured() && env('PAYOUTS_ENABLED') === 'true',
     push: !!vapidPublicKey,
     vapid_public_key: vapidPublicKey,

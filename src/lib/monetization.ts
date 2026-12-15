@@ -31,6 +31,12 @@ export interface RechargeTier {
   fee_bps: number;
 }
 
+/** Disponibilidade do recebimento InfinitePay (só booleanos — nunca a chave). */
+export interface InfinitePayAvailability {
+  configured: boolean;
+  enabled: boolean;
+}
+
 export interface RechargeOptions {
   fee_enabled: boolean;
   fee_embedded?: boolean;
@@ -40,6 +46,14 @@ export interface RechargeOptions {
   custom_max_cents: number;
   packages: RechargePackage[];
   tiers: RechargeTier[];
+  /** Presente quando o servidor já roda o recebimento InfinitePay. */
+  infinitepay?: InfinitePayAvailability;
+  /** Entregas estimadas que o saldo disponível ainda cobre (tarifa mínima). */
+  estimated_rides_left?: number;
+  /** true quando faltam ~10 entregas estimadas para o saldo acabar. */
+  low_balance_warning?: boolean;
+  /** false = saldo insuficiente para chamar entregadores. */
+  can_call_couriers?: boolean;
 }
 
 export interface MonetizationPublic {
@@ -75,6 +89,8 @@ export interface CourierSubscription {
   blocked: boolean;
   block_message: string | null;
   payments: SubscriptionPayment[];
+  /** false = cobrança da assinatura desativada/não configurada no servidor. */
+  payments_enabled?: boolean;
 }
 
 export interface PaymentCharge {
@@ -89,6 +105,75 @@ export interface PaymentCharge {
   pix_qr_code?: string | null;
   pix_copy_paste?: string | null;
   invoice_url?: string | null;
+  /** 'infinitepay' = link de checkout (Pix ou cartão na página do provedor). */
+  provider?: string;
+  checkout_url?: string | null;
+  expires_at?: string | null;
+  capture_method?: string | null;
+  paid_amount_cents?: number | null;
+}
+
+/** GET /merchant/recharge/:id — estado da recarga (polling da tela de espera). */
+export interface RechargeStatus {
+  recharge_id: string;
+  status: string;
+  credits_cents: number;
+  total_cents: number;
+  balance_cents: number;
+  available_cents: number;
+  checkout_url: string | null;
+  expires_at: string | null;
+  capture_method: string | null;
+  paid_amount_cents: number | null;
+}
+
+/** GET /courier/me/subscription/payments/:id — estado da cobrança da mensalidade. */
+export interface SubscriptionPaymentStatus {
+  payment_id: string;
+  status: string;
+  amount_cents: number;
+  checkout_url: string | null;
+  expires_at: string | null;
+  capture_method: string | null;
+  paid_amount_cents: number | null;
+  subscription?: CourierSubscription;
+}
+
+/** POST /payments/infinitepay/confirm-return — o servidor verifica; o front só repassa. */
+export interface ConfirmReturnResult {
+  status: string;
+  kind: 'recharge' | 'subscription' | string;
+}
+
+export interface AdminInfinitePayPayment {
+  kind: 'recharge' | 'subscription';
+  id: string;
+  payer_name: string | null;
+  amount_cents: number;
+  credits_cents: number | null;
+  status: string;
+  capture_method: string | null;
+  paid_amount_cents: number | null;
+  created_at: string;
+  paid_at: string | null;
+}
+
+/** GET/PUT /admin/monetization/infinitepay — nunca contém a chave. */
+export interface AdminInfinitePay {
+  configured: boolean;
+  handle_masked: string | null;
+  environment: string | null;
+  enabled: boolean;
+  recharges_enabled: boolean;
+  subscription_enabled: boolean;
+  last_confirmed_at: string | null;
+  recent: AdminInfinitePayPayment[];
+}
+
+export interface AdminInfinitePayTest {
+  ok: boolean;
+  configured: boolean;
+  message: string;
 }
 
 export interface MonetizationConfig {
@@ -114,6 +199,144 @@ export function isPaymentsNotConfigured(e: unknown): boolean {
 
 export const PAYMENTS_NOT_CONFIGURED_MSG =
   'Os pagamentos ainda não estão configurados. Nenhuma cobrança foi feita — tente novamente quando a GO Delivery ativar o meio de pagamento.';
+
+/** 409 payments_disabled: recebimento desligado pelo admin. */
+export function isPaymentsDisabled(e: unknown): boolean {
+  return e instanceof ApiError && (e.code === 'payments_disabled' || e.status === 409);
+}
+
+export const PAYMENTS_DISABLED_MSG =
+  'Os pagamentos estão desativados no momento. Nenhuma cobrança foi feita — tente novamente mais tarde.';
+
+/** 422 insufficient_credits: saldo não cobre a entrega. */
+export function isInsufficientCredits(e: unknown): boolean {
+  return e instanceof ApiError && (e.code === 'insufficient_credits' || e.status === 422);
+}
+
+/** Mensagem honesta p/ erro de pagamento (503/409) ou null p/ usar a do servidor. */
+export function paymentErrorMessage(e: unknown): string | null {
+  if (isPaymentsNotConfigured(e)) return PAYMENTS_NOT_CONFIGURED_MSG;
+  if (isPaymentsDisabled(e)) return PAYMENTS_DISABLED_MSG;
+  return null;
+}
+
+/* ------------------------------------------------ InfinitePay: status/polling */
+
+/** Status que significa "pago" (contrato: 'confirmed'; paid/approved por compat). */
+export function isConfirmedStatus(status: string | null | undefined): boolean {
+  return status === 'confirmed' || status === 'paid' || status === 'approved';
+}
+
+/** Status final sem pagamento: não adianta continuar consultando. */
+export function isFailedStatus(status: string | null | undefined): boolean {
+  return ['expired', 'cancelled', 'canceled', 'failed', 'refused', 'refunded'].includes(status ?? '');
+}
+
+export const PAYMENT_POLL_INTERVAL_MS = 4_000;
+export const PAYMENT_POLL_TIMEOUT_MS = 10 * 60_000;
+
+export type PaymentWaitPhase = 'waiting' | 'confirmed' | 'failed' | 'expired' | 'timeout';
+
+/**
+ * Fase da tela de espera a partir do status consultado. Link vencido
+ * (expires_at no passado) sem confirmação vira 'expired' — mas o botão
+ * "verificar de novo" continua valendo, porque pagamento feito num link
+ * vencido ainda pode cair no webhook e ser creditado pelo servidor.
+ */
+export function paymentWaitPhase(args: {
+  status: string | null | undefined;
+  expiresAt?: string | null;
+  startedAt: number;
+  now: number;
+  timeoutMs?: number;
+}): PaymentWaitPhase {
+  if (isConfirmedStatus(args.status)) return 'confirmed';
+  if (args.status === 'expired') return 'expired';
+  if (isFailedStatus(args.status)) return 'failed';
+  const exp = args.expiresAt ? Date.parse(args.expiresAt) : NaN;
+  if (Number.isFinite(exp) && exp <= args.now) return 'expired';
+  if (args.now - args.startedAt >= (args.timeoutMs ?? PAYMENT_POLL_TIMEOUT_MS)) return 'timeout';
+  return 'waiting';
+}
+
+/* ------------------------------------------- InfinitePay: retorno do checkout */
+
+export const RETURN_PARAM_KEYS = [
+  'order_nsu', 'transaction_nsu', 'slug', 'capture_method', 'receipt_url',
+] as const;
+
+export interface CheckoutReturnParams {
+  order_nsu: string;
+  transaction_nsu?: string;
+  slug?: string;
+  capture_method?: string;
+  /** Só https — vem da URL, não renderizar esquema estranho como link. */
+  receipt_url?: string;
+}
+
+/** Params que a InfinitePay anexa ao redirect_url; null se não é um retorno. */
+export function parseReturnParams(search: string | URLSearchParams): CheckoutReturnParams | null {
+  const p = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const order_nsu = p.get('order_nsu')?.trim();
+  if (!order_nsu) return null;
+  const out: CheckoutReturnParams = { order_nsu };
+  const tx = p.get('transaction_nsu')?.trim();
+  if (tx) out.transaction_nsu = tx;
+  const slug = p.get('slug')?.trim();
+  if (slug) out.slug = slug;
+  const capture = p.get('capture_method')?.trim();
+  if (capture) out.capture_method = capture;
+  const receipt = p.get('receipt_url')?.trim();
+  if (receipt && /^https:\/\//i.test(receipt)) out.receipt_url = receipt;
+  return out;
+}
+
+/** Remove só os params de retorno, preservando o resto da query. */
+export function stripReturnParams(search: string | URLSearchParams): string {
+  const p = new URLSearchParams(typeof search === 'string' ? search : search.toString());
+  for (const k of RETURN_PARAM_KEYS) p.delete(k);
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/* ------------------------------------------------------ saldo do lojista */
+
+export type BalanceWarningLevel = 'none' | 'low' | 'blocked';
+
+export interface BalanceWarning {
+  level: BalanceWarningLevel;
+  /** Entregas estimadas restantes na tarifa mínima (null = servidor não informou). */
+  ridesLeft: number | null;
+}
+
+/**
+ * Aviso de saldo a partir dos campos do servidor (options). Sem os campos
+ * novos, estima pelas corridas que o disponível cobre na tarifa mínima:
+ * abaixo de 1 corrida = bloqueado; até ~10 = aviso. Saldo desconhecido
+ * (null) nunca inventa aviso nem bloqueio.
+ */
+export function balanceWarning(args: {
+  availableCents: number | null | undefined;
+  baseFareCents?: number | null;
+  estimatedRidesLeft?: number | null;
+  lowBalanceWarning?: boolean | null;
+  canCallCouriers?: boolean | null;
+}): BalanceWarning {
+  const ridesLeft = args.estimatedRidesLeft
+    ?? (args.availableCents != null && args.baseFareCents
+      ? ridesForBalance(args.availableCents, args.baseFareCents)
+      : null);
+  if (args.canCallCouriers === false) return { level: 'blocked', ridesLeft };
+  if (args.canCallCouriers == null && args.availableCents != null
+    && args.baseFareCents != null && args.availableCents < args.baseFareCents) {
+    return { level: 'blocked', ridesLeft };
+  }
+  if (args.lowBalanceWarning === true) return { level: 'low', ridesLeft };
+  if (args.lowBalanceWarning == null && ridesLeft != null && ridesLeft <= 10) {
+    return { level: 'low', ridesLeft };
+  }
+  return { level: 'none', ridesLeft };
+}
 
 /** bps -> "4,99%" (sem zeros à direita desnecessários). */
 export function pctFromBps(bps: number | null | undefined): string {
@@ -225,7 +448,7 @@ export const METHOD_LABEL: Record<string, string> = {
 
 export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   pending: 'Aguardando pagamento', awaiting_payment: 'Aguardando pagamento',
-  paid: 'Pago', confirmed: 'Pago', approved: 'Pago',
+  paid: 'Pago', confirmed: 'Pago', approved: 'Pago', credited: 'Pago',
   failed: 'Não aprovado', refused: 'Não aprovado', cancelled: 'Cancelado',
   refunded: 'Estornado', expired: 'Expirado',
 };

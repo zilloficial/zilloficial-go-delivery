@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Clock, CreditCard, FileText, MapPin, Package, Pill, QrCode, Route, ShoppingBag, Store, Trash2, Utensils, Wallet } from 'lucide-react';
+import { Clock, CreditCard, FileText, MapPin, Package, Pill, QrCode, Route, ShoppingBag, Store, Trash2, TriangleAlert, Utensils, Wallet } from 'lucide-react';
 import { Alert, Button, Chips, Field, Input, Sheet, Spinner, Steps, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { MapView, type RouteInfo } from '@/components/map/MapView';
@@ -12,6 +12,7 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, isValidPhone, km, maskPhone, minutes, onlyDigits } from '@/lib/format';
 import type { LatLng } from '@/lib/geo';
 import { fareForDistance, normalizePricing, type DistancePricing, type RawPricing } from '@/lib/pricing';
+import { balanceWarning, isInsufficientCredits, type RechargeOptions } from '@/lib/monetization';
 import type { Merchant, MerchantAddress } from '@/hooks/useMerchant';
 
 type Category = 'food' | 'documents' | 'medicine' | 'small_parcel' | 'other';
@@ -51,6 +52,9 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const [quoting, setQuoting] = useState(false);
   const [payment, setPayment] = useState<'pix' | 'credit_card' | 'app_credits'>('app_credits');
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const [walletOpts, setWalletOpts] = useState<(RechargeOptions & {
+    balance_cents: number; reserved_cents: number; available_cents?: number;
+  }) | null>(null);
   const [creating, setCreating] = useState(false);
   const [thirdPartyPixAck, setThirdPartyPixAck] = useState(false);
   // traçar rota tocando no mapa
@@ -98,9 +102,34 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
 
   useEffect(() => { if (!open) { setStep(0); setQuote(null); setGeneral(null); } }, [open]);
   useEffect(() => {
-    if (open) apiGet<{ balance_cents: number }>('/merchant/credits')
-      .then((r) => setCreditBalance(r.balance_cents)).catch(() => setCreditBalance(null));
+    if (!open) return;
+    // Saldo DISPONÍVEL (total − reservado) + aviso/bloqueio vêm de options;
+    // /merchant/credits é só reserva caso options falhe.
+    apiGet<RechargeOptions & { balance_cents: number; reserved_cents: number; available_cents?: number }>(
+      '/merchant/recharge/options')
+      .then((r) => {
+        setWalletOpts(r);
+        setCreditBalance(r.available_cents ?? r.balance_cents - r.reserved_cents);
+      })
+      .catch(() => {
+        setWalletOpts(null);
+        apiGet<{ balance_cents: number; reserved_cents?: number; available_cents?: number }>('/merchant/credits')
+          .then((r) => setCreditBalance(r.available_cents ?? r.balance_cents - (r.reserved_cents ?? 0)))
+          .catch(() => setCreditBalance(null));
+      });
   }, [open]);
+
+  const warn = balanceWarning({
+    availableCents: creditBalance, baseFareCents: walletOpts?.base_fare_cents,
+    estimatedRidesLeft: walletOpts?.estimated_rides_left,
+    lowBalanceWarning: walletOpts?.low_balance_warning,
+    canCallCouriers: walletOpts?.can_call_couriers,
+  });
+  /** Saldo não cobre esta cotação (ou servidor diz que não pode chamar). */
+  const insufficientForQuote = !!quote && creditBalance != null && creditBalance < quote.total_cents;
+  const callBlocked = warn.level === 'blocked' || insufficientForQuote;
+
+  const goRecharge = () => { onClose(); nav('/lojista/financeiro#recarregar'); };
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -131,7 +160,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const next = () => { if (!validate()) return; if (step === 2) goQuote(); else setStep((s) => s + 1); };
 
   const confirm = async () => {
-    if (!quote) return;
+    if (!quote || callBlocked) return;
     setCreating(true); setGeneral(null);
     try {
       const r = await apiPost<{ delivery_id: string }>('/deliveries', {
@@ -150,7 +179,11 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
       });
       onClose();
       nav(`/lojista/entregas/${r.delivery_id}`);
-    } catch (e) { setGeneral(errorMessage(e)); }
+    } catch (e) {
+      setGeneral(isInsufficientCredits(e)
+        ? 'Saldo insuficiente para esta entrega. Recarregue sua carteira e tente de novo.'
+        : errorMessage(e));
+    }
     setCreating(false);
   };
 
@@ -158,6 +191,29 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   return (
     <Sheet open={open} onClose={onClose} title={titles[step]} full>
       <Steps total={4} current={step} />
+      {step < 3 && warn.level === 'blocked' && (
+        <div className="mt-4">
+          <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+            <b>Saldo insuficiente para chamar entregadores</b>
+            {creditBalance != null && <> ({brl(creditBalance)} disponível)</>}.
+            Recarregue para conseguir confirmar a entrega.
+            <Button block size="lg" className="mt-3" onClick={goRecharge}>
+              <Wallet className="h-5 w-5" /> Recarregar carteira
+            </Button>
+          </Alert>
+        </div>
+      )}
+      {step < 3 && warn.level === 'low' && (
+        <div className="mt-4">
+          <Alert tone="orange" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+            <b>Seu saldo está acabando</b>
+            {warn.ridesLeft != null && <> — faltam ~{warn.ridesLeft} {warn.ridesLeft === 1 ? 'entrega estimada' : 'entregas estimadas'}</>}.{' '}
+            <button type="button" onClick={goRecharge} className="font-bold text-brand-orange">
+              Recarregar agora
+            </button>
+          </Alert>
+        </div>
+      )}
       <AnimatePresence mode="wait">
         <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} className="mt-5 space-y-4">
           {step === 0 && (
@@ -331,9 +387,28 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                       <span>Confirmo que <b>{dest.name.trim() || 'o destinatário'}</b> está ciente de que vai receber o Pix desta entrega.</span>
                     </label>
                   )}
-                  {payment !== 'app_credits' && !caps?.payments && <Alert>Pagamentos ainda não configurados (Asaas). A solicitação fica disponível assim que a integração for ativada.</Alert>}
-                  {payment === 'app_credits' && creditBalance != null && creditBalance < quote.total_cents && (
-                    <Alert tone="red">Saldo insuficiente: você tem {brl(creditBalance)} em créditos e a corrida custa {brl(quote.total_cents)}.</Alert>
+                  {payment !== 'app_credits' && !caps?.payments && <Alert>Pagamento avulso ainda não configurado. Use os créditos da carteira — recarregue com Pix ou cartão na Minha Carteira.</Alert>}
+                  {callBlocked && (
+                    <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+                      <b>Saldo insuficiente para chamar entregadores.</b>{' '}
+                      {creditBalance != null
+                        ? <>Você tem {brl(creditBalance)} disponível e esta entrega custa {brl(quote.total_cents)}.</>
+                        : <>Recarregue sua carteira para confirmar esta entrega.</>}
+                      <Button block size="lg" className="mt-3" onClick={goRecharge}>
+                        <Wallet className="h-5 w-5" /> Recarregar carteira
+                      </Button>
+                    </Alert>
+                  )}
+                  {!callBlocked && warn.level === 'low' && (
+                    <Alert tone="orange" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
+                      <b>Seu saldo está acabando.</b>{' '}
+                      {warn.ridesLeft != null
+                        ? <>Depois desta, faltam ~{warn.ridesLeft} {warn.ridesLeft === 1 ? 'entrega estimada' : 'entregas estimadas'} na tarifa mínima. </>
+                        : null}
+                      <button type="button" onClick={goRecharge} className="font-bold text-brand-orange">
+                        Recarregar agora
+                      </button>
+                    </Alert>
                   )}
                   {preferredCourier && <Alert>Chamada direcionada para <b>{preferredCourier.name}</b> — ele recebe a oferta primeiro.</Alert>}
                   <div className="flex items-end justify-between rounded-3xl bg-brand-black p-5 text-white">
@@ -351,7 +426,9 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         {step > 0 && <Button variant="outline" size="lg" onClick={() => setStep((s) => s - 1)} disabled={creating}>Voltar</Button>}
         {step < 3 && <Button size="lg" block onClick={next}>Continuar</Button>}
         {step === 3 && (quote
-          ? <Button size="lg" block loading={creating} disabled={payment === 'app_credits' ? (creditBalance == null || creditBalance < quote.total_cents) : !caps?.payments || (payment === 'pix' && dest.name.trim().toLowerCase() !== merchant.trade_name.trim().toLowerCase() && !thirdPartyPixAck)} onClick={confirm}>Confirmar e buscar motoboy</Button>
+          ? <Button size="lg" block loading={creating} disabled={callBlocked || (payment === 'app_credits' ? creditBalance == null : !caps?.payments || (payment === 'pix' && dest.name.trim().toLowerCase() !== merchant.trade_name.trim().toLowerCase() && !thirdPartyPixAck))} onClick={confirm}>
+              {callBlocked ? 'Saldo insuficiente — recarregue para chamar' : 'Confirmar e buscar motoboy'}
+            </Button>
           : !quoting && <Button size="lg" block onClick={() => goQuote()}>Tentar novamente</Button>)}
       </div>
     </Sheet>

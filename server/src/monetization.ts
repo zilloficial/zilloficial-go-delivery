@@ -1,4 +1,4 @@
-import { asaasConfigured, asaasEnvironment, env } from './config';
+import { asaasEnvironment, env, infinitepayConfigured } from './config';
 import { one, query, type Db } from './db';
 import { ApiError } from './errors';
 
@@ -38,6 +38,10 @@ export interface MonetizationConfig {
   commission_bps: number;
   custom_min_cents: number;
   custom_max_cents: number | null;
+  /** Recebimento InfinitePay (Admin liga/desliga; efeito imediato). */
+  infinitepay_enabled: boolean;
+  infinitepay_recharges_enabled: boolean;
+  infinitepay_subscription_enabled: boolean;
   version: number;
 }
 
@@ -83,7 +87,9 @@ export const MODEL_PRESETS: Record<MonetizationModel, Partial<MonetizationConfig
 const CONFIG_COLS = `model, plan_name, subscriptions_enabled, commission_enabled,
   recharge_fee_enabled, trial_enabled, trial_days, coupons_enabled, bonuses_enabled,
   auto_renew_enabled, delinquency_block_enabled, subscription_price_cents, grace_days,
-  commission_bps, custom_min_cents, custom_max_cents, version`;
+  commission_bps, custom_min_cents, custom_max_cents,
+  infinitepay_enabled, infinitepay_recharges_enabled, infinitepay_subscription_enabled,
+  version`;
 
 function mapConfig(row: Record<string, unknown>): MonetizationConfig {
   return {
@@ -103,6 +109,10 @@ function mapConfig(row: Record<string, unknown>): MonetizationConfig {
     commission_bps: Number(row.commission_bps),
     custom_min_cents: Number(row.custom_min_cents),
     custom_max_cents: row.custom_max_cents == null ? null : Number(row.custom_max_cents),
+    // Snapshots anteriores à migration 0025 não têm os toggles: padrão ligado.
+    infinitepay_enabled: row.infinitepay_enabled !== false,
+    infinitepay_recharges_enabled: row.infinitepay_recharges_enabled !== false,
+    infinitepay_subscription_enabled: row.infinitepay_subscription_enabled !== false,
     version: Number(row.version),
   };
 }
@@ -134,12 +144,41 @@ export function testPaymentsEnabled(): boolean {
 }
 
 export function gatewayReady(): boolean {
-  return asaasConfigured() || testPaymentsEnabled();
+  return infinitepayConfigured() || testPaymentsEnabled();
 }
 
 export function gatewayNotConfiguredError(): ApiError {
   return new ApiError(503, 'integration_not_configured',
-    'Pagamentos online ainda não configurados: conecte o gateway (Asaas) para liberar Pix e cartão.');
+    'Pagamentos online ainda não configurados: conecte a InfinitePay no servidor para liberar Pix e cartão.');
+}
+
+export type PaymentKind = 'recharge' | 'subscription';
+
+/** Toggle efetivo da InfinitePay para o fluxo (geral + específico). */
+export function infinitepayEnabledFor(cfg: MonetizationConfig, kind: PaymentKind): boolean {
+  return cfg.infinitepay_enabled
+    && (kind === 'recharge' ? cfg.infinitepay_recharges_enabled : cfg.infinitepay_subscription_enabled);
+}
+
+/**
+ * Quem cobra recarga/assinatura: InfinitePay quando configurada e ligada;
+ * modo de teste local sem InfinitePay; senão erro honesto (503 sem config,
+ * 409 desligado pelo Admin) — nunca cai silenciosamente para outro gateway
+ * nem finge cobrança. Desligado só bloqueia link NOVO: link já gerado paga
+ * e o webhook credita normalmente.
+ */
+export function assertCanCharge(cfg: MonetizationConfig, kind: PaymentKind): 'infinitepay' | 'test' {
+  if (infinitepayConfigured()) {
+    if (!infinitepayEnabledFor(cfg, kind)) {
+      throw new ApiError(409, 'payments_disabled',
+        kind === 'recharge'
+          ? 'Recargas pela InfinitePay estão desligadas no momento.'
+          : 'A cobrança da mensalidade pela InfinitePay está desligada no momento.');
+    }
+    return 'infinitepay';
+  }
+  if (testPaymentsEnabled()) return 'test';
+  throw gatewayNotConfiguredError();
 }
 
 export interface SaveConfigResult {
@@ -193,14 +232,18 @@ export async function saveMonetizationConfig(
        recharge_fee_enabled = $5, trial_enabled = $6, trial_days = $7, coupons_enabled = $8,
        bonuses_enabled = $9, auto_renew_enabled = $10, delinquency_block_enabled = $11,
        subscription_price_cents = $12, grace_days = $13, commission_bps = $14,
-       custom_min_cents = $15, custom_max_cents = $16, version = $17,
-       updated_by = $18, updated_at = now()
+       custom_min_cents = $15, custom_max_cents = $16,
+       infinitepay_enabled = $17, infinitepay_recharges_enabled = $18,
+       infinitepay_subscription_enabled = $19, version = $20,
+       updated_by = $21, updated_at = now()
      where id = 1`,
     [next.model, next.plan_name, next.subscriptions_enabled, next.commission_enabled,
      next.recharge_fee_enabled, next.trial_enabled, next.trial_days, next.coupons_enabled,
      next.bonuses_enabled, next.auto_renew_enabled, next.delinquency_block_enabled,
      next.subscription_price_cents, next.grace_days, next.commission_bps,
-     next.custom_min_cents, next.custom_max_cents, next.version, opts.actorId]);
+     next.custom_min_cents, next.custom_max_cents,
+     next.infinitepay_enabled, next.infinitepay_recharges_enabled,
+     next.infinitepay_subscription_enabled, next.version, opts.actorId]);
 
   const snapshot = (c: MonetizationConfig) => JSON.stringify(c);
   await query(db,
@@ -320,6 +363,9 @@ export function publicConfigView(cfg: MonetizationConfig) {
       bonuses: cfg.bonuses_enabled,
       auto_renew: cfg.auto_renew_enabled,
       delinquency_block: cfg.delinquency_block_enabled,
+      infinitepay: cfg.infinitepay_enabled,
+      infinitepay_recharges: cfg.infinitepay_recharges_enabled,
+      infinitepay_subscription: cfg.infinitepay_subscription_enabled,
     },
     version: cfg.version,
     plan_name: cfg.plan_name,
@@ -339,5 +385,8 @@ export function publicConfigView(cfg: MonetizationConfig) {
     // Sem teto configurado: número alto para as telas; flag diz a verdade.
     custom_max_cents: cfg.custom_max_cents ?? 100_000_000,
     custom_max_unlimited: cfg.custom_max_cents == null,
+    infinitepay_enabled: cfg.infinitepay_enabled,
+    infinitepay_recharges_enabled: cfg.infinitepay_recharges_enabled,
+    infinitepay_subscription_enabled: cfg.infinitepay_subscription_enabled,
   };
 }

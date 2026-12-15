@@ -242,6 +242,24 @@ export function deliveryRoutes(app: FastifyInstance): void {
     }
 
     const delivery = await tx(uid, async (db) => {
+      // Modelo de créditos ativo: saldo disponível menor que a corrida
+      // bloqueia chamar entregadores, qualquer que seja o payment_method
+      // (regra do dono: recarregar primeiro). app_credits já barra e
+      // reserva abaixo; aqui vale para pix/cartão também. Sem o modelo
+      // ativo, comportamento atual intacto.
+      const monetization = await getMonetizationConfig(db);
+      if (monetization.recharge_fee_enabled && b.payment_method !== 'app_credits') {
+        await query(db,
+          `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [uid]);
+        const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+          'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [uid]);
+        const available = Number(wallet?.balance_cents ?? 0) - Number(wallet?.reserved_cents ?? 0);
+        if (available < totalCents) {
+          const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          throw new ApiError(422, 'insufficient_credits',
+            `Saldo insuficiente: você tem ${fmt(Math.max(available, 0))} em créditos disponíveis e a corrida custa ${fmt(totalCents)}. Recarregue para chamar entregadores.`);
+        }
+      }
       const d = await one<{ id: string; code: string }>(db,
         `insert into public.deliveries(
            merchant_id, quote_id, pickup_name, pickup_phone, pickup_address, pickup_lat, pickup_lng, pickup_notes,

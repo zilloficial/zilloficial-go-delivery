@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  centsToInput, feeCentsFor, parseMoneyToCents, parsePercentToBps, pctFromBps, quoteCustomRecharge,
-  ridesForBalance, tierFor, validatePackageDraft,
-  type RechargeTier,
+  balanceWarning, centsToInput, feeCentsFor, isConfirmedStatus, isFailedStatus,
+  parseMoneyToCents, parsePercentToBps, parseReturnParams, paymentWaitPhase, pctFromBps,
+  quoteCustomRecharge, ridesForBalance, stripReturnParams, tierFor, validatePackageDraft,
+  PAYMENT_POLL_TIMEOUT_MS, type RechargeTier,
 } from './monetization';
 
 const tiers: RechargeTier[] = [
@@ -98,5 +99,89 @@ describe('validação do pacote de créditos (Admin › Planos)', () => {
   });
   it('recusa valor duplicado entre pacotes ativos', () => {
     expect(validatePackageDraft({ ...ok, amountCents: 10000 })).toMatch(/já existe/i);
+  });
+});
+
+describe('InfinitePay: status e tela de espera (polling)', () => {
+  const t0 = 1_700_000_000_000;
+  it('confirmed é o pago do contrato; paid/approved valem por compat', () => {
+    expect(isConfirmedStatus('confirmed')).toBe(true);
+    expect(isConfirmedStatus('paid')).toBe(true);
+    expect(isConfirmedStatus('approved')).toBe(true);
+    expect(isConfirmedStatus('pending')).toBe(false);
+    expect(isConfirmedStatus(null)).toBe(false);
+  });
+  it('espera enquanto pendente e dentro do prazo', () => {
+    expect(paymentWaitPhase({ status: 'pending', startedAt: t0, now: t0 + 4000 })).toBe('waiting');
+    expect(paymentWaitPhase({
+      status: 'pending', expiresAt: new Date(t0 + 3600_000).toISOString(),
+      startedAt: t0, now: t0 + 60_000,
+    })).toBe('waiting');
+  });
+  it('confirma, expira e falha param a espera', () => {
+    expect(paymentWaitPhase({ status: 'confirmed', startedAt: t0, now: t0 })).toBe('confirmed');
+    expect(paymentWaitPhase({ status: 'expired', startedAt: t0, now: t0 })).toBe('expired');
+    expect(paymentWaitPhase({ status: 'cancelled', startedAt: t0, now: t0 })).toBe('failed');
+    expect(isFailedStatus('refused')).toBe(true);
+    expect(isFailedStatus('pending')).toBe(false);
+  });
+  it('link vencido sem confirmação vira expirado', () => {
+    expect(paymentWaitPhase({
+      status: 'pending', expiresAt: new Date(t0 - 1000).toISOString(),
+      startedAt: t0, now: t0,
+    })).toBe('expired');
+  });
+  it('timeout de ~10 min sem confirmação', () => {
+    expect(paymentWaitPhase({ status: 'pending', startedAt: t0, now: t0 + PAYMENT_POLL_TIMEOUT_MS }))
+      .toBe('timeout');
+    // confirmado depois do timeout continua confirmado
+    expect(paymentWaitPhase({
+      status: 'confirmed', startedAt: t0, now: t0 + PAYMENT_POLL_TIMEOUT_MS + 1,
+    })).toBe('confirmed');
+  });
+});
+
+describe('InfinitePay: params de retorno do checkout', () => {
+  it('lê order_nsu/transaction_nsu/slug/capture_method/receipt_url', () => {
+    const p = parseReturnParams(
+      '?order_nsu=abc&transaction_nsu=tx1&slug=inv-9&capture_method=pix&receipt_url=https%3A%2F%2Fx.y%2Fr');
+    expect(p).toEqual({
+      order_nsu: 'abc', transaction_nsu: 'tx1', slug: 'inv-9',
+      capture_method: 'pix', receipt_url: 'https://x.y/r',
+    });
+  });
+  it('sem order_nsu não é retorno; receipt não-https é descartado', () => {
+    expect(parseReturnParams('?nova=1')).toBeNull();
+    expect(parseReturnParams('')).toBeNull();
+    expect(parseReturnParams('?order_nsu=a&receipt_url=javascript:alert(1)'))
+      .toEqual({ order_nsu: 'a' });
+  });
+  it('limpa só os params de retorno e preserva o resto', () => {
+    expect(stripReturnParams('?nova=1&order_nsu=a&slug=s&capture_method=pix')).toBe('?nova=1');
+    expect(stripReturnParams('?order_nsu=a&transaction_nsu=t&receipt_url=https://x.y')).toBe('');
+  });
+});
+
+describe('aviso de saldo do lojista', () => {
+  it('campos do servidor mandam: bloqueado e baixo', () => {
+    expect(balanceWarning({ availableCents: 500, canCallCouriers: false, estimatedRidesLeft: 0 }))
+      .toEqual({ level: 'blocked', ridesLeft: 0 });
+    expect(balanceWarning({
+      availableCents: 6400, canCallCouriers: true, lowBalanceWarning: true, estimatedRidesLeft: 8,
+    })).toEqual({ level: 'low', ridesLeft: 8 });
+    expect(balanceWarning({
+      availableCents: 6400, canCallCouriers: true, lowBalanceWarning: false, estimatedRidesLeft: 8,
+    }).level).toBe('none');
+  });
+  it('sem campos novos, estima pela tarifa mínima (~10 entregas)', () => {
+    expect(balanceWarning({ availableCents: 8000, baseFareCents: 800 }))
+      .toEqual({ level: 'low', ridesLeft: 10 });
+    expect(balanceWarning({ availableCents: 8800, baseFareCents: 800 }).level).toBe('none');
+    expect(balanceWarning({ availableCents: 799, baseFareCents: 800 }).level).toBe('blocked');
+    expect(balanceWarning({ availableCents: 0, baseFareCents: 800 }).level).toBe('blocked');
+  });
+  it('saldo desconhecido não inventa aviso nem bloqueio', () => {
+    expect(balanceWarning({ availableCents: null })).toEqual({ level: 'none', ridesLeft: null });
+    expect(balanceWarning({ availableCents: undefined, baseFareCents: 800 }).level).toBe('none');
   });
 });

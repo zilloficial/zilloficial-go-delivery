@@ -1,15 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { asaas } from '../asaas';
 import { requireAuth } from '../auth';
-import { asaasConfigured } from '../config';
+import { asaasConfigured, config, infinitepayConfigured, infinitepayHandle } from '../config';
+import { derivePublicBaseUrl, maskHandle, paymentCheckRaw } from '../infinitepay';
+import { confirmInfinitePayPayment } from '../infinitepay-payments';
 import { escapeCsvCell } from '../csv';
 import { hitRateLimit, one, pool, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
 import {
-  gatewayNotConfiguredError, gatewayReady, getMonetizationConfig,
-  modelName, parseModel, previousMonetizationConfig, publicConfigView,
-  restorePreviousMonetizationConfig, saveMonetizationConfig, type MonetizationConfig,
+  getMonetizationConfig, modelName, parseModel, previousMonetizationConfig,
+  publicConfigView, restorePreviousMonetizationConfig, saveMonetizationConfig,
+  type MonetizationConfig,
 } from '../monetization';
 import {
   cancelAutoRenew, createGatewayCharge, deriveSubscription, failSubscriptionPayment,
@@ -34,6 +37,14 @@ export async function requireSuperadmin(req: FastifyRequest): Promise<void> {
   const ok = await tx(req.user!.id, (db) => one(db, 'select 1 where public.is_superadmin()'));
   if (!ok) throw new ApiError(403, 'forbidden', 'Somente Super Admin.');
 }
+
+/** Base pública p/ webhook_url: PUBLIC_BASE_URL, ou derivada da requisição. */
+function publicBaseUrl(req: FastifyRequest): string | undefined {
+  return config.publicBaseUrl ?? derivePublicBaseUrl(req.hostname, req.protocol);
+}
+
+const isoValue = (v: unknown): string | null =>
+  (v instanceof Date ? v.toISOString() : typeof v === 'string' ? v : null);
 
 async function rateLimit(db: Parameters<Parameters<typeof tx>[1]>[0], key: string, max: number) {
   if (!(await hitRateLimit(db, key, max))) {
@@ -244,35 +255,40 @@ export function monetizationRoutes(app: FastifyInstance): void {
 
   app.post('/courier/me/subscription/pay', { preHandler: requireAuth('courier') }, async (req) => {
     const b = parseBody(z.object({
-      method: z.enum(['pix', 'credit_card']),
+      // Opcional: no checkout InfinitePay o pagador escolhe Pix/cartão lá.
+      method: z.enum(['pix', 'credit_card']).optional(),
       auto_renew: z.boolean().optional(),
     }), req);
     const uid = req.user!.id;
     const idempotencyKey = (req.headers['idempotency-key'] as string | undefined)?.slice(0, 120) ?? null;
-    // Sem gateway e sem modo de teste: 503 honesto, nenhuma cobrança fingida.
-    const cfg = await tx(uid, (db) => getMonetizationConfig(db));
-    if (cfg.subscriptions_enabled && cfg.subscription_price_cents > 0 && !gatewayReady()) {
-      throw gatewayNotConfiguredError();
-    }
+    // prepareSubscriptionPayment decide o provedor: InfinitePay ligada,
+    // teste local, ou 503/409 honesto (link já gerado volta como está).
     const prepared = await tx(uid, async (db) => {
       await rateLimit(db, `subscription-pay:${uid}`, 5);
-      return prepareSubscriptionPayment(db, uid, b.method, {
+      return prepareSubscriptionPayment(db, uid, b.method ?? 'pix', {
         idempotencyKey, autoRenew: b.auto_renew,
       });
     });
     if (prepared.existing) {
       const e = prepared.existing;
+      const checkoutUrl = (e.checkout_url as string | null) ?? (e.invoice_url as string | null) ?? undefined;
       return {
         payment_id: prepared.payment_id, status: e.status, amount_cents: prepared.amount_cents,
+        provider: prepared.provider, checkout_url: checkoutUrl,
+        expires_at: isoValue(e.expires_at),
+        capture_method: (e.capture_method as string | null) ?? null,
+        paid_amount_cents: e.paid_amount_cents == null ? null : Number(e.paid_amount_cents),
         pix_qr_code: e.pix_qr_code ?? undefined, pix_copy_paste: e.pix_copy_paste ?? undefined,
-        invoice_url: e.invoice_url ?? undefined, provider_payment_id: e.provider_payment_id ?? undefined,
+        invoice_url: checkoutUrl, provider_payment_id: e.provider_payment_id ?? undefined,
       };
     }
     try {
-      const charge = await createGatewayCharge(uid, prepared);
+      const charge = await createGatewayCharge(uid, prepared, { publicBaseUrl: publicBaseUrl(req) });
       const status = prepared.amount_cents === 0 ? 'confirmed' : 'pending';
       return {
         payment_id: prepared.payment_id, status, amount_cents: prepared.amount_cents,
+        provider: charge.provider, checkout_url: charge.checkout_url,
+        expires_at: charge.expires_at ?? null,
         pix_qr_code: charge.pix_qr_code, pix_copy_paste: charge.pix_copy_paste,
         invoice_url: charge.invoice_url, provider_payment_id: charge.provider_payment_id,
       };
@@ -281,6 +297,56 @@ export function monetizationRoutes(app: FastifyInstance): void {
         .catch(() => undefined);
       throw e;
     }
+  });
+
+  app.get('/courier/me/subscription/payments/:id',
+    { preHandler: requireAuth('courier') }, async (req) => {
+      const id = uuidParam(req);
+      const uid = req.user!.id;
+      return tx(uid, async (db) => {
+        const pay = await one<Record<string, unknown>>(db,
+          `select id, status, amount_cents, checkout_url, invoice_url, expires_at,
+                  capture_method, paid_amount_cents
+             from public.subscription_payments where id = $1 and courier_id = $2`,
+          [id, uid]);
+        if (!pay) throw new ApiError(404, 'not_found', 'Pagamento não encontrado.');
+        return {
+          payment_id: String(pay.id), status: pay.status,
+          amount_cents: Number(pay.amount_cents),
+          checkout_url: (pay.checkout_url as string | null) ?? (pay.invoice_url as string | null),
+          expires_at: isoValue(pay.expires_at),
+          capture_method: (pay.capture_method as string | null) ?? null,
+          paid_amount_cents: pay.paid_amount_cents == null ? null : Number(pay.paid_amount_cents),
+          subscription: await subscriptionView(db, uid),
+        };
+      });
+    });
+
+  // Retorno do checkout InfinitePay: só gatilho — o servidor confirma via
+  // payment_check e só credita/ativa se paid=true e a cobrança for do usuário.
+  app.post('/payments/infinitepay/confirm-return', { preHandler: requireAuth() }, async (req) => {
+    if (req.user!.role !== 'merchant' && req.user!.role !== 'courier') {
+      throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
+    }
+    const b = parseBody(z.object({
+      order_nsu: z.string().trim().min(1).max(200),
+      transaction_nsu: z.string().trim().min(1).max(200),
+      slug: z.string().trim().min(1).max(200),
+      capture_method: z.string().trim().max(60).optional(),
+      receipt_url: z.string().trim().max(500).optional(),
+    }), req);
+    const uid = req.user!.id;
+    await tx(uid, (db) => rateLimit(db, `infinitepay-return:${uid}`, 30));
+    const result = await confirmInfinitePayPayment({
+      order_nsu: b.order_nsu, transaction_nsu: b.transaction_nsu, slug: b.slug,
+      capture_method: b.capture_method ?? null,
+      receipt_url: b.receipt_url && /^https:\/\//i.test(b.receipt_url) ? b.receipt_url : null,
+      source: 'return', ownerId: uid,
+    });
+    if (result.status === 'unknown') {
+      throw new ApiError(404, 'not_found', 'Cobrança não encontrada.');
+    }
+    return { status: result.status, kind: result.kind };
   });
 
   app.post('/courier/me/subscription/cancel-auto-renew',
@@ -318,6 +384,8 @@ export function monetizationRoutes(app: FastifyInstance): void {
       recharge_fee: z.boolean().optional(), trial: z.boolean().optional(),
       coupons: z.boolean().optional(), bonuses: z.boolean().optional(),
       auto_renew: z.boolean().optional(), delinquency_block: z.boolean().optional(),
+      infinitepay: z.boolean().optional(), infinitepay_recharges: z.boolean().optional(),
+      infinitepay_subscription: z.boolean().optional(),
     }).optional(),
     plan_name: z.string().trim().min(2).max(80).optional(),
     subscriptions_enabled: z.boolean().optional(),
@@ -334,6 +402,9 @@ export function monetizationRoutes(app: FastifyInstance): void {
     commission_bps: z.number().int().min(0).max(10000).optional(),
     custom_min_cents: z.number().int().min(0).max(100_000_000).optional(),
     custom_max_cents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+    infinitepay_enabled: z.boolean().optional(),
+    infinitepay_recharges_enabled: z.boolean().optional(),
+    infinitepay_subscription_enabled: z.boolean().optional(),
     reason: z.string().trim().max(300).optional(),
   });
 
@@ -356,6 +427,9 @@ export function monetizationRoutes(app: FastifyInstance): void {
       if (toggles.bonuses !== undefined) patch.bonuses_enabled = toggles.bonuses;
       if (toggles.auto_renew !== undefined) patch.auto_renew_enabled = toggles.auto_renew;
       if (toggles.delinquency_block !== undefined) patch.delinquency_block_enabled = toggles.delinquency_block;
+      if (toggles.infinitepay !== undefined) patch.infinitepay_enabled = toggles.infinitepay;
+      if (toggles.infinitepay_recharges !== undefined) patch.infinitepay_recharges_enabled = toggles.infinitepay_recharges;
+      if (toggles.infinitepay_subscription !== undefined) patch.infinitepay_subscription_enabled = toggles.infinitepay_subscription;
     }
     const result = await tx(req.user!.id, async (db) => {
       await rateLimit(db, `monetization-config:${req.user!.id}`, 30);
@@ -409,11 +483,17 @@ export function monetizationRoutes(app: FastifyInstance): void {
           order by created_at desc limit 1`, [req.user!.id]);
       const balance = Number(wallet?.balance_cents ?? 0);
       const reserved = Number(wallet?.reserved_cents ?? 0);
+      const available = balance - reserved;
+      const baseFare = options.base_fare_cents > 0 ? options.base_fare_cents : 800;
+      const estimatedRidesLeft = Math.floor(Math.max(available, 0) / baseFare);
       return {
         ...options,
         balance_cents: balance,
         reserved_cents: reserved,
-        available_cents: balance - reserved,
+        available_cents: available,
+        estimated_rides_left: estimatedRidesLeft,
+        low_balance_warning: estimatedRidesLeft <= 10,
+        can_call_couriers: available >= baseFare,
         last_recharge: last,
       };
     });
@@ -426,32 +506,38 @@ export function monetizationRoutes(app: FastifyInstance): void {
       amount_cents: z.number().int().positive().max(100_000_000).optional(),
       credits_cents: z.number().int().positive().max(100_000_000).optional(),
       coupon_code: z.string().trim().max(40).optional(),
-      method: z.enum(['pix', 'credit_card']),
+      method: z.enum(['pix', 'credit_card']).optional(),
     }), req);
     const uid = req.user!.id;
-    if (!gatewayReady()) throw gatewayNotConfiguredError();
+    // prepareRecharge decide o provedor (InfinitePay/teste/503/409);
+    // method é compatibilidade: o checkout oferece Pix e cartão.
     const idempotencyKey = (req.headers['idempotency-key'] as string | undefined)?.slice(0, 120) ?? null;
     const prepared = await tx(uid, async (db) => {
       await rateLimit(db, `recharge:${uid}`, 30);
-      return prepareRecharge(db, uid, b.method, b, { idempotencyKey });
+      return prepareRecharge(db, uid, b.method ?? 'pix', b, { idempotencyKey });
     });
     if (prepared.existing) {
       const e = prepared.existing;
+      const checkoutUrl = (e.checkout_url as string | null) ?? (e.invoice_url as string | null) ?? undefined;
       return {
         recharge_id: prepared.recharge_id, amount_cents: prepared.quote.amount_cents, credits_cents: prepared.quote.credits_cents,
         fee_cents: prepared.quote.fee_cents, fee_bps: prepared.quote.fee_bps,
         total_cents: prepared.quote.total_cents, status: e.status,
+        provider: prepared.provider, checkout_url: checkoutUrl,
+        expires_at: isoValue(e.expires_at),
         pix_qr_code: e.pix_qr_code ?? undefined, pix_copy_paste: e.pix_copy_paste ?? undefined,
-        invoice_url: e.invoice_url ?? undefined, provider_payment_id: e.provider_payment_id ?? undefined,
+        invoice_url: checkoutUrl, provider_payment_id: e.provider_payment_id ?? undefined,
       };
     }
     try {
-      const charge = await createRechargeCharge(uid, prepared);
+      const charge = await createRechargeCharge(uid, prepared, { publicBaseUrl: publicBaseUrl(req) });
       return {
         recharge_id: prepared.recharge_id, amount_cents: prepared.quote.amount_cents, credits_cents: prepared.quote.credits_cents,
         fee_cents: prepared.quote.fee_cents, fee_bps: prepared.quote.fee_bps,
         discount_cents: prepared.quote.discount_cents,
         total_cents: prepared.quote.total_cents, status: 'pending',
+        provider: charge.provider, checkout_url: charge.checkout_url,
+        expires_at: charge.expires_at ?? null,
         pix_qr_code: charge.pix_qr_code, pix_copy_paste: charge.pix_copy_paste,
         invoice_url: charge.invoice_url, provider_payment_id: charge.provider_payment_id,
       };
@@ -460,6 +546,33 @@ export function monetizationRoutes(app: FastifyInstance): void {
         .catch(() => undefined);
       throw e;
     }
+  });
+
+  app.get('/merchant/recharge/:id', { preHandler: requireAuth('merchant') }, async (req) => {
+    const id = uuidParam(req);
+    const uid = req.user!.id;
+    return tx(uid, async (db) => {
+      const rec = await one<Record<string, unknown>>(db,
+        `select id, status, credits_cents, total_cents, checkout_url, invoice_url,
+                expires_at, capture_method, paid_amount_cents
+           from public.merchant_recharges where id = $1 and merchant_id = $2`,
+        [id, uid]);
+      if (!rec) throw new ApiError(404, 'not_found', 'Recarga não encontrada.');
+      const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+        'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1',
+        [uid]);
+      const balance = Number(wallet?.balance_cents ?? 0);
+      const reserved = Number(wallet?.reserved_cents ?? 0);
+      return {
+        recharge_id: String(rec.id), status: rec.status,
+        credits_cents: Number(rec.credits_cents), total_cents: Number(rec.total_cents),
+        balance_cents: balance, available_cents: balance - reserved,
+        checkout_url: (rec.checkout_url as string | null) ?? (rec.invoice_url as string | null),
+        expires_at: isoValue(rec.expires_at),
+        capture_method: (rec.capture_method as string | null) ?? null,
+        paid_amount_cents: rec.paid_amount_cents == null ? null : Number(rec.paid_amount_cents),
+      };
+    });
   });
 
   app.get('/merchant/recharge/history', { preHandler: requireAuth('merchant') }, async (req) => {
@@ -471,6 +584,126 @@ export function monetizationRoutes(app: FastifyInstance): void {
          from public.merchant_recharges where merchant_id = $1
         order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]));
     return { items };
+  });
+
+
+  // ------------------------------------------- InfinitePay (Super Admin)
+  // Status/toggles/teste da conexão. Handle mascarado, chave NUNCA sai do
+  // servidor. Toggles persistem na config versionada (auditoria inclusa)
+  // e valem na hora para links novos; links gerados pagam/creditam normal.
+  async function infinitepayAdminView(db: Db) {
+    const cfg = await getMonetizationConfig(db);
+    const recent = await query<Record<string, unknown>>(db, `
+      select * from (
+        select 'recharge' as kind, mr.id,
+               coalesce(m.trade_name, p.full_name) as payer_name,
+               mr.total_cents as amount_cents, mr.credits_cents, mr.status,
+               mr.capture_method, mr.paid_amount_cents, mr.created_at,
+               mr.credited_at as paid_at
+          from public.merchant_recharges mr
+          join public.merchants m on m.id = mr.merchant_id
+          join public.profiles p on p.id = mr.merchant_id
+         where mr.provider = 'infinitepay'
+        union all
+        select 'subscription', sp.id, p2.full_name, sp.amount_cents, null,
+               sp.status, sp.capture_method, sp.paid_amount_cents, sp.created_at,
+               sp.paid_at
+          from public.subscription_payments sp
+          join public.profiles p2 on p2.id = sp.courier_id
+         where sp.provider = 'infinitepay'
+      ) t order by created_at desc limit 20`);
+    const last = await one<{ last_confirmed_at: Date | null }>(db, `
+      select max(paid_at) as last_confirmed_at from (
+        select credited_at as paid_at from public.merchant_recharges
+         where provider = 'infinitepay' and status = 'confirmed'
+        union all
+        select paid_at from public.subscription_payments
+         where provider = 'infinitepay' and status = 'confirmed'
+      ) t`);
+    return {
+      configured: infinitepayConfigured(),
+      handle_masked: maskHandle(infinitepayHandle()),
+      environment: 'production' as const,
+      enabled: cfg.infinitepay_enabled,
+      recharges_enabled: cfg.infinitepay_recharges_enabled,
+      subscription_enabled: cfg.infinitepay_subscription_enabled,
+      last_confirmed_at: isoValue(last?.last_confirmed_at),
+      recent: recent.map((r) => ({
+        kind: r.kind, id: String(r.id), payer_name: r.payer_name,
+        amount_cents: Number(r.amount_cents),
+        credits_cents: r.credits_cents == null ? null : Number(r.credits_cents),
+        status: r.status,
+        capture_method: (r.capture_method as string | null) ?? null,
+        paid_amount_cents: r.paid_amount_cents == null ? null : Number(r.paid_amount_cents),
+        created_at: isoValue(r.created_at), paid_at: isoValue(r.paid_at),
+      })),
+    };
+  }
+
+  app.get('/admin/monetization/infinitepay', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, (db) => infinitepayAdminView(db));
+  });
+
+  app.put('/admin/monetization/infinitepay', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      enabled: z.boolean().optional(),
+      recharges_enabled: z.boolean().optional(),
+      subscription_enabled: z.boolean().optional(),
+    }), req);
+    return tx(req.user!.id, async (db) => {
+      await rateLimit(db, `monetization-infinitepay:${req.user!.id}`, 30);
+      const patch: Partial<MonetizationConfig> = {};
+      if (b.enabled !== undefined) patch.infinitepay_enabled = b.enabled;
+      if (b.recharges_enabled !== undefined) patch.infinitepay_recharges_enabled = b.recharges_enabled;
+      if (b.subscription_enabled !== undefined) patch.infinitepay_subscription_enabled = b.subscription_enabled;
+      if (Object.keys(patch).length) {
+        await saveMonetizationConfig(db, patch, {
+          actorId: req.user!.id, action: 'monetization.infinitepay_update',
+          reason: 'Toggles InfinitePay (Admin)',
+        });
+      }
+      return infinitepayAdminView(db);
+    });
+  });
+
+  // Testa a conexão sem criar link nem cobrar: payment_check com ids
+  // fictícios. 403 = handle/chave divergentes; success:false = conexão ok.
+  app.post('/admin/monetization/infinitepay/test', admin, async (req) => {
+    await requireSuperadmin(req);
+    if (!infinitepayConfigured()) {
+      return {
+        ok: false, configured: false,
+        message: 'InfinitePay não configurada no servidor (INFINITEPAY_HANDLE/INFINITEPAY_API_KEY).',
+      };
+    }
+    await tx(req.user!.id, (db) => rateLimit(db, `monetization-infinitepay-test:${req.user!.id}`, 10));
+    try {
+      const { status, check } = await paymentCheckRaw({
+        order_nsu: randomUUID(),
+        transaction_nsu: 'go-delivery-connection-test',
+        slug: 'go-delivery-connection-test',
+      });
+      if (status === 403) {
+        return {
+          ok: false, configured: true,
+          message: 'Handle e chave divergentes: confira INFINITEPAY_HANDLE/INFINITEPAY_API_KEY no servidor.',
+        };
+      }
+      if (status >= 200 && status < 300 && check.success === false) {
+        return { ok: true, configured: true, message: 'Conexão com a InfinitePay ok.' };
+      }
+      if (status >= 200 && status < 300) {
+        return { ok: true, configured: true, message: 'Conexão com a InfinitePay ok.' };
+      }
+      return {
+        ok: false, configured: true,
+        message: `InfinitePay respondeu HTTP ${status} no teste de conexão.`,
+      };
+    } catch (e) {
+      return { ok: false, configured: true, message: (e as Error).message };
+    }
   });
 
   // ------------------------------------------------- pacotes/faixas (admin)
@@ -935,7 +1168,6 @@ export function monetizationRoutes(app: FastifyInstance): void {
     }), req);
 
     if (b.action === 'charge') {
-      if (!gatewayReady()) throw gatewayNotConfiguredError();
       const prepared = await tx(req.user!.id, async (db) => {
         const courier = await one(db,
           `select c.id from public.couriers c where c.id = $1 and c.approval_status = 'approved'`,
@@ -958,10 +1190,13 @@ export function monetizationRoutes(app: FastifyInstance): void {
         return p;
       });
       try {
-        const charge = await createGatewayCharge(courierId, prepared);
+        const charge = await createGatewayCharge(courierId, prepared, { publicBaseUrl: publicBaseUrl(req) });
         const view = await tx(req.user!.id, (db) => subscriptionView(db, courierId));
         return { ok: true, action: 'charge', payment_id: prepared.payment_id,
-          amount_cents: prepared.amount_cents, status: 'pending',
+          amount_cents: prepared.amount_cents,
+          status: prepared.amount_cents === 0 ? 'confirmed' : 'pending',
+          provider: charge.provider, checkout_url: charge.checkout_url,
+          expires_at: charge.expires_at ?? null,
           pix_qr_code: charge.pix_qr_code, pix_copy_paste: charge.pix_copy_paste,
           invoice_url: charge.invoice_url, provider_payment_id: charge.provider_payment_id,
           subscription: view };
