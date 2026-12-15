@@ -25,19 +25,22 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
 ];
 
 export default function AdminLayout() {
-  const [sidebarHidden, setSidebarHidden] = useState(() => {
-    try { return localStorage.getItem('go-admin-sidebar-hidden') === '1'; } catch { return false; }
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('go-admin-sidebar-collapsed') === '1'
+        || localStorage.getItem('go-admin-sidebar-hidden') === '1';
+    } catch { return false; }
   });
   useEffect(() => {
-    try { localStorage.setItem('go-admin-sidebar-hidden', sidebarHidden ? '1' : '0'); } catch { /* sem storage */ }
-  }, [sidebarHidden]);
+    try { localStorage.setItem('go-admin-sidebar-collapsed', sidebarCollapsed ? '1' : '0'); } catch { /* sem storage */ }
+  }, [sidebarCollapsed]);
   const toggleSidebar = (
-    <button type="button" onClick={() => setSidebarHidden((v) => !v)}
-      aria-label={sidebarHidden ? 'Exibir barra lateral' : 'Ocultar barra lateral'}
-      aria-expanded={!sidebarHidden}
-      title={sidebarHidden ? 'Exibir barra lateral' : 'Ocultar barra lateral'}
+    <button type="button" onClick={() => setSidebarCollapsed((v) => !v)}
+      aria-label={sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+      aria-expanded={!sidebarCollapsed}
+      title={sidebarCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
       className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white">
-      {sidebarHidden ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+      {sidebarCollapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
     </button>
   );
   const { profile, signOut } = useAuth();
@@ -48,39 +51,48 @@ export default function AdminLayout() {
   }
   const items = NAV.filter((n) => can(n.perm));
   if (info.is_superadmin) items.push({ to: '/admin/atualizacoes', label: 'Código e abertura', perm: 'releases', icon: <Rocket className="h-4 w-4" /> });
-  const link = (n: (typeof NAV)[number], mobile = false) => (
+  const link = (n: (typeof NAV)[number], mobile = false) => {
+    const collapsed = !mobile && sidebarCollapsed;
+    return (
     <NavLink key={n.to} to={n.to} end={n.to === '/admin'}
+      aria-label={collapsed ? n.label : undefined}
+      title={collapsed ? n.label : undefined}
       className={({ isActive }) => cn('flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',
+        collapsed && 'justify-center px-0',
         mobile ? (isActive ? 'bg-brand-orange text-white' : 'bg-white/10 text-white/80')
           : (isActive ? 'bg-go-gradient text-white shadow-lift' : 'text-white/70 hover:bg-white/5 hover:text-white'))}>
-      {n.icon}{n.label}
+      {n.icon}{collapsed ? <span className="sr-only">{n.label}</span> : n.label}
     </NavLink>
-  );
+    );
+  };
   return (
     <div className="min-h-dvh bg-brand-bg lg:flex">
-      {!sidebarHidden && <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col bg-brand-black p-4 text-white lg:flex">
-        <div className="flex items-center justify-between gap-2"><Logo dark size={30} />{toggleSidebar}</div>
-        <Badge tone="orange" className="mt-3 w-fit">{info.is_superadmin ? 'Superadmin' : 'Equipe'}</Badge>
-        <nav className="no-scrollbar mt-6 flex-1 space-y-1 overflow-y-auto">{items.map((n) => link(n))}</nav>
-        <div className="border-t border-white/10 pt-3 text-sm">
-          <p className="truncate font-semibold">{profile?.full_name}</p>
-          <p className="truncate text-xs text-white/50">{profile?.email}</p>
-          <button onClick={signOut} className="mt-3 flex items-center gap-2 text-white/60 hover:text-white"><LogOut className="h-4 w-4" />Sair</button>
+      <aside className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col bg-brand-black p-4 text-white transition-[width] duration-200 lg:flex',
+        sidebarCollapsed ? 'w-[4.5rem] items-center px-2' : 'w-64')}>
+        <div className={cn('flex items-center gap-2', sidebarCollapsed ? 'justify-center' : 'justify-between')}>
+          {!sidebarCollapsed && <Logo dark size={30} />}{toggleSidebar}
         </div>
-      </aside>}
+        {!sidebarCollapsed && <Badge tone="orange" className="mt-3 w-fit">{info.is_superadmin ? 'Superadmin' : 'Equipe'}</Badge>}
+        <nav className="no-scrollbar mt-6 w-full flex-1 space-y-1 overflow-y-auto">{items.map((n) => link(n))}</nav>
+        <div className={cn('w-full border-t border-white/10 pt-3 text-sm', sidebarCollapsed && 'flex justify-center')}>
+          {!sidebarCollapsed && <>
+            <p className="truncate font-semibold">{profile?.full_name}</p>
+            <p className="truncate text-xs text-white/50">{profile?.email}</p>
+          </>}
+          <button onClick={signOut} aria-label="Sair" title={sidebarCollapsed ? 'Sair' : undefined}
+            className={cn('flex items-center gap-2 text-white/60 hover:text-white', !sidebarCollapsed && 'mt-3', sidebarCollapsed && 'grid h-9 w-9 place-items-center rounded-xl hover:bg-white/10')}>
+            <LogOut className="h-4 w-4" />{sidebarCollapsed ? <span className="sr-only">Sair</span> : 'Sair'}
+          </button>
+        </div>
+      </aside>
       <div className="sticky top-0 z-20 bg-brand-black px-4 pb-3 pt-3 text-white lg:hidden safe-top">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">{toggleSidebar}<Logo dark size={26} /></div>
           <button onClick={signOut} aria-label="Sair"><LogOut className="h-5 w-5 text-white/70" /></button>
         </div>
-        {!sidebarHidden && <nav className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">{items.map((n) => link(n, true))}</nav>}
+        {!sidebarCollapsed && <nav className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">{items.map((n) => link(n, true))}</nav>}
       </div>
       <main className="min-w-0 flex-1 p-4 pb-16 md:p-8">
-        {sidebarHidden && (
-          <div className="mb-4 hidden items-center gap-3 rounded-2xl bg-brand-black px-3 py-2 text-white lg:flex">
-            {toggleSidebar}<span className="text-sm font-medium text-white/70">Barra lateral oculta</span>
-          </div>
-        )}
         <Outlet />
       </main>
     </div>
