@@ -2,7 +2,7 @@ import { useFeatureReleased } from '@/hooks/useAppVersion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Download, Home, Package, Plus, Share, User, Wallet, WifiOff, X } from 'lucide-react';
+import { Bell, Bike, Download, Home, Package, Plus, Share, User, Users, Wallet, WifiOff, X } from 'lucide-react';
 import { homeFor, useAuth, type Role } from '@/context/AuthProvider';
 import { useOnline } from '@/hooks/useOnline';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -72,7 +72,8 @@ export function OfflineBanner() {
 interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
   const ready = useFeatureReleased('1.2.0');
-  const welcome = useLocation().pathname.replace(/\/+$/, '') === '/boas-vindas';
+  const path = useLocation().pathname.replace(/\/+$/, '');
+  const welcome = path === '/boas-vindas' || path === '/entrar' || path.startsWith('/cadastro');
   useEffect(() => {
     if (legacy === ready || (!legacy && !welcome)) return;
     const manifest = document.createElement('link');
@@ -144,7 +145,8 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
     </NavLink>
   );
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom">
+    <nav className={cn('fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom',
+      items[0]?.to.startsWith('/lojista') && 'md:hidden')}>
       <div className="mx-auto flex max-w-xl items-end px-2">
         {left.map(link)}
         {action && (
@@ -183,8 +185,39 @@ export function PageHeader({ title, subtitle, right }: { title: string; subtitle
   );
 }
 
-export function Page({ children, className }: { children: ReactNode; className?: string }) {
-  return <main className={cn('mx-auto max-w-xl px-5 pb-32', className)}>{children}</main>;
+export function Page({ children, className, wide }: { children: ReactNode; className?: string; wide?: boolean }) {
+  return <main className={cn('mx-auto max-w-xl px-5 pb-32', wide && 'md:max-w-6xl md:px-8 md:pb-16', className)}>{children}</main>;
+}
+
+/** Lojista desktop/tablet: barra lateral preta GO a partir de md; mobile igual. */
+export function MerchantShell() {
+  const items: NavItem[] = [
+    ...merchantNav.slice(0, 1),
+    { to: '/lojista/entregadores', label: 'Entregadores', icon: <Users className="h-5 w-5" /> },
+    ...merchantNav.slice(1),
+    { to: '/lojista/notificacoes', label: 'Notificações', icon: <Bell className="h-5 w-5" /> },
+  ];
+  return (
+    <div className="md:pl-60">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-brand-black p-5 text-white md:flex">
+        <Logo dark size={32} />
+        <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-brand-orange">Lojista</p>
+        <nav className="mt-8 space-y-1">
+          {items.map((i) => (
+            <NavLink key={i.to} to={i.to} end={i.end}
+              className={({ isActive }) => cn('flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition',
+                isActive ? 'bg-go-gradient text-white' : 'text-white/70 hover:bg-white/10 hover:text-white')}>
+              {i.icon}{i.label}
+            </NavLink>
+          ))}
+        </nav>
+        <Link to="/lojista?nova=1" className="mt-auto flex items-center justify-center gap-2 rounded-2xl bg-go-gradient px-4 py-3.5 font-bold text-white">
+          <Bike className="h-5 w-5" /> Chamar motoboy
+        </Link>
+      </aside>
+      <Outlet />
+    </div>
+  );
 }
 
 export function ErrorScreen({ title = 'Algo deu errado', text, onRetry }: { title?: string; text?: string; onRetry?: () => void }) {

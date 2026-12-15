@@ -5,14 +5,14 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, CheckCircle2, FileCheck2, Hourglass, LogOut, Upload, XCircle } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
 import { FullScreenLoader } from '@/components/layout';
-import { Alert, Button, Field, Input, Select, Steps } from '@/components/ui';
+import { Alert, Button, Field, Input, Steps } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { apiGet, apiPatch, apiPost, apiPut, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { uploadFile } from '@/lib/storage';
-import { isValidPlate, maskPlate } from '@/lib/format';
+import { isValidCPF, isValidPlate, maskCPF, maskPlate, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Cuiaba'}).format(new Date());
@@ -68,10 +68,10 @@ export default function CourierOnboarding() {
       unwrapList<{ doc_type: DocType; cnh_expires_at?: string }>(data, 'documents').forEach((d) => { if (d.doc_type in s) s[d.doc_type] = d.doc_type!=='cnh'||(d.cnh_expires_at??'')>=today(); });
       setDocs(s);
     }).catch(() => undefined);
-    setPix((p) => ({ ...p, holder: p.holder || profile.full_name }));
+    setPix({ type: 'cpf', key: profile.cpf ?? '', holder: profile.full_name });
   }, [profile]);
   useEffect(() => { if (vehicle) setMoto({ ...vehicle, year: String(vehicle.year) }); }, [vehicle]);
-  useEffect(() => { if (courier?.pix_key) setPix({ type: courier.pix_key_type ?? 'cpf', key: courier.pix_key, holder: courier.pix_holder_name ?? '' }); }, [courier]);
+  useEffect(() => { if (profile?.cpf) setPix({ type: 'cpf', key: profile.cpf, holder: profile.full_name }); }, [profile]);
 
   if (loading || !courier) return <FullScreenLoader />;
   if (courier.approval_status === 'approved') return <Navigate to="/entregador" replace />;
@@ -141,7 +141,7 @@ export default function CourierOnboarding() {
       setBusy(false);
     }
     if (step === 3) {
-      if (pix.key.trim().length < 3 || pix.holder.trim().length < 3) return setErr('Informe a chave Pix e o titular');
+      if (!isValidCPF(pix.key) || onlyDigits(pix.key) !== onlyDigits(profile?.cpf ?? '')) return setErr('Sua chave Pix precisa ser o CPF do seu cadastro');
       setBusy(true);
       try {
         await apiPut('/courier/me/payout-info', {
@@ -157,7 +157,7 @@ export default function CourierOnboarding() {
     setStep((s) => s + 1);
   };
 
-  const titles = ['Fotos', 'Documentos', 'Sua moto', 'Recebimento'];
+  const titles = ['Fotos', 'Documentos', 'Sua moto', 'Chave Pix'];
   return (
     <div className="min-h-dvh bg-white">
       <div className="mx-auto max-w-md px-6 pb-10 pt-6 safe-top">
@@ -207,14 +207,9 @@ export default function CourierOnboarding() {
             )}
             {step === 3 && (
               <>
-                <Field label="Tipo de chave Pix">
-                  <Select value={pix.type} onChange={(e) => setPix({ ...pix, type: e.target.value })}>
-                    <option value="cpf">CPF</option><option value="cnpj">CNPJ</option><option value="email">E-mail</option><option value="phone">Telefone</option><option value="evp">Chave aleatória</option>
-                  </Select>
-                </Field>
-                <Field label="Chave Pix"><Input value={pix.key} onChange={(e) => setPix({ ...pix, key: e.target.value })} /></Field>
-                <Field label="Nome do titular"><Input value={pix.holder} onChange={(e) => setPix({ ...pix, holder: e.target.value })} /></Field>
-                <p className="text-xs text-brand-muted">Os repasses dos seus ganhos são enviados para esta chave.</p>
+                <Field label="Chave Pix (seu CPF)"><Input value={maskCPF(pix.key)} readOnly /></Field>
+                <Field label="Titular"><Input value={pix.holder} readOnly /></Field>
+                <p className="text-xs text-brand-muted">A chave Pix é obrigatoriamente o seu CPF, no mesmo nome do cadastro. Depois de aprovado, ela só muda mediante solicitação à equipe GO.</p>
               </>
             )}
           </motion.div>

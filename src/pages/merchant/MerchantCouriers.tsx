@@ -61,7 +61,7 @@ export default function MerchantCouriers() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex max-w-xl items-center gap-3 px-5 pb-3 pt-4 safe-top">
+      <header className="mx-auto flex max-w-xl items-center gap-3 px-5 pb-3 pt-4 safe-top md:max-w-6xl md:px-8">
         <Link to="/lojista" aria-label="Voltar" className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-bg"><ChevronLeft className="h-5 w-5" /></Link>
         <div>
           <h1 className="font-display text-xl font-extrabold leading-tight">Entregadores</h1>
@@ -69,12 +69,12 @@ export default function MerchantCouriers() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl px-5 pb-32">
+      <main className="mx-auto max-w-xl px-5 pb-32 md:max-w-6xl md:px-8 md:pb-16 lg:grid lg:grid-cols-[1.5fr_1fr] lg:items-start lg:gap-6">
         {err && <div className="mb-3"><Alert tone="red">{err}</Alert></div>}
         <div className="relative overflow-hidden rounded-[2rem]">
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers} className="h-[380px]" />
-          ) : loading ? <Skeleton className="h-[380px]" /> : (
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers} className="h-[380px] lg:h-[560px]" />
+          ) : loading ? <Skeleton className="h-[380px] lg:h-[560px]" /> : (
             <div className="grid h-[380px] place-items-center bg-brand-bg p-6 text-center">
               <div><p className="font-semibold">Cadastre o endereço do estabelecimento</p>
                 <Link to="/lojista/perfil"><Button size="sm" className="mt-3">Configurar endereço</Button></Link></div>
@@ -84,10 +84,11 @@ export default function MerchantCouriers() {
             <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Disponível · {available.length}</p>
             <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Ocupado · {busy.length}</p>
             <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Offline · {offline}</p>
+            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-brand-orange" /> Sua loja</p>
           </div>
         </div>
 
-        <section className="-mt-8 relative z-10 mx-3 rounded-[2rem] bg-white p-5 shadow-lift ring-1 ring-black/5">
+        <section className="-mt-8 relative z-10 mx-3 rounded-[2rem] bg-white p-5 shadow-lift ring-1 ring-black/5 lg:mx-0 lg:mt-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-orange/10 text-brand-orange"><PackageCheck className="h-6 w-6" /></span>

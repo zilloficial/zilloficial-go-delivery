@@ -23,8 +23,8 @@ export default function MerchantDeliveries() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <GoHero title="Entregas" subtitle={`${rows.length} no histórico — acompanhe e veja o que foi entregue`} />
-      <Page>
+      <GoHero wide title="Entregas" subtitle={`${rows.length} no histórico — acompanhe e veja o que foi entregue`} />
+      <Page wide>
         <Input placeholder="Buscar por código, cliente, bairro ou pedido" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="no-scrollbar mt-3 overflow-x-auto">
           <Chips value={filter} onChange={setFilter} options={[

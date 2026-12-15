@@ -1,11 +1,9 @@
-import {useEffect} from 'react';
 import {useFeatureReleased} from '@/hooks/useAppVersion';
-import {apiGet} from '@/lib/api';
-import {publicUrl} from '@/lib/storage';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
+import { InstallPrompt } from '@/components/layout';
 import { Alert, Button, Field, Input } from '@/components/ui';
 import { homeFor, useAuth } from '@/context/AuthProvider';
 import { apiPost } from '@/lib/api';
@@ -28,6 +26,7 @@ export function AuthLayout({ title, subtitle, children, back = '/boas-vindas' }:
         <h1 className="mt-6 text-3xl font-extrabold">{title}</h1>
         {subtitle && <p className="mt-1.5 text-brand-muted">{subtitle}</p>}
         <div className="mt-7">{children}</div>
+        <InstallPrompt />
       </div>
     </div>
   );
@@ -51,11 +50,6 @@ export function Login() {
   const loc = useLocation() as { state?: { from?: string } };
   const [params]=useSearchParams();
   const shop=useFeatureReleased('1.3.0') && (params.get('loja')==='1' || loc.state?.from?.startsWith('/lojista'));
-  const [art,setArt]=useState<Record<string,string>>({});
-  useEffect(()=>{
-    if(shop) apiGet<{images:Record<string,string>}>('/public/merchant-entry',{auth:false}).then(r=>setArt(r.images)).catch(()=>undefined);
-  },[shop]);
-  const poster=art.mobile||art.tablet||art.desktop;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -81,11 +75,6 @@ export function Login() {
 
   return (
     <AuthLayout title={shop?'Acesso do lojista':'Bem-vindo de volta'} subtitle="Entre para continuar suas entregas.">
-      {shop && poster && <picture>
-        {art.desktop && <source media="(min-width:1024px)" srcSet={publicUrl('splash',art.desktop) || undefined}/>}
-        {art.tablet && <source media="(min-width:768px)" srcSet={publicUrl('splash',art.tablet) || undefined}/>}
-        <img className="mb-5 max-h-[32dvh] w-full rounded-2xl bg-black object-contain" alt="GO Lojista" src={publicUrl('splash',poster)||undefined}/>
-      </picture>}
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" /></Field>
         <Field label="Senha"><PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" /></Field>

@@ -4,13 +4,13 @@ import { Link } from 'react-router-dom';
 import { Avatar, BottomNav, courierNav, Page } from '@/components/layout';
 import { useNotifications } from '@/hooks/useNotifications';
 import { CourierHero } from './ui';
-import { Alert, Button, Card, Field, Input, Select } from '@/components/ui';
+import { Alert, Button, Card, Field, Input, Textarea } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
 import { useSignedUrl } from '@/lib/storage';
-import { apiPatch, apiPut } from '@/lib/api';
+import { apiPatch, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { isValidPhone, maskPhone, onlyDigits } from '@/lib/format';
+import { isValidPhone, maskCPF, maskPhone, onlyDigits } from '@/lib/format';
 import { AccountSettings } from '../shared/AccountSettings';
 
 export default function CourierProfile() {
@@ -19,21 +19,16 @@ export default function CourierProfile() {
   const { unread } = useNotifications();
   const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [phone, setPhone] = useState('');
-  const [pix, setPix] = useState({ type: 'cpf', key: '', holder: '' });
+  const [pixRequest, setPixRequest] = useState('');
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setPhone(maskPhone(profile?.phone ?? '')); }, [profile]);
-  useEffect(() => { if (courier) setPix({ type: courier.pix_key_type ?? 'cpf', key: courier.pix_key ?? '', holder: courier.pix_holder_name ?? '' }); }, [courier]);
 
   const save = async () => {
     if (!isValidPhone(phone)) return setMsg({ tone: 'red', text: 'WhatsApp inválido' });
     setBusy(true); setMsg(null);
     try {
       await apiPatch('/me', { phone: onlyDigits(phone) });
-      await apiPut('/courier/me/payout-info', {
-        pix_key_type: pix.type, pix_key: pix.key, pix_holder_name: pix.holder,
-        key_type: pix.type, key: pix.key, holder_name: pix.holder,
-      });
       setMsg({ tone: 'green', text: 'Dados atualizados.' });
       refreshProfile(); reload();
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
@@ -93,19 +88,27 @@ export default function CourierProfile() {
           <Card><p className="text-sm text-brand-muted">Nenhum veículo cadastrado.</p></Card>
         )}
 
-        <h2 className="mb-2 mt-6 font-display text-lg font-extrabold">Dados de recebimento</h2>
+        <h2 className="mb-2 mt-6 font-display text-lg font-extrabold">Meus dados</h2>
         <Card className="space-y-4">
           <Field label="WhatsApp"><Input value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} /></Field>
-          <p className="flex items-center gap-2 pt-2 font-semibold"><KeyRound className="h-4 w-4 text-brand-orange" />Dados para recebimento</p>
-          <Field label="Tipo de chave">
-            <Select value={pix.type} onChange={(e) => setPix({ ...pix, type: e.target.value })}>
-              <option value="cpf">CPF</option><option value="cnpj">CNPJ</option><option value="email">E-mail</option><option value="phone">Telefone</option><option value="evp">Chave aleatória</option>
-            </Select>
-          </Field>
-          <Field label="Chave Pix"><Input value={pix.key} onChange={(e) => setPix({ ...pix, key: e.target.value })} /></Field>
-          <Field label="Titular"><Input value={pix.holder} onChange={(e) => setPix({ ...pix, holder: e.target.value })} /></Field>
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
           <Button block loading={busy} onClick={save}>Salvar</Button>
+        </Card>
+        <h2 className="mb-2 mt-6 font-display text-lg font-extrabold">Chave Pix</h2>
+        <Card className="space-y-3">
+          <p className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4 text-brand-orange" />
+            {courier?.pix_key ? `CPF ${maskCPF(courier.pix_key)}` : 'Ainda não cadastrada'}</p>
+          <p className="text-sm text-brand-muted">Sua chave Pix é o seu CPF, no seu nome. Ela não pode ser alterada por aqui: se precisar mudar, solicite abaixo e a equipe GO faz a alteração.</p>
+          <Field label="Solicitar alteração da chave Pix">
+            <Textarea value={pixRequest} onChange={(e) => setPixRequest(e.target.value)} maxLength={500}
+              placeholder="Explique o que precisa mudar" />
+          </Field>
+          <Button variant="outline" block disabled={pixRequest.trim().length < 3} onClick={async () => {
+            try {
+              await apiPost('/courier/me/pix-change-request', { message: pixRequest.trim() });
+              setPixRequest(''); setMsg({ tone: 'green', text: 'Solicitação enviada para a equipe GO.' });
+            } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+          }}>Enviar solicitação</Button>
         </Card>
         <AccountSettings />
       </Page>

@@ -1,9 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
-import { ConfigMissing, FullScreenLoader, InstallPrompt, OfflineBanner, RequireRole } from '@/components/layout';
+import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole } from '@/components/layout';
 import { MapsProvider } from '@/components/map/MapView';
 import { UpdateToast } from '@/components/UpdateToast';
+import { CourierTrackingMount } from '@/components/CourierTrackingMount';
 import { isConfigured } from '@/lib/api';
 import Landing from '@/pages/public/Landing';
 import { Privacy, Terms } from '@/pages/public/Legal';
@@ -50,6 +51,8 @@ function AppRoutes() {
   const { pathname } = useLocation();
   if (!isConfigured && !PUBLIC_WITHOUT_BACKEND.includes(pathname)) return <ConfigMissing />;
   return (
+    <>
+    <CourierTrackingMount />
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
         <Route path="/" element={<Landing />} />
@@ -65,6 +68,7 @@ function AppRoutes() {
         <Route path="/privacidade" element={<Privacy />} />
 
         <Route element={<RequireRole role="merchant" />}>
+          <Route element={<MerchantShell />}>
           <Route path="/lojista" element={<MerchantHome />} />
           <Route path="/lojista/entregadores" element={<MerchantCouriers />} />
           <Route path="/lojista/entregas" element={<MerchantDeliveries />} />
@@ -72,6 +76,7 @@ function AppRoutes() {
           <Route path="/lojista/financeiro" element={<MerchantFinance />} />
           <Route path="/lojista/perfil" element={<MerchantProfile />} />
           <Route path="/lojista/notificacoes" element={<Notifications />} />
+          </Route>
         </Route>
 
         <Route element={<RequireRole role="courier" />}>
@@ -105,6 +110,7 @@ function AppRoutes() {
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>
+    </>
   );
 }
 

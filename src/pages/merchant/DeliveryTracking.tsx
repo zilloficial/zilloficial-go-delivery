@@ -147,7 +147,7 @@ export default function DeliveryTracking() {
         <Badge tone="dark" className="absolute right-4 top-4">{d.code}</Badge>
       </div>
 
-      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6">
+      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-3xl md:px-8">
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-black/10" />
         <h1 className="text-2xl font-bold">{STATUS_LABEL[d.status]}</h1>
         {msg && <div className="mt-3"><Alert tone="gray">{msg}</Alert></div>}
@@ -246,7 +246,7 @@ export default function DeliveryTracking() {
           {d.merchant_order_number && <Row k="Pedido" v={d.merchant_order_number} />}
           <Row k="Distância" v={`${km(d.distance_m)} · ${minutes(d.duration_s)}`} />
           <Row k="Valor" v={brl(d.price_total_cents)} />
-          <Row k="Pagamento" v={`${d.payment_method === 'pix' ? 'Pix' : 'Cartão'}${payment ? ` · ${payment.status === 'confirmed' ? 'confirmado' : payment.status === 'refunded' ? 'estornado' : payment.status === 'refund_requested' ? 'estorno solicitado' : payment.status === 'failed' ? 'recusado' : 'pendente'}` : ''}`} />
+          <Row k="Pagamento" v={`${d.payment_method === 'pix' ? 'Pix' : d.payment_method === 'app_credits' ? 'Créditos do app' : 'Cartão'}${payment ? ` · ${payment.status === 'confirmed' ? 'confirmado' : payment.status === 'refunded' ? 'estornado' : payment.status === 'refund_requested' ? 'estorno solicitado' : payment.status === 'failed' ? 'recusado' : 'pendente'}` : ''}`} />
           {payment?.receipt_url && <a href={payment.receipt_url} target="_blank" rel="noopener noreferrer" className="block font-semibold text-brand-orange">Ver comprovante de pagamento</a>}
         </Card>
 

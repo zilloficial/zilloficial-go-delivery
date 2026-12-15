@@ -3,9 +3,9 @@ import { CheckCircle2, Circle, MapPin, Store } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
 /** Cabeçalho preto das telas do motoboy (referência laranja/preto/branco). */
-export function CourierHero({ title, subtitle, right, children }: { title: string; subtitle?: string; right?: ReactNode; children?: ReactNode }) {
+export function CourierHero({ title, subtitle, right, children, wide }: { title: string; subtitle?: string; right?: ReactNode; children?: ReactNode; wide?: boolean }) {
   return (
-    <header className="mx-auto max-w-xl px-5 pt-5 safe-top">
+    <header className={`mx-auto max-w-xl px-5 pt-5 safe-top ${wide ? 'md:max-w-6xl md:px-8' : ''}`}>
       <div className="relative overflow-hidden rounded-[2rem] bg-brand-black p-5 text-white">
         <div aria-hidden className="absolute -right-10 -top-14 h-40 w-40 rounded-full bg-brand-orange/30 blur-2xl" />
         <div className="relative flex items-start justify-between gap-3">

@@ -11,6 +11,7 @@ import { ApiError } from '../errors';
 import { processRefunds } from '../refunds';
 import { pagination, parseBody, uuidParam } from './helpers';
 import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk } from '../uploads';
+import { isValidCpf, onlyDigits, sameName } from '../cpf';
 
 /**
  * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
@@ -247,6 +248,11 @@ export function adminRoutes(app: FastifyInstance): void {
       await query(db,'update public.profiles set full_name=$2,email=$3,phone=$4,cpf=$5,birth_date=coalesce($6::date,birth_date) where id=$1',
         [id,b.full_name,b.email,b.phone,b.cpf??null,b.birth_date??null]);
       if (b.role==='merchant') await query(db,'update public.merchants set trade_name=$2,cnpj=$3 where id=$1',[id,b.trade_name,b.cnpj??null]);
+      if (b.role==='courier' && b.cpf) {
+        if (!isValidCpf(b.cpf)) throw new ApiError(422,'invalid_pix','CPF inválido: a chave Pix do motoboy precisa ser o CPF válido do cadastro.');
+        await query(db,`update public.couriers set pix_key_type='cpf',pix_key=$2,pix_holder_name=$3
+          where id=$1 and pix_key is not null`,[id,onlyDigits(b.cpf),b.full_name]);
+      }
       await query(db,"insert into public.audit_logs(actor_id,action,entity,entity_id) values ($1,'admin.edit','profiles',$2)",[req.user!.id,id]);
     });
     return {ok:true};
@@ -315,6 +321,50 @@ export function adminRoutes(app: FastifyInstance): void {
         where d.courier_id = $1 and (d.new_review or not public.go_documents_live()) order by d.created_at desc`, [id])) };
   });
 
+  // Pix do motoboy: leitura + solicitações; alteração só Super Admin, CPF do cadastro.
+  app.get('/admin/couriers/:id/pix', admin, async (req) => {
+    const id = uuidParam(req);
+    return adminTx(req, 'couriers', async (db) => {
+      const courier = await one(db,
+        `select c.pix_key_type, c.pix_key, c.pix_holder_name, p.cpf, p.full_name
+           from public.couriers c join public.profiles p on p.id = c.id where c.id = $1`, [id]);
+      const requests = await query(db,
+        `select id, message, status, created_at, resolved_at from public.pix_change_requests
+          where courier_id = $1 order by created_at desc limit 20`, [id]);
+      return { courier, requests };
+    });
+  });
+
+  app.put('/admin/couriers/:id/pix', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      key: z.string().trim().min(1).max(200),
+      holder: z.string().trim().min(1).max(120),
+    }), req);
+    await adminTx(req, 'couriers', async (db) => {
+      const row = await one<{ cpf: string | null; full_name: string }>(db,
+        'select cpf, full_name from public.profiles where id = $1', [id]);
+      if (!row) throw new ApiError(404, 'not_found', 'Motoboy não encontrado.');
+      if (!isValidCpf(b.key)) throw new ApiError(422, 'invalid_pix', 'Informe um CPF válido como chave Pix.');
+      if (!row.cpf || onlyDigits(b.key) !== onlyDigits(row.cpf)) {
+        throw new ApiError(422, 'invalid_pix', 'A chave Pix precisa ser igual ao CPF do cadastro do motoboy.');
+      }
+      if (!sameName(b.holder, row.full_name)) {
+        throw new ApiError(422, 'invalid_pix', 'O titular precisa ser o mesmo nome do cadastro.');
+      }
+      await query(db,
+        `update public.couriers set pix_key_type = 'cpf', pix_key = $2, pix_holder_name = $3 where id = $1`,
+        [id, onlyDigits(b.key), row.full_name]);
+      await query(db,
+        `update public.pix_change_requests set status = 'resolved', resolved_at = now(), resolved_by = $2
+          where courier_id = $1 and status = 'pending'`, [id, req.user!.id]);
+      await query(db, "select public.audit('courier.pix','couriers',$1,$2::jsonb)",
+        [id, JSON.stringify({ pix_key_type: 'cpf' })]);
+    });
+    return { ok: true };
+  });
+
   app.post('/admin/couriers/:id/decision', admin, async (req) => {
     const id = uuidParam(req);
     const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);
@@ -357,6 +407,57 @@ export function adminRoutes(app: FastifyInstance): void {
        from public.merchants m join public.profiles p on p.id = m.id
        where p.deleted_at is null order by m.created_at desc limit 2000`)),
   }));
+
+  // Créditos do app do lojista: Super Admin adiciona/remove, com auditoria.
+  app.get('/admin/merchants/:id/credits', admin, async (req) => {
+    const id = uuidParam(req);
+    return adminTx(req, 'merchants', async (db) => {
+      const wallet = await one<{ balance_cents: number }>(db,
+        'select balance_cents from public.merchant_credit_wallets where merchant_id = $1', [id]);
+      const transactions = await query(db,
+        `select t.id, t.kind, t.amount_cents, t.balance_after_cents, t.description, t.delivery_id, d.code as delivery_code, t.created_at
+           from public.merchant_credit_transactions t
+           left join public.deliveries d on d.id = t.delivery_id
+          where t.merchant_id = $1 order by t.created_at desc limit 50`, [id]);
+      return { balance_cents: Number(wallet?.balance_cents ?? 0), transactions };
+    });
+  });
+
+  app.post('/admin/merchants/:id/credits', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      amount_cents: z.number().int().refine((v) => v !== 0 && Math.abs(v) <= 100_000_00, 'Valor inválido'),
+      description: z.string().trim().max(200).optional(),
+    }), req);
+    return adminTx(req, 'merchants', async (db) => {
+      const merchant = await one(db, 'select id from public.merchants where id = $1', [id]);
+      if (!merchant) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
+      await query(db,
+        `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [id]);
+      const wallet = await one<{ balance_cents: number }>(db,
+        'select balance_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [id]);
+      const before = Number(wallet?.balance_cents ?? 0);
+      const after = before + b.amount_cents;
+      if (after < 0) {
+        const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        throw new ApiError(422, 'insufficient_credits', `Saldo insuficiente para remover: o lojista tem ${fmt(before)}.`);
+      }
+      await query(db,
+        'update public.merchant_credit_wallets set balance_cents = $2, updated_at = now() where merchant_id = $1', [id, after]);
+      const kind = b.amount_cents > 0 ? 'admin_credit' : 'admin_debit';
+      const description = b.description || (b.amount_cents > 0 ? 'Crédito adicionado pela GO Delivery' : 'Crédito removido pela GO Delivery');
+      await query(db,
+        `insert into public.merchant_credit_transactions(merchant_id, kind, amount_cents, balance_after_cents, description, created_by, idempotency_key)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, kind, b.amount_cents, after, description, req.user!.id, `admin-credit:${crypto.randomUUID()}`]);
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.merchant_credits', 'merchants', $2, $3::jsonb)`,
+        [req.user!.id, id, JSON.stringify({ amount_cents: b.amount_cents, balance_before_cents: before, balance_after_cents: after, description })]);
+      return { balance_cents: after };
+    });
+  });
 
   app.post('/admin/users/:id/block', manager, async (req) => {
     const id = uuidParam(req);

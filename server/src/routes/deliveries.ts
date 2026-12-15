@@ -54,7 +54,8 @@ const CreateBody = z.object({
     order_number: z.string().max(60).optional(),
     notes: z.string().max(500).optional(),
   })).max(20).optional(),
-  payment_method: z.enum(['pix', 'credit_card']),
+  payment_method: z.enum(['pix', 'credit_card', 'app_credits']),
+  third_party_pix_acknowledged: z.boolean().optional(),
   preferred_courier_id: z.string().uuid().optional(),
 });
 
@@ -168,6 +169,15 @@ export function deliveryRoutes(app: FastifyInstance): void {
         db, 'select full_name, cpf, phone, email from public.profiles where id = $1', [uid]);
       const merchant = await one<{ trade_name: string; cnpj: string | null; asaas_customer_id: string | null }>(
         db, 'select trade_name, cnpj, asaas_customer_id from public.merchants where id = $1', [uid]);
+      // Pix para terceiro: só com confirmação explícita de que o destinatário
+      // está ciente de que vai receber o Pix.
+      const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+      const thirdParty = norm(b.recipient.name) !== norm(merchant?.trade_name ?? '')
+        && norm(b.recipient.name) !== norm(profile?.full_name ?? '');
+      if (b.payment_method === 'pix' && thirdParty && b.third_party_pix_acknowledged !== true) {
+        throw new ApiError(422, 'third_party_pix_not_acknowledged',
+          'Confirme que o destinatário está ciente de que vai receber o Pix.');
+      }
       return { quote, profile, merchant };
     });
     if ('existing' in prepared && prepared.existing) return prepared.existing;
@@ -182,7 +192,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
 
     // Asaas: cliente do lojista (criado uma vez)
     let customerId: string | null = merchant?.asaas_customer_id ?? null;
-    if (asaasConfigured() && !customerId) {
+    if (b.payment_method !== 'app_credits' && asaasConfigured() && !customerId) {
       const created = await asaas<{ id: string }>('/customers', {
         method: 'POST',
         body: {
@@ -245,8 +255,51 @@ export function deliveryRoutes(app: FastifyInstance): void {
       await query(db,
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,
         [d!.id, uid]);
+      if (b.payment_method === 'app_credits') {
+        // Débito atômico: saldo insuficiente desfaz a entrega inteira.
+        await query(db,
+          `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [uid]);
+        const wallet = await one<{ balance_cents: number }>(db,
+          'select balance_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [uid]);
+        const balance = Number(wallet?.balance_cents ?? 0);
+        if (balance < totalCents) {
+          const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          throw new ApiError(422, 'insufficient_credits',
+            `Saldo insuficiente: você tem ${fmt(balance)} em créditos e a corrida custa ${fmt(totalCents)}.`);
+        }
+        const after = balance - totalCents;
+        await query(db,
+          'update public.merchant_credit_wallets set balance_cents = $2, updated_at = now() where merchant_id = $1',
+          [uid, after]);
+        const pay = await one<PaymentRow>(db,
+          `insert into public.payments(delivery_id, merchant_id, provider, environment, method, amount_cents, status, confirmed_at, idempotency_key)
+           values ($1, $2, 'app_credits', 'app_credits', 'app_credits', $3, 'confirmed', now(), $4) returning *`,
+          [d!.id, uid, totalCents, `create:${d!.id}`]);
+        await query(db,
+          `insert into public.merchant_credit_transactions(merchant_id, delivery_id, kind, amount_cents, balance_after_cents, description, created_by, idempotency_key)
+           values ($1, $2, 'delivery_debit', $3, $4, $5, $1, $6)`,
+          [uid, d!.id, -totalCents, after, `Corrida ${d!.code} paga com créditos`, `credit-debit:${pay!.id}`]);
+        await query(db,
+          `insert into public.financial_transactions(merchant_id, delivery_id, payment_id, kind, amount_cents, idempotency_key, description)
+           values ($1, $2, $3, 'merchant_charge', $4, $5, $6) on conflict (idempotency_key) do nothing`,
+          [uid, d!.id, pay!.id, totalCents, `charge:${pay!.id}`, `Pagamento entrega ${d!.code} (créditos)`]);
+        await query(db,
+          `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+           values ($1, 'delivery.create', 'deliveries', $2, $3::jsonb)`,
+          [uid, d!.id, JSON.stringify({ total_cents: totalCents, payment_method: 'app_credits', credit_balance_after_cents: after })]);
+        await query(db, `select public.start_search($1, 'payment_confirmed')`, [d!.id]);
+        return { ...d!, creditPayment: pay, creditBalanceAfter: after };
+      }
       return d!;
     });
+
+    if (b.payment_method === 'app_credits') {
+      const d = delivery as typeof delivery & { creditPayment: PaymentRow; creditBalanceAfter: number };
+      return reply.code(201).send({
+        delivery_id: delivery.id, payment: publicPayment(d.creditPayment),
+        credit_balance_cents: d.creditBalanceAfter,
+      });
+    }
 
     if (!asaasConfigured()) {
       const payment = await tx(uid, async (db) => {
@@ -361,7 +414,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const id = uuidParam(req);
     const b = parseBody(z.object({ reason: z.string().min(1).max(300) }), req);
     const row = await tx(req.user!.id, (db) =>
-      one<{ result: { refund_id: string | null } }>(db,
+      one<{ result: { refund_id: string | null; credits_refunded?: boolean } }>(db,
         'select public.merchant_cancel_delivery($1, $2) as result', [id, b.reason]));
     let refund = 'none';
     if (row?.result.refund_id) {
@@ -371,7 +424,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
         refund = n > 0 ? 'sent' : 'requested';
       }
     }
-    return { cancelled: true, refund };
+    return { cancelled: true, refund: row?.result.credits_refunded ? 'credits' : refund };
   });
 
   app.post('/deliveries/:id/retry-search', { preHandler: requireAuth('merchant') }, async (req) => {

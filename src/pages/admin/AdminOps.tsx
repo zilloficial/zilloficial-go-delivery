@@ -52,7 +52,7 @@ function DeliverySheet({ d, onClose, onDone }: { d: DRow | null; onClose: () => 
         <p><span className="text-brand-muted">Coleta:</span> {d.pickup_name}</p>
         <p><span className="text-brand-muted">Destino:</span> {d.recipient_name} · {maskPhone(d.recipient_phone)} · {d.dropoff_address}, {d.dropoff_number} - {d.dropoff_district}</p>
         <p><span className="text-brand-muted">Entregador:</span> {d.courier_name ?? '—'}</p>
-        <p><span className="text-brand-muted">Encomenda:</span> {CATEGORY_LABEL[d.package_category]} · {km(d.distance_m)} · {d.payment_method === 'pix' ? 'Pix' : 'Cartão'}</p>
+        <p><span className="text-brand-muted">Encomenda:</span> {CATEGORY_LABEL[d.package_category]} · {km(d.distance_m)} · {d.payment_method === 'pix' ? 'Pix' : d.payment_method === 'app_credits' ? 'Créditos do app' : 'Cartão'}</p>
         {d.cancel_reason && <p className="text-red-600">{d.cancel_reason}</p>}
       </div>
       <h3 className="mb-2 mt-5 font-bold">Linha do tempo</h3>
@@ -157,7 +157,7 @@ export function AdminFinance() {
       <div className="card mt-4 divide-y divide-black/5 p-2">
         {tab === 'payments' && (!pays ? <Skeleton className="h-40" /> : pays.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum pagamento ainda.</p> : pays.map((p) => (
           <div key={p.id} className="flex items-center gap-3 p-3 text-sm">
-            <div className="min-w-0 flex-1"><p className="truncate font-semibold">{p.delivery_code} · {p.pickup_name}</p><p className="text-xs text-brand-muted">{dateTime(p.created_at)} · {p.method === 'pix' ? 'Pix' : 'Cartão'} · {p.environment}</p></div>
+            <div className="min-w-0 flex-1"><p className="truncate font-semibold">{p.delivery_code} · {p.pickup_name}</p><p className="text-xs text-brand-muted">{dateTime(p.created_at)} · {p.method === 'pix' ? 'Pix' : p.method === 'app_credits' ? 'Créditos do app' : 'Cartão'} · {p.environment}</p></div>
             <Badge tone={st[p.status] ?? 'gray'}>{p.status}</Badge><b>{brl(p.amount_cents)}</b>
           </div>)))}
         {tab === 'refunds' && (refs.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum estorno.</p> : refs.map((r) => (

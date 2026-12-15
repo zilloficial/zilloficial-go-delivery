@@ -17,6 +17,7 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
   const [state, setState] = useState<TrackingState>({ position: null, accuracy: null, lastSentAt: null, error: null, stale: false });
   const last = useRef<{ at: number; pos: LatLng } | null>(null);
   const pending = useRef<GeolocationPosition | null>(null);
+  const lastPos = useRef<GeolocationPosition | null>(null);
   const sending = useRef(false);
 
   useEffect(() => {
@@ -35,7 +36,11 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
       let failed = false;
       try {
         await apiPost('/courier/me/location', {
-          lat: pos.lat, lng: pos.lng, accuracy: p.coords.accuracy, heading: p.coords.heading, speed: p.coords.speed,
+          lat: pos.lat, lng: pos.lng,
+          // GPS parado manda heading/speed null — não enviar null (a API recusa)
+          ...(p.coords.accuracy != null ? { accuracy: p.coords.accuracy } : {}),
+          ...(p.coords.heading != null ? { heading: p.coords.heading } : {}),
+          ...(p.coords.speed != null ? { speed: p.coords.speed } : {}),
         });
       } catch { failed = true; }
       sending.current = false;
@@ -46,6 +51,7 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
     };
 
     const watch = navigator.geolocation.watchPosition((p) => {
+      lastPos.current = p;
       const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
       setState((s) => ({ ...s, position: pos, accuracy: p.coords.accuracy }));
       const l = last.current;
@@ -56,7 +62,10 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
     const tick = setInterval(() => {
       const stale = !last.current || Date.now() - last.current.at > 90000;
       setState((s) => (s.stale === stale ? s : { ...s, stale }));
-      if (pending.current && navigator.onLine) { const n = pending.current; pending.current = null; send(n); }
+      if (pending.current && navigator.onLine) { const n = pending.current; pending.current = null; send(n); return; }
+      // Heartbeat: parado, o watchPosition pode não disparar — reenvia a última
+      // posição para o servidor não considerar o GPS velho (idade na Dinâmica).
+      if (lastPos.current && (!last.current || Date.now() - last.current.at >= 30000)) send(lastPos.current);
     }, 10000);
     const onOnline = () => { if (pending.current) { const n = pending.current; pending.current = null; send(n); } };
     window.addEventListener('online', onOnline);

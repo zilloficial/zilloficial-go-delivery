@@ -53,8 +53,8 @@ export default function MerchantProfile() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <GoHero title="Minha conta" subtitle="Dados da loja e endereço de coleta" />
-      <Page>
+      <GoHero wide title="Minha conta" subtitle="Dados da loja e endereço de coleta" />
+      <Page wide>
         <Card className="flex items-center gap-4">
           <label className="relative cursor-pointer">
             <Avatar url={publicUrl('merchant-logos', merchant?.logo_path)} name={merchant?.trade_name} size={72} />

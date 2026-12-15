@@ -6,6 +6,7 @@ import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { fileUrl } from '../uploads';
 import { pagination, parseBody, uuidParam } from './helpers';
+import { isValidCpf, onlyDigits, sameName } from '../cpf';
 
 /** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
 async function assertEditable(db: Parameters<Parameters<typeof tx>[1]>[0], uid: string): Promise<void> {
@@ -54,15 +55,43 @@ export function courierRoutes(app: FastifyInstance): void {
     return { vehicle };
   });
 
+  // Pix do motoboy: só CPF, igual ao CPF do cadastro, titular = nome do cadastro.
+  // No cadastro (pendente/rejeitado) ele informa; depois só o Super Admin muda,
+  // mediante solicitação (POST /courier/me/pix-change-request).
   app.put('/courier/me/payout-info', { preHandler: requireAuth('courier') }, async (req) => {
     const b = parseBody(z.object({
       key_type: z.enum(['cpf', 'cnpj', 'email', 'phone', 'evp']),
       key: z.string().trim().min(1).max(200),
       holder: z.string().trim().min(1).max(120),
     }), req);
-    await tx(req.user!.id, (db) =>
-      query(db, 'select public.courier_update_payout_info($1, $2, $3)', [b.key_type, b.key, b.holder]));
+    await tx(req.user!.id, async (db) => {
+      const row = await one<{ approval_status: string; cpf: string | null; full_name: string }>(db,
+        `select c.approval_status, p.cpf, p.full_name from public.couriers c
+           join public.profiles p on p.id = c.id where c.id = $1 for update of c`, [req.user!.id]);
+      if (!row) throw new ApiError(404, 'not_found', 'Cadastro não encontrado.');
+      if (!['pending', 'rejected'].includes(row.approval_status)) {
+        throw new ApiError(403, 'pix_locked', 'A chave Pix não pode ser alterada por aqui. Solicite a alteração ao suporte no seu perfil.');
+      }
+      if (b.key_type !== 'cpf' || !isValidCpf(b.key)) {
+        throw new ApiError(422, 'invalid_pix', 'A chave Pix precisa ser o seu CPF válido.');
+      }
+      if (!row.cpf || onlyDigits(b.key) !== onlyDigits(row.cpf)) {
+        throw new ApiError(422, 'invalid_pix', 'A chave Pix precisa ser igual ao CPF do seu cadastro.');
+      }
+      if (!sameName(b.holder, row.full_name)) {
+        throw new ApiError(422, 'invalid_pix', 'O titular da chave Pix precisa ser o mesmo nome do cadastro.');
+      }
+      await query(db, 'select public.courier_update_payout_info($1, $2, $3)', ['cpf', onlyDigits(b.key), row.full_name]);
+    });
     return { ok: true };
+  });
+
+  app.post('/courier/me/pix-change-request', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({ message: z.string().trim().min(3).max(500) }), req);
+    const row = await tx(req.user!.id, (db) => one(db,
+      `insert into public.pix_change_requests(courier_id, message) values ($1, $2)
+       returning id, status, created_at`, [req.user!.id, b.message]));
+    return { request: row };
   });
 
   app.get('/courier/me/documents', { preHandler: requireAuth('courier') }, async (req) => {
@@ -196,9 +225,9 @@ export function courierRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       lat: z.number().min(-90).max(90),
       lng: z.number().min(-180).max(180),
-      accuracy: z.number().min(0).optional(),
-      heading: z.number().optional(),
-      speed: z.number().min(0).optional(),
+      accuracy: z.number().min(0).nullable().optional(),
+      heading: z.number().nullable().optional(),
+      speed: z.number().min(0).nullable().optional(),
     }), req);
     const row = await tx(req.user!.id, (db) =>
       one<{ result: unknown }>(db, 'select public.courier_update_location($1, $2, $3, $4, $5) as result',

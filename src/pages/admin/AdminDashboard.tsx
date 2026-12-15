@@ -173,6 +173,8 @@ export default function AdminDashboard() {
                   <span className="flex items-center gap-3 text-xs font-semibold text-brand-muted">
                     <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Disponível</span>
                     <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Ocupado</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Offline</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-brand-orange" /> Loja</span>
                     <b className="text-brand-black">{online.length}</b>
                   </span>
                 </div>

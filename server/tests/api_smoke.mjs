@@ -151,6 +151,7 @@ r = await call('POST', '/deliveries', {
   dropoff: { address: 'Rua A', number: '10', district: 'Centro' },
   package: { category: 'food', size: 'small' },
   payment_method: 'pix',
+  third_party_pix_acknowledged: true,
   stops: [
     { recipient_name: 'Cliente Um', recipient_phone: '66999990001', address: 'Rua A', number: '10', district: 'Centro', lat: -12.56, lng: -55.72 },
     { recipient_name: 'Cliente Dois', recipient_phone: '66999990002', address: 'Rua B', number: '20', district: 'Centro', lat: -12.58, lng: -55.73 },
@@ -162,6 +163,68 @@ r = await call('GET', `/deliveries/${routeDeliveryId}`, undefined, shop2);
 ok(r.data.stops?.length === 2 && r.data.stops[0].seq === 1 && r.data.stops[1].recipient_name === 'Cliente Dois',
   'paradas 01 e 02 gravadas na ordem', r.data.stops);
 ok(r.data.delivery.proof_method === 'none', 'entrega nasce sem exigência de código', r.data.delivery?.proof_method);
+
+
+// ---- créditos do app + localização + Pix CPF + terceiro ciente
+const shopId = me.data.user.id;
+r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: 10000 }, ops);
+ok(r.status === 403, 'equipe (não superadmin) não adiciona créditos', r);
+r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: 10000, description: 'Recarga teste' }, sa);
+ok(r.status === 200 && r.data.balance_cents === 10000, 'superadmin adiciona R$ 100 em créditos', r);
+r = await call('GET', '/merchant/credits', undefined, shop2);
+ok(r.data.balance_cents === 10000 && r.data.transactions.length === 1, 'lojista vê saldo e extrato de créditos', r);
+const deliveryBody = (quoteId, method, ack) => ({
+  quote_id: quoteId,
+  pickup: { name: 'Padaria Teste', address: 'Av. Brasil, 100' },
+  recipient: { name: 'Cliente Credito', phone: '66999990003' },
+  dropoff: { address: 'Rua C', number: '30', district: 'Centro' },
+  package: { category: 'food', size: 'small' },
+  payment_method: method, third_party_pix_acknowledged: ack,
+});
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const creditQuote = r.data.quote;
+r = await call('POST', '/deliveries', deliveryBody(creditQuote.id, 'pix', false), shop2);
+ok(r.status === 422 && r.data.error === 'third_party_pix_not_acknowledged', 'Pix para terceiro sem confirmação de ciência é recusado', r);
+r = await call('POST', '/deliveries', deliveryBody(creditQuote.id, 'app_credits'), shop2);
+ok(r.status === 201 && r.data.delivery_id && r.data.credit_balance_cents === 10000 - creditQuote.total_cents,
+  'lojista chama pagando com créditos e o saldo debita', r);
+const creditDeliveryId = r.data.delivery_id;
+r = await call('POST', `/deliveries/${creditDeliveryId}/cancel`, { reason: 'Teste de estorno' }, shop2);
+ok(r.status === 200 && r.data.refund === 'credits', 'cancelar antes da coleta devolve o crédito', r);
+r = await call('GET', '/merchant/credits', undefined, shop2);
+ok(r.data.balance_cents === 10000, 'saldo volta ao valor cheio após o estorno', r);
+r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: -9900 }, sa);
+ok(r.status === 200 && r.data.balance_cents === 100, 'superadmin remove créditos', r);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 } }, shop2);
+const poorQuote = r.data.quote;
+r = await call('POST', '/deliveries', deliveryBody(poorQuote.id, 'app_credits'), shop2);
+ok(r.status === 422 && r.data.error === 'insufficient_credits', 'saldo insuficiente recusa a chamada com mensagem clara', r);
+
+// motoboy: Pix só CPF do cadastro; aprovado não edita, solicita; localização parado
+r = await call('POST', '/auth/signup', { email: 'moto2@teste.dev', password: 'moto12345',
+  metadata: { role: 'courier', full_name: 'Joao Entregador', cpf: '52998224725' } });
+ok(r.status === 201, 'motoboy com CPF se cadastra', r);
+const moto2 = r.data.access_token; const moto2Id = r.data.user.id;
+r = await call('PUT', '/courier/me/payout-info', { key_type: 'email', key: 'moto2@teste.dev', holder: 'Joao Entregador' }, moto2);
+ok(r.status === 422, 'chave Pix que não é CPF é recusada no cadastro', r);
+r = await call('PUT', '/courier/me/payout-info', { key_type: 'cpf', key: '11144477735', holder: 'Joao Entregador' }, moto2);
+ok(r.status === 422, 'CPF diferente do cadastro é recusado', r);
+r = await call('PUT', '/courier/me/payout-info', { key_type: 'cpf', key: '529.982.247-25', holder: 'Outra Pessoa' }, moto2);
+ok(r.status === 422, 'titular diferente do cadastro é recusado', r);
+r = await call('PUT', '/courier/me/payout-info', { key_type: 'cpf', key: '529.982.247-25', holder: 'Joao Entregador' }, moto2);
+ok(r.status === 200, 'Pix CPF igual ao cadastro, no mesmo nome, é aceito', r);
+r = await call('POST', '/courier/me/location', { lat: -12.546, lng: -55.712, accuracy: null, heading: null, speed: null }, moto2);
+ok(r.status === 200, 'localização parado (heading/speed nulos) é aceita', r);
+r = await call('POST', '/courier/me/pix-change-request', { message: 'Preciso trocar minha chave Pix' }, moto2);
+ok(r.status === 200 && r.data.request.status === 'pending', 'motoboy solicita alteração do Pix ao admin', r);
+r = await call('GET', `/admin/couriers/${moto2Id}/pix`, undefined, sa);
+ok(r.data.requests?.some((x) => x.status === 'pending'), 'solicitação chega para o admin', r);
+r = await call('PUT', `/admin/couriers/${moto2Id}/pix`, { key: '11144477735', holder: 'Joao Entregador' }, ops);
+ok(r.status === 403, 'equipe (não superadmin) não altera o Pix do motoboy', r);
+r = await call('PUT', `/admin/couriers/${moto2Id}/pix`, { key: '52998224725', holder: 'Joao Entregador' }, sa);
+ok(r.status === 200, 'superadmin altera/confirma o Pix CPF do motoboy', r);
+r = await call('GET', `/admin/couriers/${moto2Id}/pix`, undefined, sa);
+ok(!r.data.requests?.some((x) => x.status === 'pending'), 'solicitação é encerrada ao salvar o Pix', r);
 
 
 // ---- publicação de versão

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, FileText, RefreshCcw, X, XCircle } from 'lucide-react';
 import { Avatar } from '@/components/layout';
 import { Alert, Badge, Button, Chips, Field, Input, Sheet, Skeleton, Textarea } from '@/components/ui';
-import { api, apiGet, apiPost } from '@/lib/api';
+import { api, apiGet, apiPost, apiPut } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, dateTime, maskCPF, maskPhone } from '@/lib/format';
@@ -186,6 +186,48 @@ function MissingFileCard({ label, replaceEndpoint, accept, onReplaced }: {
   );
 }
 
+function CourierPix({ courierId, cpf, fullName, onDone }: { courierId: string; cpf: string | null; fullName: string; onDone: () => void }) {
+  const { info } = useAdmin();
+  const [requests, setRequests] = useState<{ id: string; message: string; status: string; created_at: string }[]>([]);
+  const [key, setKey] = useState(cpf ?? '');
+  const [holder, setHolder] = useState(fullName);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    apiGet<{ requests: typeof requests }>(`/admin/couriers/${courierId}/pix`)
+      .then((r) => setRequests(r.requests ?? [])).catch(() => setRequests([]));
+  }, [courierId]);
+  useEffect(load, [load]);
+  const pending = requests.filter((r) => r.status === 'pending');
+  return (
+    <div className="mt-5">
+      <h3 className="font-bold">Chave Pix (CPF do motoboy)</h3>
+      {pending.length > 0 && (
+        <div className="mt-2 space-y-2">
+          {pending.map((r) => (
+            <Alert key={r.id} tone="gray">Solicitação de alteração ({dateTime(r.created_at)}): {r.message}</Alert>
+          ))}
+        </div>
+      )}
+      {info?.is_superadmin ? (
+        <div className="mt-3 grid gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Chave Pix (CPF)"><Input value={key} onChange={(e) => setKey(e.target.value)} /></Field>
+            <Field label="Titular"><Input value={holder} onChange={(e) => setHolder(e.target.value)} /></Field>
+          </div>
+          <p className="text-xs text-brand-muted">Precisa ser o CPF válido do cadastro, com titular igual ao nome cadastrado. Salvar encerra as solicitações pendentes.</p>
+          {error && <Alert tone="red">{error}</Alert>}
+          <Button disabled={busy} onClick={async () => {
+            setBusy(true); setError('');
+            try { await apiPut(`/admin/couriers/${courierId}/pix`, { key, holder }); load(); onDone(); }
+            catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+          }}>Salvar chave Pix</Button>
+        </div>
+      ) : <p className="mt-2 text-sm text-brand-muted">Somente o Super Admin altera a chave Pix do motoboy.</p>}
+    </div>
+  );
+}
+
 function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: () => void; onDone: () => void }) {
   const [docs, setDocs] = useState<{ doc_type: string; storage_path: string; cnh_expires_at: string | null; created_at: string; mime?: string | null }[]>([]);
   const [notes, setNotes] = useState('');
@@ -223,6 +265,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <Info k="CNH válida até" v={cnh?.cnh_expires_at ? new Date(cnh.cnh_expires_at + 'T12:00').toLocaleDateString('pt-BR') : '—'} />
         <Info k="Saldo disponível" v={brl(c.wallet?.available_cents)} />
       </div>
+      <CourierPix key={`pix-${c.id}`} courierId={c.id} cpf={c.profile.cpf} fullName={c.profile.full_name} onDone={onDone} />
       <h3 className="mb-2 mt-5 font-bold">Fotos e documentos enviados</h3>
       <div className="grid grid-cols-2 gap-3">
         {c.profile.avatar_path
@@ -342,6 +385,66 @@ function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
     </>}
   </div>;
 }
+
+interface CreditTx { id: string; kind: string; amount_cents: number; balance_after_cents: number; description: string | null; delivery_code: string | null; created_at: string }
+function MerchantCredits({ shopId }: { shopId: string }) {
+  const { info } = useAdmin();
+  const [data, setData] = useState<{ balance_cents: number; transactions: CreditTx[] } | null>(null);
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    apiGet<{ balance_cents: number; transactions: CreditTx[] }>(`/admin/merchants/${shopId}/credits`)
+      .then(setData).catch(() => setData(null));
+  }, [shopId]);
+  useEffect(load, [load]);
+  async function adjust(sign: 1 | -1) {
+    const cents = Math.round(parseFloat(amount.replace(',', '.')) * 100);
+    if (!cents || cents <= 0) { setError('Informe um valor válido.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiPost(`/admin/merchants/${shopId}/credits`, { amount_cents: sign * cents, description: description.trim() || undefined });
+      setAmount(''); setDescription(''); load();
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+  return (
+    <div className="mt-5">
+      <h3 className="font-bold">Créditos do app</h3>
+      <div className="mt-2 flex items-center justify-between rounded-2xl bg-brand-black p-4 text-white">
+        <span className="text-sm text-white/60">Saldo atual</span>
+        <span className="font-display text-2xl font-extrabold">{data ? brl(data.balance_cents) : '—'}</span>
+      </div>
+      {info?.is_superadmin ? (
+        <div className="mt-3 grid gap-2">
+          <div className="grid grid-cols-[1fr_auto_auto] gap-2">
+            <Input inputMode="decimal" placeholder="Valor em R$ (ex.: 100,00)" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Button disabled={busy} onClick={() => adjust(1)}>Adicionar</Button>
+            <Button variant="outline" disabled={busy} onClick={() => adjust(-1)}>Remover</Button>
+          </div>
+          <Input placeholder="Descrição (opcional)" maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} />
+          {error && <Alert tone="red">{error}</Alert>}
+        </div>
+      ) : <p className="mt-2 text-sm text-brand-muted">Somente o Super Admin adiciona ou remove créditos.</p>}
+      {data && data.transactions.length > 0 && (
+        <div className="mt-3 divide-y divide-black/5 rounded-2xl border border-black/5 p-2 text-sm">
+          {data.transactions.slice(0, 10).map((t) => (
+            <div key={t.id} className="flex items-center gap-3 p-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{t.description || t.kind}{t.delivery_code ? ` · ${t.delivery_code}` : ''}</p>
+                <p className="text-xs text-brand-muted">{dateTime(t.created_at)} · saldo após: {brl(t.balance_after_cents)}</p>
+              </div>
+              <span className={`font-bold ${t.amount_cents >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                {t.amount_cents >= 0 ? '+' : '−'}{brl(Math.abs(t.amount_cents))}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AdminMerchants() {
   const [rows, setRows] = useState<MerchantRow[] | null>(null);
   const [q, setQ] = useState('');
@@ -398,6 +501,7 @@ export function AdminMerchants() {
             </div>
 
             {reviewStatus[sel.document_status] && <ReviewShop key={sel.id} shop={sel} done={()=>{load();setSel(null);}}/>}
+            <MerchantCredits key={`credits-${sel.id}`} shopId={sel.id} />
             <div className="mt-4 flex justify-end"><Manage role="merchant" shop={sel} p={sel.profile} onDone={() => { load(); setSel(null); }} /></div>
           </>
         )}

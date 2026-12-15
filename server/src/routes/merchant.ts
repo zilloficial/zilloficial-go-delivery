@@ -151,6 +151,22 @@ export function merchantRoutes(app: FastifyInstance): void {
     });
   });
 
+  // Créditos do app: saldo + extrato do lojista.
+  app.get('/merchant/credits', { preHandler: requireAuth('merchant') }, async (req) => {
+    const { limit, offset } = pagination(req, 50);
+    return tx(req.user!.id, async (db) => {
+      const wallet = await one<{ balance_cents: number }>(db,
+        'select balance_cents from public.merchant_credit_wallets where merchant_id = $1', [req.user!.id]);
+      const transactions = await query(db,
+        `select t.id, t.kind, t.amount_cents, t.balance_after_cents, t.description, t.delivery_id, d.code as delivery_code, t.created_at
+           from public.merchant_credit_transactions t
+           left join public.deliveries d on d.id = t.delivery_id
+          where t.merchant_id = $1 order by t.created_at desc limit $2 offset $3`,
+        [req.user!.id, limit, offset]);
+      return { balance_cents: Number(wallet?.balance_cents ?? 0), transactions };
+    });
+  });
+
   app.get('/merchant/payments', { preHandler: requireAuth('merchant') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     const payments = await tx(req.user!.id, (db) =>
