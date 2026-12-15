@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Button } from './ui';
-import { usePublishedVersion } from '@/hooks/useAppVersion';
+import { markUpdateApplied, usePendingUpdateCount, usePublishedVersion } from '@/hooks/useAppVersion';
 import { compareVersions, shouldNotifyUpdate } from '@/lib/version';
 
 const DISMISS_KEY = 'go-delivery.update-dismissed';
@@ -16,6 +16,7 @@ const UPDATED_KEY = 'go-delivery.updated-to';
  */
 export function UpdateToast() {
   const published = usePublishedVersion();
+  const pending = usePendingUpdateCount();
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(() => {
     try { return sessionStorage.getItem(DISMISS_KEY); } catch { return null; }
@@ -47,6 +48,7 @@ export function UpdateToast() {
   const update = async () => {
     setUpdating(true);
     try { localStorage.setItem(UPDATED_KEY, noticeKey); } catch { /* sem storage */ }
+    markUpdateApplied(published.seq);
     try {
       // Service worker novo esperando: ativa e o main.tsx recarrega no controllerchange.
       if (waiting) { waiting.postMessage({ type: 'SKIP_WAITING' }); return; }
@@ -67,7 +69,7 @@ export function UpdateToast() {
   return (
     <div className="fixed inset-x-3 top-3 z-[70] mx-auto flex max-w-md items-start gap-3 rounded-2xl bg-brand-black p-3 pl-4 text-white shadow-2xl safe-top">
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">Nova versão disponível (v{published.version})</p>
+        <p className="text-sm font-semibold">Nova versão disponível (v{published.version}){pending > 1 ? ` · ${pending} atualizações` : ''}</p>
         {published.notes && <p className="mt-0.5 line-clamp-2 text-xs text-white/70">{published.notes}</p>}
       </div>
       <Button size="sm" loading={updating} onClick={update}><RefreshCw className="h-4 w-4" />Atualizar</Button>

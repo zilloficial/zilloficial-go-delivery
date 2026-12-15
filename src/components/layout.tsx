@@ -1,4 +1,4 @@
-import { useFeatureReleased } from '@/hooks/useAppVersion';
+import { useFeatureReleased, usePendingUpdateCount } from '@/hooks/useAppVersion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -198,14 +198,30 @@ export function Avatar({ url, name, size = 44 }: { url?: string | null; name?: s
   );
 }
 
-interface NavItem { to: string; label: string; icon: ReactNode; end?: boolean }
+/** Badge numérico de atualizações pendentes, em cima do item/aba. */
+export function UpdateBadge({ count, className }: { count: number; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span aria-label={`${count} ${count === 1 ? 'atualização disponível' : 'atualizações disponíveis'}`}
+      className={cn('grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white shadow', className)}>
+      {count > 9 ? '9+' : count}
+    </span>
+  );
+}
+
+interface NavItem { to: string; label: string; icon: ReactNode; end?: boolean; badge?: number }
 export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: string; label: string } }) {
-  const left = items.slice(0, 2), right = items.slice(2);
+  const updates = usePendingUpdateCount();
+  const withBadge = items.map((i) => (i.to.endsWith('/perfil') ? { ...i, badge: updates } : i));
+  const left = withBadge.slice(0, 2), right = withBadge.slice(2);
   const link = (i: NavItem) => (
     <NavLink key={i.to} to={i.to} end={i.end}
       className={({ isActive }) => cn('flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
       {({ isActive }) => (<>
-        <span className={cn('grid h-8 w-14 place-items-center rounded-full transition', isActive && 'bg-orange-100')}>{i.icon}</span>
+        <span className={cn('relative grid h-8 w-14 place-items-center rounded-full transition', isActive && 'bg-orange-100')}>
+          {i.icon}
+          {!!i.badge && <UpdateBadge count={i.badge} className="absolute -right-0.5 -top-1" />}
+        </span>
         {i.label}
       </>)}
     </NavLink>
@@ -257,6 +273,7 @@ export function Page({ children, className, wide }: { children: ReactNode; class
 
 /** Lojista desktop/tablet: barra lateral preta GO a partir de md; mobile igual. */
 export function MerchantShell() {
+  const updates = usePendingUpdateCount();
   const items: NavItem[] = [
     ...merchantNav.slice(0, 1),
     { to: '/lojista/entregadores', label: 'Entregadores', icon: <Users className="h-5 w-5" /> },
@@ -274,6 +291,7 @@ export function MerchantShell() {
               className={({ isActive }) => cn('flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition',
                 isActive ? 'bg-go-gradient text-white' : 'text-white/70 hover:bg-white/10 hover:text-white')}>
               {i.icon}{i.label}
+              {i.to.endsWith('/perfil') && <UpdateBadge count={updates} className="ml-auto" />}
             </NavLink>
           ))}
         </nav>

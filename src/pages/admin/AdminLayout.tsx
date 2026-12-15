@@ -5,11 +5,13 @@ import {
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import goSimbolo from '@/assets/go-simbolo.png';
-import { FullScreenLoader } from '@/components/layout';
+import { FullScreenLoader, UpdateBadge } from '@/components/layout';
 import { Badge } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useAdmin, type AdminPerm } from '@/hooks/useAdmin';
 import { cn } from '@/lib/cn';
+import { apiGet } from '@/lib/api';
+import { APP_VERSION, BUILD_ID } from '@/lib/version';
 
 const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
   { to: '/admin', label: 'Visão geral', perm: 'dashboard', icon: <Gauge className="h-4 w-4" /> },
@@ -45,6 +47,28 @@ export default function AdminLayout() {
   );
   const { profile, signOut } = useAuth();
   const { info, loading, can } = useAdmin();
+  // Badge da aba Versão do app: quantos deploys aguardam o clique em
+  // Atualizar (contagem do servidor; recheck a cada 5 min e ao voltar).
+  const [pendingUpdates, setPendingUpdates] = useState(0);
+  const isSuperadmin = !!info?.is_superadmin;
+  useEffect(() => {
+    if (!isSuperadmin) { setPendingUpdates(0); return; }
+    let alive = true;
+    const load = () => {
+      apiGet<{ release: { pending_count?: number } }>(
+        `/admin/app-release?app_version=${encodeURIComponent(APP_VERSION)}&build_id=${encodeURIComponent(BUILD_ID)}`,
+      ).then((r) => { if (alive) setPendingUpdates(r.release.pending_count ?? 0); }).catch(() => undefined);
+    };
+    load();
+    const t = setInterval(load, 5 * 60_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
+  }, [isSuperadmin]);
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\)\s*/, '');
+    document.title = pendingUpdates > 0 ? `(${pendingUpdates}) ${base}` : base;
+  }, [pendingUpdates]);
   if (loading) return <FullScreenLoader />;
   if (!info?.active) {
     return <div className="grid min-h-dvh place-items-center p-6 text-center"><div><h1 className="text-xl font-bold">Acesso da equipe desativado</h1><button onClick={signOut} className="mt-4 font-semibold text-brand-orange">Sair</button></div></div>;
@@ -61,11 +85,14 @@ export default function AdminLayout() {
     <NavLink key={n.to} to={n.to} end={n.to === '/admin'}
       aria-label={collapsed ? n.label : undefined}
       title={collapsed ? n.label : undefined}
-      className={({ isActive }) => cn('flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',
+      className={({ isActive }) => cn('relative flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium transition',
         collapsed && 'justify-center px-0',
         mobile ? (isActive ? 'bg-brand-orange text-white' : 'bg-white/10 text-white/80')
           : (isActive ? 'bg-go-gradient text-white shadow-lift' : 'text-white/70 hover:bg-white/5 hover:text-white'))}>
       {n.icon}{collapsed ? <span className="sr-only">{n.label}</span> : n.label}
+      {n.to === '/admin/versao' && (
+        <UpdateBadge count={pendingUpdates} className={collapsed ? 'absolute -right-1 -top-1' : 'ml-auto'} />
+      )}
     </NavLink>
     );
   };

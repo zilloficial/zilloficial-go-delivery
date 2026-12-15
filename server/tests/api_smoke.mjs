@@ -229,7 +229,7 @@ ok(!r.data.requests?.some((x) => x.status === 'pending'), 'solicitação é ence
 
 // ---- publicação de versão
 r = await call('GET', '/app-version');
-ok(r.status === 200 && r.data.version === '1.0.0', 'versão publicada inicial é 1.0.0', r);
+ok(r.status === 200 && r.data.version === '1.0.0' && r.data.seq === 0, 'versão publicada inicial é 1.0.0, sequência 0', r);
 r = await call('GET', '/admin/app-release', undefined, ops);
 ok(r.status === 403, 'equipe com permissão releases (não superadmin) não vê o estado da versão', r);
 r = await call('GET', '/admin/app-release', undefined, sa);
@@ -249,20 +249,22 @@ ok(r.status === 403, 'equipe com permissão releases (não superadmin) não atua
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0' }, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.3.0' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'botão Atualizar publica exatamente a versão implantada (1.0.0 -> 1.3.0, sem inflar)', r);
 r = await call('GET', '/app-version');
-ok(r.data.version === '1.3.0' && !!r.data.published_at, 'usuário recebe a versão do clique único', r);
+ok(r.data.version === '1.3.0' && !!r.data.published_at && r.data.seq === 1, 'usuário recebe a versão do clique único, sequência sobe', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0' }, sa);
 ok(r.status === 409 && r.data.error === 'no_update_available', 'sem atualização disponível, o clique é recusado', r);
 r = await call('GET', '/app-version');
 ok(r.data.version === '1.3.0', 'recusa não altera a versão publicada', r);
 // detecção automática por build: deploy novo sem subir o número no código
 r = await call('GET', '/admin/app-release?app_version=1.3.0&build_id=build-a', undefined, sa);
-ok(r.status === 200 && r.data.release.update_available === true, 'build novo (publicado vazio) mostra atualização disponível', r);
+ok(r.status === 200 && r.data.release.update_available === true && r.data.release.pending_count === 1, 'build novo (publicado vazio) mostra atualização disponível, badge 1', r);
+r = await call('GET', '/admin/app-release?app_version=1.3.0&build_id=build-a2', undefined, sa);
+ok(r.data.release.pending_count === 2, 'segundo deploy visto antes de publicar: badge conta 2', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-a' }, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.3.1' && r.data.release.published_build_id === 'build-a', 'clique com build novo sobe o número sozinho (1.3.0 -> 1.3.1) e grava o build', r);
 r = await call('GET', '/app-version');
-ok(r.data.version === '1.3.1' && r.data.build_id === 'build-a', 'usuário recebe versão e build publicados', r);
+ok(r.data.version === '1.3.1' && r.data.build_id === 'build-a' && r.data.seq === 2, 'usuário recebe versão, build e sequência publicados', r);
 r = await call('GET', '/admin/app-release?app_version=1.3.0&build_id=build-a', undefined, sa);
-ok(r.data.release.update_available === false, 'mesmo build publicado: botão some', r);
+ok(r.data.release.update_available === false && r.data.release.pending_count === 0, 'mesmo build publicado: botão e badge somem', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-a' }, sa);
 ok(r.status === 409 && r.data.error === 'no_update_available', 'mesmo build: clique recusado', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-b' }, sa);

@@ -100,3 +100,21 @@ export function shouldNotifyUpdate(
   if (published.build_id) return published.build_id !== buildId;
   return isNewerVersion(published.version, appVersion);
 }
+
+/**
+ * Quantas atualizações faltam aplicar neste aparelho (número do badge).
+ * Cada publicação do dono sobe `seq` no servidor; o aparelho guarda a
+ * última sequência aplicada. Sem sequência (servidor antigo) ou sem
+ * registro local, há atualização = 1.
+ */
+export function pendingUpdateCount(
+  published: { version: string; build_id?: string | null; seq?: number | null } | null | undefined,
+  appliedSeq: number | null | undefined,
+  appVersion: string = APP_VERSION,
+  buildId: string = BUILD_ID,
+): number {
+  if (!shouldNotifyUpdate(published, appVersion, buildId)) return 0;
+  if (published?.seq != null && appliedSeq != null)
+    return Math.max(1, published.seq - appliedSeq);
+  return 1;
+}

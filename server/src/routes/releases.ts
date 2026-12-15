@@ -36,6 +36,7 @@ interface ReleaseRow {
   published_by: string | null;
   published_by_name: string | null;
   published_at: string | null;
+  published_seq: number;
   preview_version: string | null;
   preview_build_id: string | null;
   preview_notes: string | null;
@@ -47,7 +48,7 @@ interface ReleaseRow {
 }
 
 const SELECT_STATE = `
-  select r.previous_version, r.published_version, r.published_build_id, r.published_notes, r.published_by,
+  select r.previous_version, r.published_version, r.published_build_id, r.published_notes, r.published_by, r.published_seq,
          pp.full_name as published_by_name, r.published_at,
          r.preview_version, r.preview_build_id, r.preview_notes, r.preview_by,
          pv.full_name as preview_by_name, r.preview_updated_at, r.updated_at
@@ -76,32 +77,49 @@ export function releaseRoutes(app: FastifyInstance): void {
   const admin = { preHandler: requireAuth('admin') };
 
   app.get('/app-version', async () => {
-    const row = await one<{ published_version: string; published_build_id: string | null; published_notes: string | null; published_at: string | null }>(
+    const row = await one<{ published_version: string; published_build_id: string | null; published_notes: string | null; published_at: string | null; published_seq: number }>(
       pool,
-      'select published_version, published_build_id, published_notes, published_at from public.app_releases where id = 1',
+      'select published_version, published_build_id, published_notes, published_at, published_seq from public.app_releases where id = 1',
     ).catch(() => null);
     return {
       version: row?.published_version ?? '1.0.0',
       build_id: row?.published_build_id ?? null,
       notes: row?.published_notes ?? null,
       published_at: row?.published_at ?? null,
+      seq: row ? Number(row.published_seq) : null,
     };
   });
 
   app.get('/admin/app-release', admin, async (req) => {
     const q = (req.query ?? {}) as { app_version?: string; build_id?: string };
-    const release = await adminTx(req, (db) => state(db));
+    const seenBuild = q.build_id?.trim() || null;
+    const { release, seenCount } = await adminTx(req, async (db) => {
+      const release = await state(db);
+      // Registra o build implantado que o painel está rodando: cada deploy
+      // novo visto desde a última publicação conta 1 no badge da aba.
+      if (seenBuild && seenBuild !== release.published_build_id)
+        await query(db, 'insert into public.app_builds_seen (build_id) values ($1) on conflict do nothing', [seenBuild]);
+      const row = await one<{ n: number }>(db,
+        'select count(*)::int as n from public.app_builds_seen where build_id is distinct from $1',
+        [release.published_build_id]);
+      return { release, seenCount: row?.n ?? 0 };
+    });
     const candidate = highestVersion(release.preview_version, APP_VERSION, q.app_version);
+    const updateAvailable = hasUpdateAvailable({
+      publishedVersion: release.published_version,
+      publishedBuildId: release.published_build_id,
+      candidateVersion: candidate,
+      buildId: q.build_id,
+    });
     return {
       release: {
         ...release,
+        published_seq: Number(release.published_seq),
         server_version: APP_VERSION,
-        update_available: hasUpdateAvailable({
-          publishedVersion: release.published_version,
-          publishedBuildId: release.published_build_id,
-          candidateVersion: candidate,
-          buildId: q.build_id,
-        }),
+        update_available: updateAvailable,
+        // Quantas atualizações aguardam o clique: builds novos vistos
+        // desde a última publicação (no mínimo 1 se há atualização).
+        pending_count: updateAvailable ? Math.max(1, seenCount) : 0,
       },
     };
   });
@@ -111,10 +129,11 @@ export function releaseRoutes(app: FastifyInstance): void {
     const release=await adminTx(req,async db=>{
       if (!await one(db,'select 1 where public.is_superadmin()')) throw new ApiError(403,'forbidden','Somente Super Admin.');
       const changed=await one(db,`update public.app_releases set published_version=previous_version,
-        published_notes=previous_notes,published_build_id=previous_build_id,preview_build_id=null,published_by=$1,published_at=now(),preview_version=null,
+        published_notes=previous_notes,published_build_id=previous_build_id,preview_build_id=null,published_by=$1,published_at=now(),published_seq=published_seq+1,preview_version=null,
         preview_notes=null,preview_by=null,preview_updated_at=null
         where id=1 and published_version=$2 and previous_version=$3 returning id`,[req.user!.id,b.current,b.previous]);
       if (!changed) throw new ApiError(409,'version_changed','A versão mudou. Reabra o painel.');
+      await query(db,'delete from public.app_builds_seen');
       await query(db,"select public.audit('admin.rollback','app_releases','1',$1::jsonb)",[JSON.stringify(b)]);
       return state(db);
     });
@@ -176,9 +195,11 @@ export function releaseRoutes(app: FastifyInstance): void {
                 published_notes = preview_notes,
                 published_by = $1,
                 published_at = now(),
-                preview_version = null, preview_build_id = null, preview_notes = null, preview_by = null, preview_updated_at = null
+                preview_version = null, preview_build_id = null, preview_notes = null, preview_by = null, preview_updated_at = null,
+                published_seq = published_seq + 1
           where id = 1`,
         [req.user!.id]);
+      await query(db, 'delete from public.app_builds_seen');
       await query(db, `select public.audit('admin.publish_release', 'app_releases', '1', $1::jsonb)`,
         [JSON.stringify({ from: cur.published_version, to: cur.preview_version, notes: cur.preview_notes })]);
       return state(db);
@@ -214,9 +235,11 @@ export function releaseRoutes(app: FastifyInstance): void {
                 published_notes = null,
                 published_by = $3,
                 published_at = now(),
-                preview_version = null, preview_build_id = null, preview_notes = null, preview_by = null, preview_updated_at = null
+                preview_version = null, preview_build_id = null, preview_notes = null, preview_by = null, preview_updated_at = null,
+                published_seq = published_seq + 1
           where id = 1`,
         [next, buildId, req.user!.id]);
+      await query(db, 'delete from public.app_builds_seen');
       await query(db, `select public.audit('admin.publish_release', 'app_releases', '1', $1::jsonb)`,
         [JSON.stringify({ from: cur.published_version, to: next, build_id: buildId, one_click: true })]);
       return state(db);

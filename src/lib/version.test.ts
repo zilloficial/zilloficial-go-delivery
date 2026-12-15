@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_VERSION, BUILD_ID, compareVersions, hasUpdateAvailable, isFeatureReleased, isRealBuildId,
-  isNewerVersion, isValidVersion, parseVersion, shouldNotifyUpdate,
+  isNewerVersion, isValidVersion, parseVersion, pendingUpdateCount, shouldNotifyUpdate,
 } from './version';
 
 describe('versão do app', () => {
@@ -53,6 +53,18 @@ describe('versão do app', () => {
     // servidor antigo sem build: comparação de versão
     expect(shouldNotifyUpdate({ version: '1.2.0', build_id: null }, '1.1.0', 'build-a')).toBe(true);
     expect(shouldNotifyUpdate({ version: '1.1.0', build_id: null }, '1.1.0', 'build-a')).toBe(false);
+  });
+
+  it('badge conta as publicações que faltam aplicar neste aparelho', () => {
+    const published = { version: '1.3.5', build_id: 'build-e', seq: 5 };
+    expect(pendingUpdateCount(published, 2, '1.3.0', 'build-b')).toBe(3);
+    expect(pendingUpdateCount(published, 4, '1.3.0', 'build-b')).toBe(1);
+    // sem registro local ou servidor antigo sem seq: conta 1
+    expect(pendingUpdateCount(published, null, '1.3.0', 'build-b')).toBe(1);
+    expect(pendingUpdateCount({ version: '1.3.5', build_id: 'build-e' }, 2, '1.3.0', 'build-b')).toBe(1);
+    // já roda o build publicado: badge some
+    expect(pendingUpdateCount(published, 2, '1.3.0', 'build-e')).toBe(0);
+    expect(pendingUpdateCount(null, 2, '1.3.0', 'build-b')).toBe(0);
   });
 
   it('feature-flag só libera depois de publicar (admin vê em preview)', () => {

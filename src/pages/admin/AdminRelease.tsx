@@ -16,6 +16,7 @@ interface ReleaseState {
   published_by_name: string | null;
   published_at: string | null;
   update_available?: boolean;
+  pending_count?: number;
 }
 
 /**
@@ -94,8 +95,10 @@ export function AdminRelease() {
                   <RefreshCw className="h-5 w-5" />Atualizar
                 </Button>
                 <p className="text-xs text-brand-muted">
-                  Há uma atualização disponível. Um clique publica e avisa
-                  lojistas e motoboys para atualizarem.
+                  {(state.pending_count ?? 1) > 1
+                    ? `Há ${state.pending_count} atualizações disponíveis. `
+                    : 'Há uma atualização disponível. '}
+                  Um clique publica e avisa lojistas e motoboys para atualizarem.
                 </p>
               </>
             ) : (

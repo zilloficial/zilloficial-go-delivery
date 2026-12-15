@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { apiGet, isConfigured } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
-import { isFeatureReleased } from '@/lib/version';
+import { isFeatureReleased, pendingUpdateCount, shouldNotifyUpdate } from '@/lib/version';
 
 export interface PublishedVersion {
   version: string;
   build_id: string | null;
   notes: string | null;
   published_at: string | null;
+  /** Sobe a cada publicação do dono; base da contagem do badge. */
+  seq?: number | null;
 }
 
 // Uma consulta compartilhada por todos os componentes, com validade curta
@@ -57,4 +59,48 @@ export function useFeatureReleased(minVersion: string): boolean {
   const { profile } = useAuth();
   const published = usePublishedVersion();
   return isFeatureReleased(minVersion, published?.version, profile?.role === 'admin');
+}
+
+const APPLIED_SEQ_KEY = 'go-delivery.applied-seq';
+
+function readAppliedSeq(): number | null {
+  try {
+    const v = localStorage.getItem(APPLIED_SEQ_KEY);
+    const n = v == null ? NaN : Number(v);
+    return Number.isFinite(n) ? n : null;
+  } catch { return null; }
+}
+
+/** Marca a sequência como aplicada neste aparelho (clique em Atualizar). */
+export function markUpdateApplied(seq: number | null | undefined): void {
+  if (seq == null) return;
+  try { localStorage.setItem(APPLIED_SEQ_KEY, String(seq)); } catch { /* sem storage */ }
+}
+
+/**
+ * Número do badge de atualizações: quantas publicações faltam aplicar
+ * neste aparelho. Aparelho em dia grava a sequência atual; aparelho sem
+ * registro que já está atrás começa contando 1. Também prefixa "(n)" no
+ * título da aba do navegador enquanto houver atualização pendente.
+ */
+export function usePendingUpdateCount(): number {
+  const published = usePublishedVersion();
+  const [appliedSeq, setAppliedSeq] = useState<number | null>(readAppliedSeq);
+  useEffect(() => {
+    if (!published || published.seq == null) return;
+    if (!shouldNotifyUpdate(published)) {
+      // Rodando o build publicado: em dia, badge zerado daqui para frente.
+      if (appliedSeq !== published.seq) { markUpdateApplied(published.seq); setAppliedSeq(published.seq); }
+    } else if (appliedSeq == null) {
+      // Primeira vez com atualização pendente: base para contar as próximas.
+      markUpdateApplied(published.seq - 1); setAppliedSeq(published.seq - 1);
+    }
+  }, [published, appliedSeq]);
+  const count = pendingUpdateCount(published, appliedSeq);
+  useEffect(() => {
+    if (location.pathname.startsWith('/admin')) return;
+    const base = document.title.replace(/^\(\d+\)\s*/, '');
+    document.title = count > 0 ? `(${count}) ${base}` : base;
+  }, [count]);
+  return count;
 }
