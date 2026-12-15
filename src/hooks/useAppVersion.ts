@@ -5,6 +5,7 @@ import { isFeatureReleased } from '@/lib/version';
 
 export interface PublishedVersion {
   version: string;
+  build_id: string | null;
   notes: string | null;
   published_at: string | null;
 }
