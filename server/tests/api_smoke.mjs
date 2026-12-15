@@ -117,6 +117,19 @@ r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0'
 ok(r.status === 409 && r.data.error === 'no_update_available', 'sem atualização disponível, o clique é recusado', r);
 r = await call('GET', '/app-version');
 ok(r.data.version === '1.3.0', 'recusa não altera a versão publicada', r);
+// detecção automática por build: deploy novo sem subir o número no código
+r = await call('GET', '/admin/app-release?app_version=1.3.0&build_id=build-a', undefined, sa);
+ok(r.status === 200 && r.data.release.update_available === true, 'build novo (publicado vazio) mostra atualização disponível', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-a' }, sa);
+ok(r.status === 200 && r.data.release.published_version === '1.3.1' && r.data.release.published_build_id === 'build-a', 'clique com build novo sobe o número sozinho (1.3.0 -> 1.3.1) e grava o build', r);
+r = await call('GET', '/app-version');
+ok(r.data.version === '1.3.1' && r.data.build_id === 'build-a', 'usuário recebe versão e build publicados', r);
+r = await call('GET', '/admin/app-release?app_version=1.3.0&build_id=build-a', undefined, sa);
+ok(r.data.release.update_available === false, 'mesmo build publicado: botão some', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-a' }, sa);
+ok(r.status === 409 && r.data.error === 'no_update_available', 'mesmo build: clique recusado', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-b' }, sa);
+ok(r.status === 200 && r.data.release.published_version === '1.3.2' && r.data.release.published_build_id === 'build-b', 'próximo deploy publica de novo subindo o número (1.3.2)', r);
 
 console.log(failures ? `\n${failures} falha(s)` : '\n✔ API do painel OK');
 process.exit(failures ? 1 : 0);

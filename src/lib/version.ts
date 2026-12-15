@@ -16,6 +16,20 @@
 export const APP_VERSION: string =
   typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '1.0.0';
 
+/**
+ * Identificador deste build: hash do conteúdo gerado (vite.config.ts).
+ * Muda sozinho a cada deploy com código novo, sem ninguém subir número
+ * de versão; rebuild sem mudança mantém o mesmo id. Em dev/teste, 'dev'.
+ */
+// Sem comparação aqui: o minificador dobraria a condição antes de o
+// plugin trocar o placeholder pelo hash. Quem valida é isRealBuildId.
+export const BUILD_ID: string =
+  typeof __BUILD_ID__ !== 'undefined' && __BUILD_ID__ ? __BUILD_ID__ : 'dev';
+
+/** Build de verdade (hash injetado), não dev nem placeholder sem troca. */
+export const isRealBuildId = (id: string | null | undefined): boolean =>
+  !!id && id !== 'dev' && id !== '__GO_' + 'BUILD_ID__';
+
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 export function isValidVersion(v: unknown): v is string {
@@ -54,4 +68,35 @@ export function isFeatureReleased(
   if (preview) return true;
   if (!publishedVersion) return false;
   return compareVersions(publishedVersion, minVersion) >= 0;
+}
+
+/**
+ * Há atualização para o dono publicar? Versão deste painel maior que a
+ * publicada OU build diferente do build publicado (deploy novo sem
+ * mexer no número). O backend confirma no clique (409 se não houver).
+ */
+export function hasUpdateAvailable(
+  published: { version: string; build_id?: string | null } | null | undefined,
+  appVersion: string = APP_VERSION,
+  buildId: string = BUILD_ID,
+): boolean {
+  if (!published) return false;
+  if (isNewerVersion(appVersion, published.version)) return true;
+  return isRealBuildId(buildId) && buildId !== (published.build_id ?? null);
+}
+
+/**
+ * Usuário deve ver "Nova versão disponível"? Com build publicado, manda
+ * o build: quem já roda o build publicado não é avisado, mesmo se o
+ * número publicado ficou à frente do package.json. Sem build publicado
+ * (servidor antigo), cai na comparação de versão.
+ */
+export function shouldNotifyUpdate(
+  published: { version: string; build_id?: string | null } | null | undefined,
+  appVersion: string = APP_VERSION,
+  buildId: string = BUILD_ID,
+): boolean {
+  if (!published) return false;
+  if (published.build_id) return published.build_id !== buildId;
+  return isNewerVersion(published.version, appVersion);
 }

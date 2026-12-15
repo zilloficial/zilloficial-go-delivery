@@ -5,14 +5,16 @@ import { Alert, Badge, Button, Skeleton } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { dateTime } from '@/lib/format';
-import { APP_VERSION, isNewerVersion } from '@/lib/version';
+import { APP_VERSION, BUILD_ID, hasUpdateAvailable } from '@/lib/version';
 import { AdminPage } from './AdminLayout';
 
 interface ReleaseState {
   previous_version: string | null;
   published_version: string;
+  published_build_id: string | null;
   published_by_name: string | null;
   published_at: string | null;
+  update_available?: boolean;
 }
 
 /**
@@ -28,7 +30,9 @@ export function AdminRelease() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    apiGet<{ release: ReleaseState }>('/admin/app-release')
+    apiGet<{ release: ReleaseState }>(
+      `/admin/app-release?app_version=${encodeURIComponent(APP_VERSION)}&build_id=${encodeURIComponent(BUILD_ID)}`,
+    )
       .then((r) => setState(r.release))
       .catch((e) => setMsg({ tone: 'red', text: errorMessage(e) }));
   }, []);
@@ -43,11 +47,12 @@ export function AdminRelease() {
     } catch(e) {setMsg({tone:'red',text:errorMessage(e)});} finally {setBusy(false);}
   };
   const update = async () => {
-    if (!confirm('Atualizar para todos? Lojas e motoboys, inclusive os aprovados, precisarão enviar documentos para novas entregas.')) return;
+    if (!confirm('Atualizar para todos? A primeira publicação da 1.3.0 exige nova documentação de todas as lojas e motoboys.')) return;
     setBusy(true); setMsg(null);
     try {
       const r = await apiPost<{ release: ReleaseState }>('/admin/app-release/publish-next', {
         app_version: APP_VERSION,
+        build_id: BUILD_ID,
       });
       setState(r.release);
       setMsg({ tone: 'green', text: `Atualizado! Versão ${r.release.published_version} publicada para os usuários.` });
@@ -71,9 +76,11 @@ export function AdminRelease() {
                 : 'Ainda sem registro de atualização.'}
               {' '}Este painel está rodando a v{APP_VERSION}.
             </p>
-            {!info?.is_superadmin ? <p className="text-sm">Somente o Super Admin pode publicar uma atualização.</p> : state && isNewerVersion(APP_VERSION, state.published_version) ? (
+            {!info?.is_superadmin ? <p>Somente o Super Admin pode publicar uma atualização.</p> : state && (state.update_available ?? hasUpdateAvailable(
+              { version: state.published_version, build_id: state.published_build_id },
+            )) ? (
               <>
-                {APP_VERSION === '1.3.0' && <Alert>Todos os lojistas e motoboys deverão enviar os documentos para aprovação antes de novas entregas. As entregas em andamento podem ser concluídas.</Alert>}
+                {APP_VERSION === '1.3.0' && <Alert>Na primeira ativação da 1.3.0, todos os lojistas e motoboys deverão enviar os documentos para aprovação antes de novas entregas. As entregas em andamento podem ser concluídas.</Alert>}
                 {APP_VERSION === '1.2.0' && <div className="rounded-xl bg-brand-bg p-4 text-sm">
                   <h3 className="font-bold">Novidades da versão 1.2.0</h3>
                   <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -86,7 +93,7 @@ export function AdminRelease() {
                   <RefreshCw className="h-5 w-5" />Atualizar
                 </Button>
                 <p className="text-xs text-brand-muted">
-                  Há uma atualização disponível (v{APP_VERSION}). Um clique publica e avisa
+                  Há uma atualização disponível. Um clique publica e avisa
                   lojistas e motoboys para atualizarem.
                 </p>
               </>
@@ -100,6 +107,7 @@ export function AdminRelease() {
           </div>
         </div>
       )}
+
     </AdminPage>
   );
 }

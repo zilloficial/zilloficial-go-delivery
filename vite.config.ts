@@ -1,15 +1,43 @@
 /// <reference types="vitest" />
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+
+/**
+ * BUILD_ID = hash do conteúdo do bundle gerado. Deploy com código novo
+ * gera build novo sozinho (detecção automática de atualização); rebuild
+ * sem mudança gera o MESMO id, então não mostra botão à toa. O define
+ * injeta um placeholder que este plugin troca pelo hash no fim do build
+ * (o placeholder é neutralizado antes de hashear, sem autorreferência).
+ */
+const BUILD_ID_PLACEHOLDER = '__GO_BUILD_ID__';
+function buildIdPlugin(): Plugin {
+  return {
+    name: 'go-build-id',
+    generateBundle(_options, bundle) {
+      const hash = createHash('sha256');
+      for (const fileName of Object.keys(bundle).sort()) {
+        const item = bundle[fileName];
+        const content = item.type === 'chunk' ? item.code : String(item.source);
+        hash.update(fileName);
+        hash.update(content.split(BUILD_ID_PLACEHOLDER).join(''));
+      }
+      const buildId = hash.digest('hex').slice(0, 16);
+      for (const item of Object.values(bundle)) {
+        if (item.type === 'chunk') item.code = item.code.split(BUILD_ID_PLACEHOLDER).join(buildId);
+      }
+    },
+  };
+}
 
 // Versão do app embutida no build (src/lib/version.ts), sempre a do package.json.
 const appVersion = JSON.parse(readFileSync(path.resolve(__dirname, './package.json'), 'utf8')).version as string;
 
 export default defineConfig({
-  plugins: [react()],
-  define: { __APP_VERSION__: JSON.stringify(appVersion) },
+  plugins: [react(), buildIdPlugin()],
+  define: { __APP_VERSION__: JSON.stringify(appVersion), __BUILD_ID__: JSON.stringify(BUILD_ID_PLACEHOLDER) },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

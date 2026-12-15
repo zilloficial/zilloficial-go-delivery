@@ -1,4 +1,4 @@
-alter table public.app_releases add column previous_version text, add column previous_notes text;
+alter table public.app_releases add column previous_version text, add column previous_notes text, add column previous_build_id text;
 alter table public.couriers add column previous_approval public.approval_status;
 alter table public.courier_documents add column new_review boolean not null default false;
 alter table public.files drop constraint files_bucket_check;
@@ -63,9 +63,9 @@ declare
   new_v int[]:=string_to_array(new.published_version,'.')::int[];
 begin
   if new_v>old_v then
-    new.previous_version:=old.published_version; new.previous_notes:=old.published_notes;
+    new.previous_build_id:=old.published_build_id; new.previous_version:=old.published_version; new.previous_notes:=old.published_notes;
   else
-    new.previous_version:=null; new.previous_notes:=null;
+    new.previous_build_id:=null; new.previous_version:=null; new.previous_notes:=null;
   end if;
   if old_v<array[1,3,0] and new_v>=array[1,3,0] then
     update public.merchants set document_status='pending', document_notes=null;
