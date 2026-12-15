@@ -80,11 +80,11 @@ export default function MerchantHome() {
                 <Link to="/lojista/perfil"><Button size="sm" className="mt-3">Configurar endereço</Button></Link></div>
             </div>
           )}
-          <div className="glass absolute left-3 top-3 flex items-center gap-2 rounded-2xl px-3 py-2 text-sm font-semibold shadow-soft">
+          <Link to="/lojista/entregadores" className="glass absolute left-3 top-3 flex items-center gap-2 rounded-2xl px-3 py-2 text-sm font-semibold shadow-soft">
             <span className={`h-2.5 w-2.5 rounded-full ${available ? 'bg-emerald-500' : 'bg-brand-muted'}`} />
             <Users className="h-4 w-4" />
             {available === null ? 'Verificando…' : available === 0 ? 'Nenhum entregador online agora' : `${available} entregador${available > 1 ? 'es' : ''} na região`}
-          </div>
+          </Link>
         </div>
 
         <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3">

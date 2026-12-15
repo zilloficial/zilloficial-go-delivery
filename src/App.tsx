@@ -14,6 +14,7 @@ const Welcome = lazy(() => import('@/pages/public/Welcome'));
 const MerchantSignup = lazy(() => import('@/pages/merchant/MerchantSignup'));
 const MerchantHome = lazy(() => import('@/pages/merchant/MerchantHome'));
 const MerchantDeliveries = lazy(() => import('@/pages/merchant/MerchantDeliveries'));
+const MerchantCouriers = lazy(() => import('@/pages/merchant/MerchantCouriers'));
 const DeliveryTracking = lazy(() => import('@/pages/merchant/DeliveryTracking'));
 const MerchantFinance = lazy(() => import('@/pages/merchant/MerchantFinance'));
 const MerchantProfile = lazy(() => import('@/pages/merchant/MerchantProfile'));
@@ -64,6 +65,7 @@ function AppRoutes() {
 
         <Route element={<RequireRole role="merchant" />}>
           <Route path="/lojista" element={<MerchantHome />} />
+          <Route path="/lojista/entregadores" element={<MerchantCouriers />} />
           <Route path="/lojista/entregas" element={<MerchantDeliveries />} />
           <Route path="/lojista/entregas/:id" element={<DeliveryTracking />} />
           <Route path="/lojista/financeiro" element={<MerchantFinance />} />

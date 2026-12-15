@@ -119,6 +119,38 @@ export function merchantRoutes(app: FastifyInstance): void {
     return { count: row?.count ?? 0 };
   });
 
+  // Entregadores próximos para a tela do lojista: só online com localização
+  // recente, posição APROXIMADA (grade de ~100 m), primeiro nome e status.
+  // Offline entra só na contagem, sem posição.
+  app.get('/merchant/couriers-near', { preHandler: requireAuth('merchant') }, async (req) => {
+    const q = req.query as Record<string, string | undefined>;
+    const lat = Number(q.lat);
+    const lng = Number(q.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      throw new ApiError(400, 'invalid_points', 'Informe lat/lng válidos.');
+    }
+    return tx(req.user!.id, async (db) => {
+      await query(db, `select public.require_role('merchant')`);
+      const couriers = await query(db,
+        `select c.id, split_part(p.full_name, ' ', 1) as first_name, p.avatar_path,
+           round(l.lat::numeric, 3)::float8 as lat, round(l.lng::numeric, 3)::float8 as lng,
+           public.haversine_m(l.lat, l.lng, $1, $2)::int as distance_m,
+           exists (select 1 from public.deliveries d where d.courier_id = c.id
+             and public.is_active_status(d.status)) as busy
+         from public.couriers c
+         join public.profiles p on p.id = c.id
+         join public.courier_locations l on l.courier_id = c.id
+         where c.approval_status = 'approved' and c.is_online
+           and l.recorded_at > now() - make_interval(secs => public.setting_int('courier_location_max_age_s', 120))
+           and public.haversine_m(l.lat, l.lng, $1, $2) <= 10000
+         order by distance_m limit 50`, [lat, lng]);
+      const off = await one<{ count: number }>(db,
+        `select count(*)::int as count from public.couriers
+         where approval_status = 'approved' and not is_online`);
+      return { couriers, offline_count: off?.count ?? 0 };
+    });
+  });
+
   app.get('/merchant/payments', { preHandler: requireAuth('merchant') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     const payments = await tx(req.user!.id, (db) =>

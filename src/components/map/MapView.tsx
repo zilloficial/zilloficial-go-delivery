@@ -6,7 +6,7 @@ import { decodePolyline, type LatLng } from '@/lib/geo';
 import { mapsKey } from '@/hooks/useCapabilities';
 import { cn } from '@/lib/cn';
 
-export type MarkerKind = 'store' | 'dest' | 'courier' | 'me';
+export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy';
 export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void }
 
 const MAP_ID = (import.meta.env.VITE_GOOGLE_MAP_ID as string | undefined) || 'DEMO_MAP_ID';
@@ -17,12 +17,13 @@ export function MapsProvider({ children }: { children: ReactNode }) {
 }
 
 function Pin({ kind }: { kind: MarkerKind }) {
-  if (kind === 'me' || kind === 'courier') {
+  if (kind === 'me' || kind.startsWith('courier')) {
+    const bg = kind === 'courier-available' ? 'bg-emerald-500' : kind === 'courier-busy' ? 'bg-amber-400' : 'bg-brand-black';
     return (
       <div className="relative">
         {kind === 'me' && <span className="absolute inset-0 -m-3 animate-ping rounded-full bg-brand-orange/30" />}
-        <div className="grid h-11 w-11 place-items-center rounded-full border-4 border-white bg-brand-black text-white shadow-lg">
-          {kind === 'courier' ? <Bike className="h-5 w-5" /> : <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" />}
+        <div className={`grid h-11 w-11 place-items-center rounded-full border-4 border-white text-white shadow-lg ${bg}`}>
+          {kind === 'me' ? <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" /> : <Bike className="h-5 w-5" />}
         </div>
       </div>
     );
@@ -40,7 +41,7 @@ function RouteLine({ path }: { path: LatLng[] }) {
     if (!map || path.length < 2) return;
     const g = (window as any).google;
     const halo = new g.maps.Polyline({ path, strokeColor: '#FFFFFF', strokeWeight: 9, strokeOpacity: 1, map });
-    const line = new g.maps.Polyline({ path, strokeColor: '#FF6000', strokeWeight: 5, strokeOpacity: 1, map });
+    const line = new g.maps.Polyline({ path, strokeColor: '#FF5A00', strokeWeight: 5, strokeOpacity: 1, map });
     return () => { halo.setMap(null); line.setMap(null); };
   }, [map, path]);
   return null;

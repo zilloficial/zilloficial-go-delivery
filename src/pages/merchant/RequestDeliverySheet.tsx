@@ -18,8 +18,9 @@ interface Quote { id: string; distance_m: number; duration_s: number; route_poly
 
 const fullAddress = (a: MerchantAddress) => `${a.street}, ${a.number}${a.complement ? ' - ' + a.complement : ''} - ${a.district}, ${a.city}/${a.state}`;
 
-export default function RequestDeliverySheet({ open, onClose, merchant, address, phone }: {
+export default function RequestDeliverySheet({ open, onClose, merchant, address, phone, preferredCourier }: {
   open: boolean; onClose: () => void; merchant: Merchant; address: MerchantAddress; phone: string | null;
+  preferredCourier?: { id: string; name: string } | null;
 }) {
   const nav = useNavigate();
   const { caps } = useCapabilities();
@@ -85,6 +86,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         dropoff: { address: dest.street, number: dest.number, complement: dest.complement || undefined, district: dest.district, city: dest.city || undefined, state: dest.state || undefined, reference: dest.reference || undefined },
         package: { category, size, notes: notes || undefined, order_number: orderNumber || undefined },
         proof_method: proof, payment_method: payment,
+        preferred_courier_id: preferredCourier?.id,
       });
       onClose();
       nav(`/lojista/entregas/${r.delivery_id}`);
@@ -184,6 +186,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                     ]} />
                   </Field>
                   {!caps?.payments && <Alert>Pagamentos ainda não configurados (Asaas). A solicitação fica disponível assim que a integração for ativada.</Alert>}
+                  {preferredCourier && <Alert>Chamada direcionada para <b>{preferredCourier.name}</b> — ele recebe a oferta primeiro.</Alert>}
                   <div className="flex items-end justify-between rounded-3xl bg-brand-black p-5 text-white">
                     <div><p className="text-sm text-white/60">Valor da entrega</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
                     <p className="text-xs text-white/50">calculado pela rota</p>

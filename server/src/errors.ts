@@ -18,6 +18,7 @@ const PG_CODE_STATUS: Record<string, number> = {
   delivery_not_found: 404,
   offer_not_found: 404,
   quote_not_found: 404,
+  courier_not_found: 404,
   quote_expired: 410,
   already_taken: 409,
   offer_expired: 409,

@@ -17,6 +17,7 @@ const MESSAGES: Record<string, string> = {
   distance_too_long: 'A distância passa do limite de 60 km.',
   quote_expired: 'A cotação expirou. Calcule novamente.',
   quote_not_found: 'Cotação não encontrada.',
+  courier_not_found: 'Entregador escolhido não encontrado.',
   already_taken: 'Outro entregador aceitou primeiro.',
   offer_expired: 'Essa oferta expirou.',
   offer_not_found: 'Oferta não encontrada.',

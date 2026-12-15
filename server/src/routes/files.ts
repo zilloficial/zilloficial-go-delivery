@@ -40,7 +40,10 @@ async function assertCanRead(
   if (bucket === 'avatars') {
     if (firstSegment === user.id) return;
     const rel = await tx(user.id, (db) =>
-      one(db, 'select 1 as ok from public.deliveries where merchant_id = $1 and courier_id::text = $2 limit 1',
+      one(db, `select 1 as ok from public.deliveries where merchant_id = $1 and courier_id::text = $2
+               union all
+               select 1 from public.couriers where id::text = $2 and approval_status = 'approved' and is_online
+               limit 1`,
         [user.id, firstSegment]));
     if (rel) return;
   } else if (bucket === 'courier-documents' || bucket === 'merchant-documents') {

@@ -42,6 +42,7 @@ const CreateBody = z.object({
   }),
   proof_method: z.enum(['code', 'photo']),
   payment_method: z.enum(['pix', 'credit_card']),
+  preferred_courier_id: z.string().uuid().optional(),
 });
 
 interface PaymentRow {
@@ -130,6 +131,10 @@ export function deliveryRoutes(app: FastifyInstance): void {
       if (new Date(quote.expires_at).getTime() < Date.now()) {
         throw new ApiError(410, 'quote_expired', 'A cotação expirou. Calcule novamente.');
       }
+      if (b.preferred_courier_id && !await one(db,
+        `select 1 from public.couriers where id = $1 and approval_status = 'approved'`, [b.preferred_courier_id])) {
+        throw new ApiError(404, 'courier_not_found', 'Entregador escolhido não encontrado.');
+      }
       if (b.proof_method === 'code' && !whatsappConfigured()) {
         throw new ApiError(503, 'integration_not_configured', 'Envio de código indisponível: use comprovante fotográfico');
       }
@@ -175,8 +180,8 @@ export function deliveryRoutes(app: FastifyInstance): void {
            dropoff_city, dropoff_state, dropoff_reference, dropoff_lat, dropoff_lng,
            package_category, package_size, package_notes, merchant_order_number, proof_method,
            distance_m, duration_s, route_polyline, price_total_cents, platform_fee_cents, courier_payout_cents,
-           pricing_snapshot, payment_method, promotion_id, discount_cents)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32,$33,$34)
+           pricing_snapshot, payment_method, promotion_id, discount_cents, preferred_courier_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32,$33,$34,$35)
          returning id, code`,
         [uid, quote.id, b.pickup.name, b.pickup.phone ?? null, b.pickup.address, quote.pickup_lat, quote.pickup_lng,
          b.pickup.notes ?? null, b.recipient.name, b.recipient.phone, b.dropoff.address, b.dropoff.number,
@@ -185,7 +190,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
          b.package.category, b.package.size, b.package.notes ?? null, b.package.order_number ?? null, b.proof_method,
          quote.distance_m, quote.duration_s, quote.route_polyline, totalCents, platformFeeCents,
          quote.courier_payout_cents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
-         null, 0]);
+         null, 0, b.preferred_courier_id ?? null]);
       await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
       await query(db,
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,

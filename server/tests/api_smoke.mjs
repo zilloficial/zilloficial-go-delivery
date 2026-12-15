@@ -72,6 +72,11 @@ ok(r.status === 404, 'rota pública de banners removida', r);
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 }, coupon: 'BEMVINDO' }, shop);
 ok(r.status === 200 && r.data.quote.total_cents > 0 && !r.data.quote.discount_cents && !r.data.coupon_error,
   'cotação ignora cupom e cobra o valor cheio', r);
+r = await call('GET', '/merchant/couriers-near?lat=-12.545&lng=-55.711', undefined, shop);
+ok(r.status === 200 && Array.isArray(r.data.couriers) && typeof r.data.offline_count === 'number',
+  'lojista vê entregadores próximos (posição aproximada) e contagem offline', r);
+r = await call('GET', '/merchant/couriers-near?lat=-12.545&lng=-55.711', undefined, sa);
+ok(r.status === 403, 'admin não usa a tela de entregadores do lojista', r);
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
 const form = new FormData(); form.append('file', new Blob([png], { type: 'image/png' }), 'banner.png');
 r = await call('POST', '/uploads/banners', undefined, sa, form);
