@@ -74,7 +74,7 @@ export function Mascot({ className, ground = true, art = 'original', eager = fal
       <img
         src={MASCOT_SRC[art]} alt={MASCOT_ALT[art]} draggable={false} width={720} height={900}
         loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'}
-        className={cn('relative block select-none object-contain', imgClass)}
+        className={cn('relative block w-auto max-w-full select-none object-contain', imgClass)}
       />
     </span>
   );

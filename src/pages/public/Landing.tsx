@@ -16,7 +16,7 @@ const fade = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }
 
 function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
   return (
-    <motion.div {...fade} className="card p-6">
+    <motion.div {...fade} className="card h-full p-6">
       <div className="grid h-12 w-12 place-items-center rounded-2xl bg-orange-50 text-brand-orange">{icon}</div>
       <h3 className="mt-4 text-lg font-bold">{title}</h3>
       <p className="mt-1.5 text-sm leading-relaxed text-brand-muted">{text}</p>
@@ -219,11 +219,11 @@ export default function Landing() {
 
       {/* VANTAGENS */}
       <section aria-label="Vantagens" className="mx-auto max-w-6xl px-5 pb-20">
-        <div className="grid gap-5 md:grid-cols-4">
-          <motion.div {...fade} className="card flex items-center gap-5 p-6 md:col-span-2">
-            <Mascot art="rastreamento" className="h-28 shrink-0 sm:h-32" />
-            <div>
-              <h3 className="text-lg font-bold">Você vê tudo no mapa</h3>
+        <div className="grid gap-5 sm:grid-cols-2 md:auto-rows-fr md:grid-cols-4">
+          <motion.div {...fade} className="card flex h-full min-h-[13rem] flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:col-span-2">
+            <Mascot art="rastreamento" className="h-36 shrink-0 sm:h-44" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-xl font-bold">Você vê tudo no mapa</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-brand-muted">Entregadores disponíveis, ocupados e offline em tempo real, rota traçada nas ruas e cada parada confirmada na ordem.</p>
             </div>
           </motion.div>
@@ -231,10 +231,10 @@ export default function Landing() {
           <Feature icon={<ShieldCheck className="h-6 w-6" />} title="Seguro" text="Foto do rosto legível, documentos verificados e dados protegidos." />
           <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix, cartão ou créditos" text="Pague do jeito que preferir, inclusive com saldo de créditos do app." />
           <Feature icon={<Wallet className="h-6 w-6" />} title="Sem mensalidade" text="Pague apenas pelas entregas feitas, pelo preço da rota real." />
-          <motion.div {...fade} className="card flex items-center gap-5 p-6 md:col-span-2">
-            <Mascot art="estrela" className="h-28 shrink-0 sm:h-32" />
-            <div>
-              <h3 className="text-lg font-bold">Desafios para quem entrega</h3>
+          <motion.div {...fade} className="card flex h-full min-h-[13rem] flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:col-span-2">
+            <Mascot art="estrela" className="h-36 shrink-0 sm:h-44" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-xl font-bold">Desafios para quem entrega</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-brand-muted">Metas com benefícios lançados pela plataforma: completou, o bônus cai no saldo do entregador.</p>
             </div>
           </motion.div>
@@ -242,9 +242,9 @@ export default function Landing() {
       </section>
 
       <section className="mx-auto max-w-6xl px-5 pb-20">
-        <motion.div {...fade} className="card flex items-center gap-5 p-6 md:gap-8 md:p-8">
-          <Mascot art="chuva" className="h-32 shrink-0 sm:h-40" />
-          <div>
+        <motion.div {...fade} className="card flex flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:gap-10">
+          <Mascot art="chuva" className="h-36 shrink-0 sm:h-48" />
+          <div className="min-w-0 flex-1">
             <h3 className="text-xl font-extrabold md:text-2xl">Chuva ou sol, você não para de vender</h3>
             <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-brand-muted">O tempo virou? Chame um motoboy da loja mesmo, sem sair no tempo e sem deixar o cliente esperando.</p>
           </div>
