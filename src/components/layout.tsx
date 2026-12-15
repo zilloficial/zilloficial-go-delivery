@@ -2,7 +2,7 @@ import { useFeatureReleased } from '@/hooks/useAppVersion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Bike, Download, Home, Package, Plus, Share, User, Users, Wallet, WifiOff, X } from 'lucide-react';
+import { Bell, Bike, Check, Download, Home, MoreVertical, Package, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X } from 'lucide-react';
 import { homeFor, useAuth, type Role } from '@/context/AuthProvider';
 import { useOnline } from '@/hooks/useOnline';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -68,8 +68,25 @@ export function OfflineBanner() {
   );
 }
 
-// --------- Instalação PWA (Android: prompt nativo · iPhone: instruções)
+// --------- Instalação PWA: popup com passos iPhone/Android
 interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+const INSTALL_DISMISS_KEY = 'go-install-dismissed-at';
+const INSTALL_DISMISS_DAYS = 3;
+function installDismissedRecently() {
+  try {
+    const at = Number(localStorage.getItem(INSTALL_DISMISS_KEY) ?? 0);
+    return at > 0 && Date.now() - at < INSTALL_DISMISS_DAYS * 24 * 60 * 60 * 1000;
+  } catch { return false; }
+}
+function Step({ n, icon, children }: { n: number; icon: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex items-start gap-3">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-go-gradient font-display text-sm font-bold text-white">{n}</span>
+      <p className="pt-1.5 text-sm text-white/80">{children}</p>
+      <span className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-brand-orange">{icon}</span>
+    </li>
+  );
+}
 export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
   const ready = useFeatureReleased('1.2.0');
   const path = useLocation().pathname.replace(/\/+$/, '');
@@ -83,31 +100,80 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
     return () => manifest.remove();
   }, [welcome, legacy, ready]);
   const [evt, setEvt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [ios, setIos] = useState(false);
-  const [hidden, setHidden] = useState(() => sessionStorage.getItem('go-install-dismissed') === '1');
+  const [platform, setPlatform] = useState<'android' | 'iphone'>('android');
+  const [standalone, setStandalone] = useState(true);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone;
-    if (standalone) return;
-    const h = (e: Event) => { e.preventDefault(); setEvt(e as BeforeInstallPromptEvent); };
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone;
+    if (isStandalone) return;
+    setStandalone(false);
+    const ua = navigator.userAgent;
+    const ios = /iphone|ipad|ipod/i.test(ua);
+    const android = /android/i.test(ua);
+    setPlatform(ios ? 'iphone' : 'android');
+    if ((ios || android) && !installDismissedRecently()) setOpen(true);
+    const h = (e: Event) => { e.preventDefault(); setEvt(e as BeforeInstallPromptEvent); if (!installDismissedRecently()) setOpen(true); };
+    const installed = () => { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* sem storage */ } setOpen(false); setStandalone(true); };
     window.addEventListener('beforeinstallprompt', h);
-    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) setIos(true);
-    return () => window.removeEventListener('beforeinstallprompt', h);
+    window.addEventListener('appinstalled', installed);
+    return () => { window.removeEventListener('beforeinstallprompt', h); window.removeEventListener('appinstalled', installed); };
   }, []);
-  if (legacy === ready || (!legacy && !welcome) || hidden || (!evt && !ios)) return null;
-  const close = () => { sessionStorage.setItem('go-install-dismissed', '1'); setHidden(true); };
+  if (legacy === ready || (!legacy && !welcome) || standalone) return null;
+  const dismiss = () => { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* sem storage */ } setOpen(false); };
   return (
-    <div className={legacy ? "fixed inset-x-3 bottom-24 z-30 mx-auto max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl" : "relative mx-auto mt-4 max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl"}>
-      <button onClick={close} className="absolute right-3 top-3 rounded-full p-1 text-white/60" aria-label="Fechar"><X className="h-4 w-4" /></button>
-      <p className="pr-6 font-semibold">Instale o GO Delivery</p>
-      {evt ? (
-        <>
-          <p className="mt-1 text-sm text-white/70">Acesso rápido pela tela inicial, em tela cheia.</p>
-          <Button size="sm" className="mt-3" onClick={async () => { await evt.prompt(); close(); }}><Download className="h-4 w-4" />Instalar app</Button>
-        </>
-      ) : (
-        <p className="mt-1 text-sm text-white/70">No Safari, toque em <Share className="inline h-4 w-4" /> <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>
-      )}
-    </div>
+    <>
+      <button onClick={() => setOpen(true)}
+        className={legacy ? "fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-brand-black px-4 py-2.5 text-sm font-semibold text-white shadow-2xl" : "mx-auto mt-4 flex items-center gap-2 rounded-full bg-brand-black px-4 py-2.5 text-sm font-semibold text-white shadow-lift"}>
+        <Download className="h-4 w-4 text-brand-orange" /> Instalar aplicativo
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[70] grid place-items-end bg-black/60 p-3 sm:place-items-center" role="dialog" aria-modal="true" aria-label="Como instalar o GO Delivery">
+            <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
+              className="relative w-full max-w-md rounded-3xl bg-brand-black p-5 pb-6 text-white shadow-2xl">
+              <button onClick={dismiss} className="absolute right-3 top-3 rounded-full bg-white/10 p-1.5 text-white/70" aria-label="Fechar"><X className="h-4 w-4" /></button>
+              <div className="flex items-center gap-3 pr-8">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-go-gradient"><Download className="h-6 w-6 text-white" /></span>
+                <div>
+                  <p className="font-display text-lg font-bold leading-tight">Instale o GO Delivery</p>
+                  <p className="text-sm text-white/60">Abre direto da tela inicial, em tela cheia, como aplicativo.</p>
+                </div>
+              </div>
+              <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-white/10 p-1" role="tablist" aria-label="Seu aparelho">
+                {(['android', 'iphone'] as const).map((p) => (
+                  <button key={p} role="tab" aria-selected={platform === p} onClick={() => setPlatform(p)}
+                    className={cn('rounded-xl py-2.5 text-sm font-bold transition', platform === p ? 'bg-go-gradient text-white' : 'text-white/60')}>
+                    {p === 'android' ? 'Android' : 'iPhone'}
+                  </button>
+                ))}
+              </div>
+              {platform === 'android' ? (
+                <div className="mt-5">
+                  {evt && (
+                    <Button className="w-full" onClick={async () => { await evt.prompt(); const choice = await evt.userChoice.catch(() => null); if (choice?.outcome === 'accepted') setOpen(false); else dismiss(); }}>
+                      <Download className="h-5 w-5" /> Instalar agora
+                    </Button>
+                  )}
+                  <ol className={cn('space-y-3', evt && 'mt-5')}>
+                    <Step n={1} icon={<MoreVertical className="h-5 w-5" />}>Toque no menu <b className="text-white">⋮</b> do navegador, no canto da tela.</Step>
+                    <Step n={2} icon={<Download className="h-5 w-5" />}>Toque em <b className="text-white">Instalar aplicativo</b> ou <b className="text-white">Adicionar à tela inicial</b>.</Step>
+                    <Step n={3} icon={<Check className="h-5 w-5" />}>Confirme em <b className="text-white">Instalar</b> e pronto: o ícone aparece na tela inicial.</Step>
+                  </ol>
+                </div>
+              ) : (
+                <ol className="mt-5 space-y-3">
+                  <Step n={1} icon={<Share className="h-5 w-5" />}>No Safari, toque em <b className="text-white">Compartilhar</b>, o quadrado com a seta para cima.</Step>
+                  <Step n={2} icon={<SquarePlus className="h-5 w-5" />}>Role a lista e toque em <b className="text-white">Adicionar à Tela de Início</b>.</Step>
+                  <Step n={3} icon={<Check className="h-5 w-5" />}>Toque em <b className="text-white">Adicionar</b> e pronto: o ícone aparece na tela inicial.</Step>
+                </ol>
+              )}
+              <button onClick={dismiss} className="mt-6 w-full rounded-2xl bg-white/10 py-3 text-sm font-bold text-white/80">Agora não</button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
 
