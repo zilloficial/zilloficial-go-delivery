@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Skeleton } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { dateTime } from '@/lib/format';
-import { APP_VERSION } from '@/lib/version';
+import { APP_VERSION, isNewerVersion } from '@/lib/version';
 import { AdminPage } from './AdminLayout';
 
 interface ReleaseState {
@@ -14,10 +14,11 @@ interface ReleaseState {
 }
 
 /**
- * Versão do aplicativo: um botão só. Clicou em "Atualizar", a próxima
- * versão é calculada e publicada na hora (o número sobe sozinho) e os
- * usuários recebem o aviso de atualização. Sem campo de versão, sem
- * notas, sem preparação.
+ * Versão do aplicativo: um botão só, e ele só aparece quando há
+ * atualização disponível (a versão deste painel é maior que a dos
+ * usuários). Clicou em "Atualizar", a versão implantada é publicada na
+ * hora e os usuários recebem o aviso. Sem campo de versão, sem notas,
+ * sem preparação.
  */
 export function AdminRelease() {
   const [state, setState] = useState<ReleaseState | null>(null);
@@ -59,13 +60,19 @@ export function AdminRelease() {
                 : 'Ainda sem registro de atualização.'}
               {' '}Este painel está rodando a v{APP_VERSION}.
             </p>
-            <Button size="lg" block loading={busy} disabled={busy || !state} onClick={update}>
-              <RefreshCw className="h-5 w-5" />Atualizar
-            </Button>
-            <p className="text-xs text-brand-muted">
-              Um clique publica a próxima versão (o número sobe sozinho) e avisa lojistas e
-              motoboys para atualizarem.
-            </p>
+            {state && isNewerVersion(APP_VERSION, state.published_version) ? (
+              <>
+                <Button size="lg" block loading={busy} disabled={busy} onClick={update}>
+                  <RefreshCw className="h-5 w-5" />Atualizar
+                </Button>
+                <p className="text-xs text-brand-muted">
+                  Há uma atualização disponível (v{APP_VERSION}). Um clique publica e avisa
+                  lojistas e motoboys para atualizarem.
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-brand-muted">Nenhuma atualização disponível no momento.</p>
+            )}
           </div>
         </div>
       )}

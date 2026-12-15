@@ -57,6 +57,7 @@ const MESSAGES: Record<string, string> = {
   invalid_version: 'Informe a versão no formato x.y.z (ex.: 1.1.0).',
   version_not_newer: 'A versão precisa ser maior que a publicada.',
   no_preview_version: 'Não há versão em preparação para publicar. Salve a preparação primeiro.',
+  no_update_available: 'Nenhuma atualização disponível no momento.',
   internal_error: 'Algo deu errado. Tente novamente.',
 };
 
