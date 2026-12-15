@@ -45,7 +45,7 @@ function BlockedScreen({ reason }: { reason: string | null }) {
   return (
     <div className="grid min-h-dvh place-items-center bg-white p-6 text-center">
       <div className="max-w-sm">
-        <Mascot className="mx-auto h-44" />
+        <Mascot art="bracos-cruzados" className="mx-auto h-44" />
         <h1 className="mt-4 text-2xl font-bold">Conta bloqueada</h1>
         <p className="mt-2 text-brand-muted">{reason ?? 'Sua conta foi bloqueada pela equipe GO Delivery.'} Fale com o suporte para regularizar.</p>
         <Button variant="outline" className="mt-6" onClick={signOut}>Sair</Button>
@@ -308,7 +308,7 @@ export function ErrorScreen({ title = 'Algo deu errado', text, onRetry }: { titl
   return (
     <div className="grid min-h-[60dvh] place-items-center p-6 text-center">
       <div>
-        <Mascot className="mx-auto h-40" />
+        <Mascot art="bracos-cruzados" className="mx-auto h-40" />
         <h2 className="mt-4 text-xl font-bold">{title}</h2>
         {text && <p className="mt-1 text-sm text-brand-muted">{text}</p>}
         {onRetry && <Button className="mt-5" onClick={onRetry}>Tentar novamente</Button>}

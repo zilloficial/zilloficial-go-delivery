@@ -120,7 +120,7 @@ export default function CourierEarnings() {
         )}
 
         <h2 className="mb-2 mt-6 text-lg font-bold">Extrato</h2>
-        {loading ? <Skeleton className="h-40" /> : txs.length === 0 ? <EmptyState title="Sem movimentações" text="Seus ganhos aparecem aqui após cada entrega." /> : (
+        {loading ? <Skeleton className="h-40" /> : txs.length === 0 ? <EmptyState art="estrela" title="Sem movimentações" text="Seus ganhos aparecem aqui após cada entrega." /> : (
           <div className="card divide-y divide-black/5 p-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
             {txs.map((t) => {
               const k = KIND[t.kind] ?? { label: t.kind, sign: 0 };

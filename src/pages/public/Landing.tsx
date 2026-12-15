@@ -97,7 +97,7 @@ export default function Landing() {
               <div className="absolute bottom-3 left-1/2 h-14 w-[86%] -translate-x-1/2 rounded-[50%] bg-[radial-gradient(ellipse_at_center,rgba(255,138,0,0.28),rgba(255,96,0,0.08)_55%,transparent_75%)] ring-1 ring-brand-orange/25" />
               <div className="absolute bottom-[18px] left-1/2 h-6 w-[50%] -translate-x-1/2 rounded-[50%] bg-black/80 blur-md" />
               <div className="absolute bottom-[22px] left-1/2 h-px w-[90%] -translate-x-1/2 bg-gradient-to-r from-transparent via-brand-orange/70 to-transparent" />
-              <Mascot className="relative mx-auto h-[400px] md:h-[500px] drop-shadow-none" />
+              <Mascot art="scooter" ground={false} className="relative mx-auto h-[400px] md:h-[500px]" />
             </div>
             <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 }}
               className="glass absolute left-0 top-16 hidden rounded-2xl md:block px-4 py-3 text-brand-black shadow-soft">
@@ -108,12 +108,32 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* CATEGORIAS */}
+      <section className="mx-auto max-w-6xl px-5 pt-14 md:pt-20">
+        <div className="grid grid-cols-3 items-end gap-3 text-center sm:gap-6">
+          {([
+            ['pizza', 'Restaurantes e lanchonetes'],
+            ['mercado', 'Mercados e lojas'],
+            ['encomenda', 'Encomendas e documentos'],
+          ] as const).map(([art, label]) => (
+            <motion.div key={art} {...fade} className="flex flex-col items-center">
+              <Mascot art={art} className="h-32 sm:h-44 md:h-56" />
+              <p className="mt-3 text-sm font-bold sm:text-base">{label}</p>
+            </motion.div>
+          ))}
+        </div>
+        <p className="mx-auto mt-6 max-w-xl text-center text-sm text-brand-muted">Qualquer estabelecimento pode chamar: a GO Delivery busca o motoboy e você acompanha tudo pelo mapa.</p>
+      </section>
+
       {/* COMO FUNCIONA */}
       <section id="como-funciona" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
-        <motion.div {...fade} className="max-w-2xl">
-          <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Como funciona</p>
-          <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Do pedido à porta do cliente em poucos toques</h2>
-        </motion.div>
+        <div className="flex items-end justify-between gap-6">
+          <motion.div {...fade} className="max-w-2xl">
+            <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Como funciona</p>
+            <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Do pedido à porta do cliente em poucos toques</h2>
+          </motion.div>
+          <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="rastreamento" className="h-40 md:h-48" /></motion.div>
+        </div>
         <div className="mt-12 grid gap-5 md:grid-cols-3">
           <Feature icon={<Smartphone className="h-6 w-6" />} title="Chame um motoboy" text="Informe o destino e veja na hora o valor calculado pela rota real das ruas, sem surpresas." />
           <Feature icon={<Radar className="h-6 w-6" />} title="Busca automática" text="Encontramos os entregadores mais próximos e ampliamos o raio aos poucos até alguém aceitar." />
@@ -161,6 +181,7 @@ export default function Landing() {
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Fique online quando quiser e ganhe por entrega</h2>
             <p className="mt-4 text-white/65">Você vê quanto vai receber antes de aceitar. Os ganhos ficam na sua carteira e o repasse cai via Pix toda semana.</p>
             <Link to="/cadastro/entregador"><Button size="lg" className="mt-8">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
+            <motion.div {...fade} className="mt-10 hidden md:block"><Mascot art="corrida" className="h-64" /></motion.div>
           </motion.div>
           <div className="space-y-6">
             <StepItem n={1} title="Cadastre-se e envie seus documentos" text="CNH, documento da moto e uma selfie. Seus dados ficam em ambiente privado." />
@@ -173,11 +194,14 @@ export default function Landing() {
 
       {/* PREÇOS */}
       <section id="precos" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
-        <motion.div {...fade} className="mx-auto max-w-2xl text-center">
-          <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Preço justo e transparente</p>
-          <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você paga pela distância real percorrida</h2>
-          <p className="mt-3 text-brand-muted">O valor é calculado no servidor pela rota nas ruas, nunca em linha reta.</p>
-        </motion.div>
+        <div className="flex items-end justify-center gap-6">
+          <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="cupom" className="h-40 md:h-48" /></motion.div>
+          <motion.div {...fade} className="max-w-2xl text-center sm:text-left">
+            <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Preço justo e transparente</p>
+            <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você paga pela distância real percorrida</h2>
+            <p className="mt-3 text-brand-muted">O valor é calculado no servidor pela rota nas ruas, nunca em linha reta. Pague com Pix, cartão ou créditos do app.</p>
+          </motion.div>
+        </div>
         <div className="mx-auto mt-12 grid max-w-3xl gap-5 md:grid-cols-3">
           {tariff ? (
             <>
@@ -199,14 +223,27 @@ export default function Landing() {
         <Feature icon={<Wallet className="h-6 w-6" />} title="Sem mensalidade" text="Pague apenas pelas entregas feitas." />
       </section>
 
+      <section className="mx-auto max-w-6xl px-5 pb-20">
+        <motion.div {...fade} className="card flex items-center gap-5 p-6 md:gap-8 md:p-8">
+          <Mascot art="chuva" className="h-32 shrink-0 sm:h-40" />
+          <div>
+            <h3 className="text-xl font-extrabold md:text-2xl">Chuva ou sol, você não para de vender</h3>
+            <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-brand-muted">O tempo virou? Chame um motoboy da loja mesmo, sem sair no tempo e sem deixar o cliente esperando.</p>
+          </div>
+        </motion.div>
+      </section>
+
       {/* CTA */}
       <section className="px-5 pb-20">
-        <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] bg-go-gradient px-6 py-14 text-center text-white md:px-12">
+        <div className="relative mx-auto flex max-w-6xl items-center gap-8 overflow-hidden rounded-[2rem] bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left">
+          <div className="hidden shrink-0 md:block"><Mascot art="acenando" className="h-64" /></div>
+          <div className="mx-auto md:mx-0">
           <h2 className="text-3xl font-extrabold md:text-4xl">Vamos mais longe juntos.</h2>
-          <p className="mx-auto mt-3 max-w-xl text-white/90">Entregas rápidas para quem vende e oportunidades para quem entrega.</p>
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <p className="mx-auto mt-3 max-w-xl text-white/90 md:mx-0">Entregas rápidas para quem vende e oportunidades para quem entrega.</p>
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row md:justify-start">
             <Link to="/cadastro/lojista"><Button size="lg" variant="dark" block>Sou lojista</Button></Link>
             <Link to="/cadastro/entregador"><Button size="lg" variant="outline" block className="border-white/40 bg-white/10 text-white hover:bg-white/20">Sou entregador</Button></Link>
+          </div>
           </div>
         </div>
       </section>

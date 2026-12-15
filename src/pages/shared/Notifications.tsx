@@ -40,7 +40,7 @@ export default function Notifications() {
             </button>
           ))}
         </div>
-        {loading ? <Skeleton className="h-40" /> : visible.length === 0 ? <div className="card"><EmptyState title="Tudo em dia" text="Nenhuma notificação aqui." /></div> : (
+        {loading ? <Skeleton className="h-40" /> : visible.length === 0 ? <div className="card"><EmptyState art="coracao" title="Tudo em dia" text="Nenhuma notificação aqui." /></div> : (
           <div className="grid gap-3 md:grid-cols-2">
             {visible.map((n) => (
               <button key={n.id} onClick={() => open(n.data)} className={cn('flex h-full w-full gap-3 rounded-3xl p-4 text-left ring-1 ring-black/5 transition hover:shadow-soft md:p-5', n.read_at ? 'bg-white' : 'bg-orange-50')}>

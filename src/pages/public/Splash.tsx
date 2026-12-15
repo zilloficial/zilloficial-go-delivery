@@ -49,7 +49,7 @@ export default function Splash() {
           initial={{ opacity: 0, scale: 0.6, rotate: -12 }} animate={{ opacity: 1, scale: 1, rotate: 0 }}
           transition={{ type: 'spring', damping: 14, stiffness: 120 }} />
         <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
-          <Mascot float className="mt-2 h-52" />
+          <Mascot className="mt-2 h-52" />
         </motion.div>
         <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}
           className="mt-8 font-display text-lg font-semibold text-white">

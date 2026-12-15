@@ -117,7 +117,7 @@ export default function MerchantFinance() {
           </>
         )}
         <h2 className="mb-2 mt-6 text-lg font-bold">Histórico de pagamentos</h2>
-        {loading ? <Skeleton className="h-40" /> : list.length === 0 ? <EmptyState title="Sem pagamentos no período" /> : (
+        {loading ? <Skeleton className="h-40" /> : list.length === 0 ? <EmptyState art="cupom" title="Sem pagamentos no período" /> : (
           <div className="card divide-y divide-black/5 p-2">
             {list.map((r) => (
               <div key={r.id} className="flex items-center gap-3 p-3">

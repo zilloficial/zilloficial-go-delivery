@@ -18,7 +18,7 @@ export default function Welcome() {
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pt-6 safe-top md:max-w-lg">
         <Logo size={34} />
         <div className="flex flex-1 items-center justify-center py-4">
-          <Mascot float className="h-[38dvh] max-h-[360px]" />
+          <Mascot art="acenando" className="h-[38dvh] max-h-[360px]" />
         </div>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="text-[32px] font-extrabold leading-tight">Vamos mais longe juntos.</h1>

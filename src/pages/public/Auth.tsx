@@ -21,7 +21,7 @@ export function AuthLayout({ title, subtitle, children, back = '/boas-vindas' }:
             <Logo size={28} dark />
             <span className="w-11" />
           </div>
-          <Mascot float className="relative mx-auto mt-1 h-32" />
+          <Mascot art="atendimento" className="relative mx-auto mt-1 h-32" />
         </div>
         <h1 className="mt-6 text-3xl font-extrabold">{title}</h1>
         {subtitle && <p className="mt-1.5 text-brand-muted">{subtitle}</p>}
@@ -167,7 +167,7 @@ export function CheckEmail() {
   return (
     <AuthLayout title="Cadastro concluído!" back="/entrar">
       <div className="text-center">
-        <Mascot float className="mx-auto h-56" />
+        <Mascot art="acenando" className="mx-auto h-56" />
         <p className="mt-4 font-semibold">Sua conta já está ativa{loc.state?.email ? ` (${loc.state.email})` : ''}</p>
         <p className="mt-1 text-sm text-brand-muted">Você já entrou no app. É só continuar de onde parou.</p>
         <Link to="/app"><Button size="lg" block className="mt-8">Ir para o app</Button></Link>
@@ -180,7 +180,7 @@ export function NotFound() {
   return (
     <div className="grid min-h-dvh place-items-center bg-white p-6 text-center">
       <div>
-        <Mascot float className="mx-auto h-56" />
+        <Mascot art="bracos-cruzados" className="mx-auto h-56" />
         <p className="mt-6 font-display text-6xl font-extrabold text-gradient">404</p>
         <h1 className="mt-2 text-xl font-bold">Essa rota não existe</h1>
         <p className="mt-1 text-sm text-brand-muted">Parece que o endereço está errado.</p>

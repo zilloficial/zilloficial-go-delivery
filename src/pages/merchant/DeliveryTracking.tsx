@@ -46,7 +46,7 @@ function Radar({ startedAt }: { startedAt: string | null }) {
       {[0, 0.8, 1.6].map((d) => (
         <span key={d} className="absolute h-24 w-24 rounded-full border-2 border-brand-orange/60 animate-radar" style={{ animationDelay: `${d}s` }} />
       ))}
-      <Mascot className="relative h-40" float />
+      <Mascot art="rastreamento" className="relative h-40" />
       <span className="absolute -bottom-2 rounded-full bg-brand-black px-3 py-1 font-mono text-sm text-white">
         {String(Math.floor(elapsed / 60)).padStart(2, '0')}:{String(elapsed % 60).padStart(2, '0')}
       </span>
@@ -183,7 +183,7 @@ export default function DeliveryTracking() {
         )}
         {d.status === 'no_courier' && (
           <div className="py-4 text-center">
-            <Mascot className="mx-auto h-36" />
+            <Mascot art="scooter" className="mx-auto h-36" />
             <p className="mt-3 font-semibold">Nenhum entregador aceitou agora.</p>
             <p className="text-sm text-brand-muted">Busque novamente sem nova cobrança, ou cancele com estorno.</p>
             <Button className="mt-4" loading={busy} onClick={() => act('retry-search')}><RefreshCw className="h-4 w-4" />Buscar novamente</Button>

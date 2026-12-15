@@ -36,7 +36,7 @@ export function StatusScreen({ icon, title, text, children }: { icon: ReactNode;
       <div className="mx-auto flex w-full max-w-md items-center justify-between md:max-w-2xl"><Logo size={28} />
         <button onClick={signOut} className="flex items-center gap-1 text-sm text-brand-muted"><LogOut className="h-4 w-4" />Sair</button></div>
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col md:max-w-2xl items-center justify-center pb-16 text-center">
-        <Mascot float className="h-60" />
+        <Mascot art="corrida" className="h-60" />
         <div className="mt-6 flex items-center gap-2 text-brand-orange">{icon}</div>
         <h1 className="mt-2 text-2xl font-extrabold">{title}</h1>
         <p className="mt-2 text-brand-muted">{text}</p>
@@ -166,7 +166,7 @@ export default function CourierOnboarding() {
             <Logo size={26} dark />
             <p className="mt-2 text-sm text-white/60">Complete seu cadastro para começar a entregar.</p>
           </div>
-          <Mascot float className="h-24 shrink-0" />
+          <Mascot className="h-24 shrink-0" />
         </div>
         {courier.approval_status === 'rejected' && (
           <div className="mt-5"><Alert tone="red" icon={<XCircle className="h-5 w-5" />}>Cadastro não aprovado{courier.approval_notes ? `: ${courier.approval_notes}` : ''}. Corrija e envie novamente.</Alert></div>

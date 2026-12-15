@@ -88,7 +88,7 @@ export default function CourierDelivery() {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-brand-black px-6 text-center text-white">
         <motion.div initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }} className="relative">
-          <Mascot className="h-64" float />
+          <Mascot art="comemoracao" className="h-64" />
           <span className="absolute -right-2 top-6 grid h-14 w-14 place-items-center rounded-full bg-emerald-500 text-white shadow-lift">
             <CheckCircle2 className="h-8 w-8" />
           </span>
