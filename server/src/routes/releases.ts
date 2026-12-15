@@ -45,7 +45,7 @@ interface ReleaseRow {
 }
 
 const SELECT_STATE = `
-  select r.published_version, r.published_notes, r.published_by,
+  select r.previous_version, r.published_version, r.published_notes, r.published_by,
          pp.full_name as published_by_name, r.published_at,
          r.preview_version, r.preview_notes, r.preview_by,
          pv.full_name as preview_by_name, r.preview_updated_at, r.updated_at
@@ -85,6 +85,21 @@ export function releaseRoutes(app: FastifyInstance): void {
   app.get('/admin/app-release', admin, async (req) => ({
     release: await adminTx(req, (db) => state(db)),
   }));
+
+  app.post('/admin/app-release/rollback',admin,async req=>{
+    const b=parseBody(z.object({current:z.string(),previous:z.string()}),req);
+    const release=await adminTx(req,async db=>{
+      if (!await one(db,'select 1 where public.is_superadmin()')) throw new ApiError(403,'forbidden','Somente Super Admin.');
+      const changed=await one(db,`update public.app_releases set published_version=previous_version,
+        published_notes=previous_notes,published_by=$1,published_at=now(),preview_version=null,
+        preview_notes=null,preview_by=null,preview_updated_at=null
+        where id=1 and published_version=$2 and previous_version=$3 returning id`,[req.user!.id,b.current,b.previous]);
+      if (!changed) throw new ApiError(409,'version_changed','A versão mudou. Reabra o painel.');
+      await query(db,"select public.audit('admin.rollback','app_releases','1',$1::jsonb)",[JSON.stringify(b)]);
+      return state(db);
+    });
+    return {release};
+  });
 
   app.post('/admin/app-release/preview', admin, async (req) => {
     const b = parseBody(z.object({

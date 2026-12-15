@@ -13,21 +13,23 @@ export default function Splash() {
   const [params] = useSearchParams();
   const deliveryId = params.get('entrega');
   const ready = useFeatureReleased('1.2.0');
+  const shop=useFeatureReleased('1.3.0') && profile?.role==='merchant';
   const [art, setArt] = useState<string | null>(null);
   useEffect(() => {
     if (!ready) return;
     let active = true;
-    apiGet<{ images: Record<string, string | null> }>('/public/splash', { auth: false })
-      .then(({ images }) => {
+    const read=(screen:string)=>apiGet<{images:Record<string,string|null>}>('/public/'+screen,{auth:false});
+    Promise.all([read('splash'),shop?read('merchant-entry').catch(()=>null):null])
+      .then(([general,custom]) => {
         const slot = innerWidth < 768 ? 'mobile' : innerWidth < 1024 ? 'tablet' : 'desktop';
-        const url = publicUrl('splash', images[slot]);
+        const url = publicUrl('splash', custom?.images[slot] || general.images[slot]);
         if (!active || !url) return;
         const img = new Image();
         img.onload = () => { if (active) setArt(url); };
         img.src = url;
       }).catch(() => undefined);
     return () => { active = false; };
-  }, [ready]);
+  }, [ready,shop]);
   const [minTime, setMinTime] = useState(false);
   useEffect(() => { const t = setTimeout(() => setMinTime(true), 1400); return () => clearTimeout(t); }, []);
 

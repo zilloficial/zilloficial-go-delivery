@@ -47,6 +47,54 @@ assert.equal(await publicVersion(),'1.1.1');
 const state=await fetch('http://127.0.0.1:3999/admin/app-release',{headers:{Authorization:'Bearer '+admin}});
 assert.equal((await state.json()).release.published_version,'1.1.1');
 assert.equal(await publicVersion(),'1.1.1');
-await post('/admin/app-release/publish-next',{app_version:'1.2.0'},admin);
-assert.equal(await publicVersion(),'1.2.0');
-await post('/admin/app-release/publish-next',{app_version:'1.2.0'},admin,undefined,'',409);
+await post('/admin/app-release/publish-next',{app_version:'1.3.0'},admin);
+assert.equal(await publicVersion(),'1.3.0');
+await post('/admin/app-release/publish-next',{app_version:'1.3.0'},admin,undefined,'',409);
+
+const api='http://127.0.0.1:3999';
+async function send(method,path,token,body,expected=200){
+  const headers={Authorization:'Bearer '+token};
+  if(body && !(body instanceof FormData)){headers['Content-Type']='application/json';body=JSON.stringify(body);}
+  const r=await fetch(api+path,{method,headers,body});
+  const data=await r.json();
+  assert.equal(r.status,expected,path+' '+(data.message||''));
+  return data;
+}
+async function upload(bucket,token) {
+  const form=new FormData();
+  form.append('file',new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')],{type:'image/png'}),'teste.png');
+  return (await send('POST','/uploads/'+bucket,token,form,201)).path;
+}
+const auth=async role=>(await post('/auth/login',{email:role+'@example.test',password})).access_token;
+const shop=await auth('merchant'), courier=await auth('courier');
+const store=async()=> (await send('GET','/merchant/me',shop)).merchant;
+assert.equal((await store()).document_status,'pending');
+await post('/deliveries/quote',{pickup:{lat:-12,lng:-55},dropoff:{lat:-12.1,lng:-55.1}},shop,undefined,'',403);
+await send('PUT','/merchant/me/address',shop,{cep:'78890000',street:'Rua Teste',number:'1',district:'Centro',city:'Sorriso',state:'MT',lat:-12.5,lng:-55.7});
+const files={};
+for(const k of ['registration','identity','cnpj','address']) files[k]=await upload('merchant-documents',shop);
+await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',files:{...files,identity:files.cnpj}},400);
+await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',files});
+const m=await store();
+assert.equal(m.document_status,'in_review');
+await send('POST','/admin/merchants/'+m.id+'/decision',admin,{status:'approved',notes:'',revision:m.document_revision});
+assert.equal((await store()).document_status,'approved');
+await send('POST','/courier/me/documents',courier,{doc_type:'cnh',storage_path:'bad',cnh_expires_at:'2000-01-01'},400);
+await send('PATCH','/me',courier,{avatar_path:await upload('avatars',courier)});
+for(const doc_type of ['selfie','vehicle_document','cnh']){
+  const storage_path=await upload('courier-documents',courier);
+  await send('POST','/courier/me/documents',courier,{doc_type,storage_path,cnh_expires_at:doc_type==='cnh'?'2099-01-01':null},201);
+}
+await send('PUT','/courier/me/vehicle',courier,{brand:'Honda',model:'CG',year:2024,color:'Preta',plate:'ABC1A34'});
+await send('PUT','/courier/me/payout-info',courier,{key_type:'cpf',key:'52998224725',holder:'Conta Teste'});
+await send('POST','/courier/me/submit-for-review',courier,{});
+const c=(await send('GET','/courier/me',courier)).courier;
+await send('POST','/admin/couriers/'+c.id+'/decision',admin,{status:'approved'});
+assert.equal((await send('GET','/courier/me',courier)).courier.approval_status,'approved');
+const back={current:'1.3.0',previous:'1.1.1'};
+await send('POST','/admin/app-release/rollback',shop,back,403);
+await send('POST','/admin/app-release/rollback',admin,back);
+assert.equal(await publicVersion(),'1.1.1');
+assert.equal((await store()).document_status,'legacy');
+await send('POST','/admin/app-release/rollback',admin,back,409);
+console.log('Documentos e reversão OK');

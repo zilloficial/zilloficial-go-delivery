@@ -1,3 +1,4 @@
+import { MerchantDocuments } from './MerchantDocuments';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -22,7 +23,8 @@ function greeting() {
 
 export default function MerchantHome() {
   const { profile } = useAuth();
-  const { merchant, address, loading } = useMerchant();
+  const { merchant, address, loading, reload } = useMerchant();
+  const needsDocs = !!merchant?.document_status && !['legacy','approved'].includes(merchant.document_status);
   const { rows: today } = useMerchantDeliveries(startOfToday(), 200);
   const { rows: recent } = useMerchantDeliveries(undefined, 6);
   const [params, setParams] = useSearchParams();
@@ -67,6 +69,7 @@ export default function MerchantHome() {
       </header>
 
       <main className="mx-auto max-w-xl px-5 pb-32">
+        {merchant && needsDocs && <MerchantDocuments shop={merchant} hasAddress={!!address} reload={reload} />}
         <div className="relative overflow-hidden rounded-[2rem]">
           {address ? (
             <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} fit={false} className="h-[300px]"
@@ -85,7 +88,7 @@ export default function MerchantHome() {
         </div>
 
         <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3">
-          <Button size="lg" block className="h-16 rounded-3xl text-lg" disabled={!address} onClick={() => setOpen(true)}>
+          <Button size="lg" block className="h-16 rounded-3xl text-lg" disabled={!address || needsDocs} onClick={() => setOpen(true)}>
             <Bike className="h-6 w-6" /> Chamar motoboy
           </Button>
         </motion.div>
@@ -128,8 +131,8 @@ export default function MerchantHome() {
         {!address && !loading && <div className="mt-4"><Alert>Sem endereço de coleta não é possível solicitar entregas.</Alert></div>}
       </main>
 
-      {merchant && address && <RequestDeliverySheet open={open} onClose={() => setOpen(false)} merchant={merchant} address={address} phone={profile?.phone ?? null} />}
-      <BottomNav items={merchantNav} action={{ to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
+      {!needsDocs && merchant && address && <RequestDeliverySheet open={open} onClose={() => setOpen(false)} merchant={merchant} address={address} phone={profile?.phone ?? null} />}
+      <BottomNav items={merchantNav} action={needsDocs ? undefined : { to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
     </div>
   );
 }

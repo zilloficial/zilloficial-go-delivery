@@ -107,7 +107,7 @@ export default function CourierHome() {
   }, [offers.length]);
 
   if (loading || !courier) return <FullScreenLoader />;
-  if (courier.approval_status !== 'approved') return <Navigate to="/entregador/cadastro" replace />;
+  if (!activeId && courier.approval_status !== 'approved') return <Navigate to="/entregador/cadastro" replace />;
 
   const toggle = async () => {
     setBusy(true); setMsg(null);

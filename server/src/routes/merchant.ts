@@ -5,7 +5,42 @@ import { one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { digits, pagination, parseBody } from './helpers';
 
+export function isValidCNPJ(v: string): boolean {
+  const c = digits(v);
+  if (c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
+  const calc = (len: number) => {
+    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const sum = w.reduce((acc, wi, i) => acc + Number(c[i]) * wi, 0);
+    const r = sum % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return calc(12) === Number(c[12]) && calc(13) === Number(c[13]);
+}
+
 export function merchantRoutes(app: FastifyInstance): void {
+  app.post('/merchant/me/documents', { preHandler: requireAuth('merchant') }, async req => {
+    const uid=req.user!.id;
+    const b=parseBody(z.object({
+      cnpj:z.string().regex(/^\d{14}$/).refine(isValidCNPJ),
+      files:z.object({registration:z.string(),cnpj:z.string(),address:z.string(),identity:z.string()})
+    }),req);
+    await tx(uid,async db=>{
+      if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('pending','rejected') for update",[uid]))
+        throw new ApiError(409,'not_editable','Cadastro já enviado.');
+      if (!await one(db,'select 1 from public.merchant_addresses where merchant_id=$1 and is_default',[uid]))
+        throw new ApiError(400,'missing_address','Cadastre o endereço de coleta.');
+      const paths=Object.values(b.files);
+      const owned=await query(db,"select path from public.files where bucket='merchant-documents' and owner_id=$1 and path=any($2::text[])",[uid,paths]);
+      if (owned.length!==4) throw new ApiError(400,'missing_documents','Envie os quatro documentos em arquivos separados.');
+      await query(db,'update public.merchants set cnpj=$2 where id=$1',[uid,b.cnpj]);
+      await query(db,'delete from public.merchant_documents where merchant_id=$1',[uid]);
+      for (const [type,path] of Object.entries(b.files))
+        await query(db,'insert into public.merchant_documents(merchant_id,doc_type,storage_path) values ($1,$2,$3)',[uid,type,path]);
+      await query(db,"update public.merchants set document_status='in_review',document_revision=gen_random_uuid(),document_notes=null where id=$1",[uid]);
+    });
+    return {ok:true};
+  });
+
   app.get('/merchant/me', { preHandler: requireAuth('merchant') }, async (req) => {
     const uid = req.user!.id;
     return tx(uid, async (db) => {

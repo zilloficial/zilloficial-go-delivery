@@ -55,18 +55,20 @@ export default function Releases() {
       </>}
     </div>
     <SplashEditor />
+    <SplashEditor shop />
   </AdminPage>;
 }
 
 const labels = { mobile: 'Celular', tablet: 'Tablet', desktop: 'Desktop' };
 type Slot = keyof typeof labels;
 type Images = Record<Slot, string | null>;
-function SplashEditor() {
+function SplashEditor({shop=false}:{shop?:boolean}) {
+  const screen=shop?'merchant-entry':'splash';
   const [images, setImages] = useState<Images>();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => {
-    apiGet<{ images: Partial<Images> }>('/public/splash', { auth: false })
+    apiGet<{ images: Partial<Images> }>('/public/'+screen, { auth: false })
       .then(r => setImages({ mobile: null, tablet: null, desktop: null, ...r.images }))
       .catch(() => setMsg('Falha ao carregar as imagens. Reabra o painel.'));
   }, []);
@@ -80,14 +82,15 @@ function SplashEditor() {
         setImages({ ...images, [slot]: path });
         setMsg('Confira a prévia antes de atualizar.');
       } else {
-        await apiPost('/admin/splash', images);
+        await apiPost('/admin/'+screen, images);
         setMsg('Imagens publicadas para a próxima abertura do app.');
       }
     } catch (e) { setMsg(e instanceof Error ? e.message : 'Falha ao atualizar imagens.'); }
     finally { setBusy(false); }
   }
   return <section className="card mt-6 space-y-4 p-5">
-    <h2 className="text-xl font-bold">Imagens de abertura</h2>
+    <h2 className="text-xl font-bold">{shop?'Entrada do lojista':'Abertura geral'}</h2>
+    {shop && <p className="text-sm">Aparece no acesso de lojistas e na abertura de uma loja conectada. Sem imagem própria, a abertura usa a arte geral.</p>}
     <p className="text-sm">Use JPG, PNG ou WebP. A atualização das imagens é independente da publicação do código.</p>
     {images && <fieldset disabled={busy} className="grid gap-4 md:grid-cols-3">
       {(Object.keys(labels) as Slot[]).map(slot => {
@@ -104,6 +107,6 @@ function SplashEditor() {
       })}
     </fieldset>}
     <p role="status" className="text-sm">{msg}</p>
-    <button disabled={!images || busy} onClick={() => change()} className="rounded-xl bg-brand-orange px-5 py-3 font-bold text-white disabled:opacity-50">Atualizar imagens</button>
+    <button disabled={!images || busy} onClick={() => change()} className="rounded-xl bg-brand-orange px-5 py-3 font-bold text-white disabled:opacity-50">{shop?'Atualizar entrada do lojista':'Atualizar imagens'}</button>
   </section>;
 }

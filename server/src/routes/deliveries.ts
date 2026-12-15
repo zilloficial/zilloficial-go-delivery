@@ -70,6 +70,8 @@ export function deliveryRoutes(app: FastifyInstance): void {
       throw new ApiError(400, 'invalid_points', 'Pontos de coleta/entrega inválidos.');
     }
     const settings = await tx(uid, async (db) => {
+      if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('legacy','approved')",[uid]))
+        throw new ApiError(403,'merchant_documents','Aguarde a aprovação dos documentos da loja.');
       await query(db, `select public.require_role('merchant')`); // conta bloqueada não opera
       if (!(await hitRateLimit(db, `quote:${uid}`, 30))) {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
@@ -110,6 +112,8 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const b = parseBody(CreateBody, req);
 
     const prepared = await tx(uid, async (db) => {
+      if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('legacy','approved') for update",[uid]))
+        throw new ApiError(403,'merchant_documents','Aguarde a aprovação dos documentos da loja.');
       if (!(await hitRateLimit(db, `create-delivery:${uid}`, 10))) {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
       }

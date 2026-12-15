@@ -158,6 +158,27 @@ export function adminRoutes(app: FastifyInstance): void {
     return { images };
   });
 
+  app.get('/public/merchant-entry', async (_, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return (await tx(null, db => one(db, 'select images from public.go_merchant_entry'))) ?? { images: {} };
+  });
+
+  app.post('/admin/merchant-entry', admin, async req => {
+    await requirePublisher(req);
+    const path = z.string().min(1).max(512).nullable();
+    const images = z.object({ mobile: path, tablet: path, desktop: path }).parse(req.body);
+    await adminTx(req, null, async db => {
+      for (const file of Object.values(images)) {
+        if (file && !await one(db, "select id from public.files where bucket='splash' and path=$1 and mime in ('image/jpeg','image/png','image/webp')", [file]))
+          throw new ApiError(400, 'invalid_image', 'Imagem inválida.');
+      }
+      await query(db, `insert into public.go_merchant_entry(images, updated_by) values ($1::jsonb, $2)
+        on conflict (singleton) do update set images=excluded.images, updated_by=excluded.updated_by, updated_at=now()`,
+        [JSON.stringify(images), req.user!.id]);
+    });
+    return { images };
+  });
+
   app.get('/admin/releases', admin, async (req, reply) => {
     await requirePublisher(req);
     reply.header('Cache-Control', 'no-store');
@@ -274,7 +295,7 @@ export function adminRoutes(app: FastifyInstance): void {
     const id = uuidParam(req);
     return { documents: await adminTx(req, 'couriers', (db) => query(db,
       `select doc_type, storage_path, cnh_expires_at, status, created_at from public.courier_documents
-       where courier_id = $1 order by created_at desc`, [id])) };
+       where courier_id = $1 and (new_review or not public.go_documents_live()) order by created_at desc`, [id])) };
   });
 
   app.post('/admin/couriers/:id/decision', admin, async (req) => {
@@ -285,9 +306,27 @@ export function adminRoutes(app: FastifyInstance): void {
   });
 
   // ------------------------------------------------------------ lojistas
+  app.get('/admin/merchants/:id/documents',admin,async req=>({
+    documents:await adminTx(req,'merchants',db=>query(db,'select doc_type,storage_path from public.merchant_documents where merchant_id=$1',[uuidParam(req)]))
+  }));
+  app.post('/admin/merchants/:id/decision',admin,async req=>{
+    const id=uuidParam(req);
+    const b=parseBody(z.object({status:z.enum(['approved','rejected']),notes:z.string().trim().max(300),revision:z.string().uuid()}),req);
+    if (b.status==='rejected' && b.notes.length<3) throw new ApiError(400,'invalid_body','Explique o que corrigir.');
+    await adminTx(req,'merchants',async db=>{
+      const row=await one(db,`update public.merchants set document_status=$2,document_notes=$3
+        where id=$1 and document_status='in_review' and document_revision=$4 and cnpj is not null
+        and exists(select 1 from public.merchant_addresses where merchant_id=$1 and is_default)
+        and (select count(*) from public.merchant_documents where merchant_id=$1)=4 returning id`,[id,b.status,b.notes||null,b.revision]);
+      if (!row) throw new ApiError(409,'invalid_review','Cadastro alterado ou incompleto. Atualize a lista.');
+      await query(db,"select public.audit('merchant.documents','merchants',$1,$2::jsonb)",[id,JSON.stringify(b)]);
+    });
+    return {ok:true};
+  });
+
   app.get('/admin/merchants', admin, async (req) => ({
     merchants: await adminTx(req, 'merchants', (db) => query(db,
-      `select m.id, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
+      `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
            'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses

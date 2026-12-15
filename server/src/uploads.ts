@@ -19,6 +19,11 @@ export const BUCKETS: Record<string, BucketConfig> = {
   splash: { maxBytes: 8 * 1024 * 1024, mimeTypes: ['image/jpeg','image/png','image/webp'], publicRead:true },
   avatars: { maxBytes: 5 * 1024 * 1024, mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], publicRead: false },
   'merchant-logos': { maxBytes: 2 * 1024 * 1024, mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], publicRead: true },
+  'merchant-documents': {
+    maxBytes: 10 * 1024 * 1024,
+    mimeTypes: ['image/jpeg','image/png','image/webp','application/pdf'],
+    publicRead: false,
+  },
   'courier-documents': {
     maxBytes: 10 * 1024 * 1024,
     mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],

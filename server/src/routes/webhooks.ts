@@ -101,9 +101,11 @@ export function webhookRoutes(app: FastifyInstance): void {
     if (!['approved', 'rejected', 'in_review'].includes(r.result)) {
       throw new ApiError(400, 'invalid_result', 'Resultado inválido.');
     }
-    await tx(null, (db) =>
-      query(db, 'select public.set_courier_approval($1, $2::public.approval_status, $3, $4, $5)',
-        [r.courier_id, r.result, r.reason ?? null, 'external', r.reference]));
+    await tx(null, async db => {
+      if (!r.reference || !await one(db,"select id from public.couriers where id=$1 and verification_reference=$2 and approval_status='in_review' for update",[r.courier_id,r.reference])) return;
+      await query(db, 'select public.set_courier_approval($1, $2::public.approval_status, $3, $4, $5)',
+        [r.courier_id, r.result, r.reason ?? null, 'external', r.reference]);
+    });
     return { ok: true };
   });
 }

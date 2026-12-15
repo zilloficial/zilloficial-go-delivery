@@ -9,7 +9,7 @@ import { pagination, parseBody, uuidParam } from './helpers';
 
 /** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
 async function assertEditable(db: Parameters<Parameters<typeof tx>[1]>[0], uid: string): Promise<void> {
-  const c = await one<{ approval_status: string }>(db, 'select approval_status from public.couriers where id = $1', [uid]);
+  const c = await one<{ approval_status: string }>(db, 'select approval_status from public.couriers where id = $1 for update', [uid]);
   if (!c || !['pending', 'rejected'].includes(c.approval_status)) {
     throw new ApiError(403, 'forbidden_role', 'Cadastro em análise ou aprovado não pode ser alterado por aqui.');
   }
@@ -19,6 +19,8 @@ export function courierRoutes(app: FastifyInstance): void {
   app.get('/courier/me', { preHandler: requireAuth('courier') }, async (req) => {
     const uid = req.user!.id;
     return tx(uid, async (db) => {
+      await query(db,`update public.couriers set approval_status='pending',is_online=false,verification_reference=null
+        where id=$1 and approval_status in ('approved','in_review') and public.go_documents_live() and not public.courier_has_valid_cnh(id)`,[uid]);
       const profile = await one(db, 'select * from public.profiles where id = $1', [uid]);
       const courier = await one(db, 'select * from public.couriers where id = $1', [uid]);
       const vehicle = await one(db, 'select * from public.courier_vehicles where courier_id = $1', [uid]);
@@ -66,7 +68,7 @@ export function courierRoutes(app: FastifyInstance): void {
   app.get('/courier/me/documents', { preHandler: requireAuth('courier') }, async (req) => {
     const documents = await tx(req.user!.id, (db) =>
       query<{ storage_path: string }>(db,
-        'select * from public.courier_documents where courier_id = $1 order by created_at desc', [req.user!.id]));
+        'select * from public.courier_documents where courier_id = $1 and (new_review or not public.go_documents_live()) order by created_at desc', [req.user!.id]));
     return {
       documents: documents.map((d) => ({ ...d, url: fileUrl('courier-documents', d.storage_path, true) })),
     };
@@ -76,24 +78,31 @@ export function courierRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       doc_type: z.enum(['cnh', 'vehicle_document', 'selfie']),
       storage_path: z.string().max(300),
-      cnh_expires_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      cnh_expires_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     }), req);
-    if (b.doc_type === 'cnh' && !b.cnh_expires_at) {
-      throw new ApiError(400, 'invalid_body', 'Informe a validade da CNH.');
+    if (b.doc_type === 'cnh' && (!b.cnh_expires_at || !Number.isFinite(Date.parse(b.cnh_expires_at)) ||
+      new Date(b.cnh_expires_at).toISOString().slice(0,10) !== b.cnh_expires_at ||
+      b.cnh_expires_at < new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Cuiaba'}).format(new Date()))) {
+      throw new ApiError(400, 'invalid_body', 'Informe uma data válida. A CNH não pode estar vencida.');
     }
     const document = await tx(req.user!.id, async (db) => {
       await assertEditable(db, req.user!.id);
       if (!b.storage_path.startsWith(`${req.user!.id}/`)) {
         throw new ApiError(400, 'invalid_path', 'Documento inválido.');
       }
-      const file = await one(db,
-        `select id from public.files where bucket = 'courier-documents' and path = $1 and owner_id = $2`,
+      const file = await one<{mime:string}>(db,
+        `select mime from public.files where bucket = 'courier-documents' and path = $1 and owner_id = $2`,
         [b.storage_path, req.user!.id]);
       if (!file) throw new ApiError(400, 'proof_not_uploaded', 'O arquivo ainda não terminou de enviar.');
+      if (b.doc_type==='selfie' && !file.mime.startsWith('image/'))
+        throw new ApiError(400,'invalid_body','A selfie com a CNH deve ser uma foto.');
+      if (await one(db,'select 1 from public.courier_documents where courier_id=$1 and doc_type<>$2 and storage_path=$3',[req.user!.id,b.doc_type,b.storage_path]))
+        throw new ApiError(400,'invalid_body','Envie arquivos diferentes para cada documento.');
+      await query(db,'delete from public.courier_documents where courier_id=$1 and doc_type=$2 and new_review=public.go_documents_live()',[req.user!.id,b.doc_type]);
       return one(db,
         `insert into public.courier_documents(courier_id, doc_type, storage_path, cnh_expires_at)
          values ($1, $2, $3, $4) returning *`,
-        [req.user!.id, b.doc_type, b.storage_path, b.cnh_expires_at ?? null]);
+        [req.user!.id, b.doc_type, b.storage_path, b.doc_type==="cnh" ? b.cnh_expires_at : null]);
     });
     return reply.code(201).send({ document });
   });
@@ -122,7 +131,7 @@ export function courierRoutes(app: FastifyInstance): void {
       const profile = await one<{ full_name: string; cpf: string | null; birth_date: string | null }>(
         db, 'select full_name, cpf, birth_date from public.profiles where id = $1', [uid]);
       const docs = await query<{ doc_type: string; storage_path: string }>(
-        db, 'select doc_type, storage_path from public.courier_documents where courier_id = $1 order by created_at', [uid]);
+        db, 'select doc_type, storage_path from public.courier_documents where courier_id = $1 and (new_review or not public.go_documents_live()) order by created_at', [uid]);
       const files: Record<string, string> = {};
       for (const d of docs) {
         // URL com token HMAC de 1 h (substitui a URL assinada do Storage)
@@ -204,8 +213,11 @@ export function courierRoutes(app: FastifyInstance): void {
 
   app.post('/courier/offers/:id/accept', { preHandler: requireAuth('courier') }, async (req) => {
     const offerId = uuidParam(req);
-    const row = await tx(req.user!.id, (db) =>
-      one<{ delivery_id: string }>(db, 'select public.accept_delivery_offer($1) as delivery_id', [offerId]));
+    const row = await tx(req.user!.id, async db => {
+      if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
+        throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');
+      return one<{ delivery_id: string }>(db, 'select public.accept_delivery_offer($1) as delivery_id', [offerId]);
+    });
     return { delivery_id: row?.delivery_id };
   });
 
