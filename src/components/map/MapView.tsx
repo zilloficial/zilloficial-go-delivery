@@ -11,6 +11,7 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import { Bike, MapPinOff, Navigation, Store, MapPin } from 'lucide-react';
 import { decodePolyline, haversine, type LatLng } from '@/lib/geo';
 import { cn } from '@/lib/cn';
+import { resolveMapStyle } from './basemapStyle';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -18,7 +19,7 @@ export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-availabl
 export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void }
 export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
 
-const STYLE_URL = (import.meta.env.VITE_MAP_STYLE_URL as string | undefined) || 'https://tiles.openfreemap.org/styles/liberty';
+const MAP_STYLE = resolveMapStyle(import.meta.env.VITE_MAP_STYLE_URL as string | undefined);
 const OSRM_URL = (import.meta.env.VITE_OSRM_URL as string | undefined) || 'https://router.project-osrm.org/route/v1';
 const ORANGE = '#FF5A00';
 
@@ -119,7 +120,7 @@ export function MapView({
     try {
       m = new maplibregl.Map({
         container: containerRef.current,
-        style: STYLE_URL,
+        style: MAP_STYLE,
         center: [centerRef.current.lng, centerRef.current.lat],
         zoom,
         attributionControl: { compact: true },
@@ -142,9 +143,18 @@ export function MapView({
       const c = m.getCenter();
       onCenterRef.current?.({ lat: c.lat, lng: c.lng });
     });
+    // Se o container nasceu sem tamanho (card ainda montando, aba oculta),
+    // o canvas fica com tamanho errado e nada desenha. Redimensiona sempre
+    // que o container mudar de tamanho.
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => m.resize())
+      : null;
+    resizeObserver?.observe(containerRef.current);
+    requestAnimationFrame(() => m.resize());
     const markersMap = markersRef.current;
     return () => {
       window.clearTimeout(failTimer);
+      resizeObserver?.disconnect();
       markersMap.forEach(({ marker, root }) => { marker.remove(); root.unmount(); });
       markersMap.clear();
       directionsRef.current?.destroy();
