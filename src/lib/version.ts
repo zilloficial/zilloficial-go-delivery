@@ -7,10 +7,13 @@
  * (Admin › Versão do app) e só libera aos usuários ao clicar em
  * "Publicar versão". Enquanto não publica, ninguém é avisado para
  * atualizar e funcionalidades atrás de isFeatureReleased ficam ocultas
- * para lojistas/motoboys (a equipe admin vê em preview).
+ * para lojistas/motoboys — e também para o Super Admin, até ele ligar o
+ * modo Prévia (Admin › Versão do app › "Ver prévia", só na conta dele).
  *
- * Para lançar uma versão nova: suba a versão no package.json, faça o
- * deploy, confira logado como admin e publique a mesma versão no painel.
+ * Para marcar uma mudança nova para prévia: envolva o trecho novo com
+ * useFeatureReleased('<próxima versão>') (ex.: '1.4.0'), suba a versão no
+ * package.json, faça o deploy, confira em "Ver prévia" e só então clique
+ * em "Atualizar" no painel para publicar para todos.
  */
 
 export const APP_VERSION: string =
@@ -57,8 +60,8 @@ export const isNewerVersion = (candidate: string, current: string): boolean =>
 
 /**
  * Feature-flag por versão: true quando a versão publicada já alcançou
- * `minVersion`. Com `preview` (equipe admin conferindo antes de publicar),
- * sempre true. Uso: const { released } = useFeatureReleased('1.2.0');
+ * `minVersion`. Com `preview` (Super Admin em modo Prévia), sempre true.
+ * Uso: const mostrarNovo = useFeatureReleased('1.4.0');
  */
 export function isFeatureReleased(
   minVersion: string,

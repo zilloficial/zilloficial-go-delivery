@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiGet, isConfigured } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
-import { isFeatureReleased, pendingUpdateCount, shouldNotifyUpdate } from '@/lib/version';
+import {
+  BUILD_ID, hasUpdateAvailable, isFeatureReleased, pendingUpdateCount, shouldNotifyUpdate,
+} from '@/lib/version';
+import {
+  PREVIEW_EVENT, clearPreview, isPreviewFor, readPreview, writePreview, type PreviewState,
+} from '@/lib/preview';
 
 export interface PublishedVersion {
   version: string;
@@ -51,14 +56,47 @@ export function usePublishedVersion(): PublishedVersion | null {
 }
 
 /**
- * Feature-flag por versão para telas novas: só aparece para lojista/motoboy
- * depois que o dono publica a versão no painel; a equipe admin vê antes
- * (preview). Ex.: const mostrarNovo = useFeatureReleased('1.2.0');
+ * Modo Prévia do Super Admin (Admin › Versão do app › "Ver prévia"):
+ * ligado só na conta dele e neste aparelho/build, libera as feature flags
+ * só para ele conferir as mudanças antes de publicar. Sem prévia, ele vê
+ * o app como usuário comum. Publicou (nada mais aguardando), desliga só.
+ * Usuário comum nunca entra: a flag é amarrada ao id da conta que ligou.
  */
-export function useFeatureReleased(minVersion: string): boolean {
+export function usePreviewMode() {
   const { profile } = useAuth();
   const published = usePublishedVersion();
-  return isFeatureReleased(minVersion, published?.version, profile?.role === 'admin');
+  const [state, setState] = useState<PreviewState | null>(readPreview);
+  useEffect(() => {
+    const sync = () => setState(readPreview());
+    window.addEventListener(PREVIEW_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener(PREVIEW_EVENT, sync); window.removeEventListener('storage', sync); };
+  }, []);
+  const active = profile?.role === 'admin' && isPreviewFor(state, profile.id, BUILD_ID);
+  useEffect(() => {
+    // Publicou: o build atual virou o publicado, prévia não faz mais sentido.
+    if (active && published && !hasUpdateAvailable(published)) clearPreview();
+  }, [active, published]);
+  const enable = useCallback(() => {
+    if (profile?.role === 'admin') writePreview({ userId: profile.id, buildId: BUILD_ID });
+  }, [profile]);
+  const disable = useCallback(() => clearPreview(), []);
+  return { active, enable, disable };
+}
+
+/**
+ * Feature-flag por versão para telas novas: só aparece para lojista/motoboy
+ * depois que o dono publica a versão no painel. Antes disso, só o Super
+ * Admin em modo Prévia enxerga. Para marcar uma mudança nova para prévia,
+ * envolva o trecho novo com a próxima versão:
+ *   const mostrarNovo = useFeatureReleased('1.4.0');
+ *   {mostrarNovo ? <TelaNova /> : <TelaAtual />}
+ * suba a versão no package.json, faça o deploy e confira em "Ver prévia".
+ */
+export function useFeatureReleased(minVersion: string): boolean {
+  const published = usePublishedVersion();
+  const { active: preview } = usePreviewMode();
+  return isFeatureReleased(minVersion, published?.version, preview);
 }
 
 const APPLIED_SEQ_KEY = 'go-delivery.applied-seq';
