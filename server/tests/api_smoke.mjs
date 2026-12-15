@@ -323,5 +323,16 @@ ok(r.status === 409 && r.data.error === 'no_update_available', 'mesmo build: cli
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-b' }, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.3.2' && r.data.release.published_build_id === 'build-b', 'próximo deploy publica de novo subindo o número (1.3.2)', r);
 
+// ---- assinatura de push (web-push/VAPID): grava, atualiza e remove
+const sub = { endpoint: 'https://push.example.test/sub/abc', p256dh: 'chave-p256dh-teste', auth: 'auth-teste' };
+r = await call('POST', '/push-subscriptions', sub);
+ok(r.status === 401, 'assinatura de push sem login é recusada', r);
+r = await call('POST', '/push-subscriptions', sub, shop);
+ok(r.status === 201, 'lojista registra assinatura de push do aparelho', r);
+r = await call('POST', '/push-subscriptions', { ...sub, auth: 'auth-nova' }, shop);
+ok(r.status === 201, 'mesmo aparelho renova a assinatura sem duplicar', r);
+r = await call('DELETE', '/push-subscriptions', { endpoint: sub.endpoint }, shop);
+ok(r.status === 200, 'assinatura de push removida', r);
+
 console.log(failures ? `\n${failures} falha(s)` : '\n✔ API do painel OK');
 process.exit(failures ? 1 : 0);

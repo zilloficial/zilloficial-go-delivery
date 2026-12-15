@@ -26,7 +26,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:db": "bash tests/run.sh",
     "test:api": "node tests/api_smoke.mjs",
-    "test:unit": "npm run build && node --test tests/version_test.mjs"
+    "test:unit": "npm run build && node --test tests/version_test.mjs",
+    "vapid": "node scripts/generate-vapid.mjs"
   },
   "type": "commonjs",
   "version": "1.3.0"

@@ -8,23 +8,48 @@ function urlBase64ToUint8Array(base64: string) {
 
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-/** Pede permissão e registra a inscrição de push do dispositivo no banco. */
+/** Permissão é pedida UMA vez neste aparelho: a marca fica para sempre,
+ *  aceitando ou recusando. Depois só o botão discreto no Perfil. */
+const PUSH_ASKED_KEY = 'go-push-asked';
+export const pushAlreadyAsked = () => { try { return localStorage.getItem(PUSH_ASKED_KEY) === '1'; } catch { return false; } };
+export const markPushAsked = () => { try { localStorage.setItem(PUSH_ASKED_KEY, '1'); } catch { /* sem storage */ } };
+export const pushPermission = (): NotificationPermission | 'unsupported' =>
+  pushSupported() ? Notification.permission : 'unsupported';
+
+async function registerSubscription(vapidPublicKey: string): Promise<boolean> {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  // Chave VAPID trocada no servidor: a inscrição antiga não recebe mais nada.
+  const currentKey = sub?.options.applicationServerKey;
+  if (sub && currentKey) {
+    const wanted = urlBase64ToUint8Array(vapidPublicKey);
+    const same = currentKey.byteLength === wanted.byteLength &&
+      new Uint8Array(currentKey).every((b, i) => b === wanted[i]);
+    if (!same) { await sub.unsubscribe().catch(() => false); sub = null; }
+  }
+  sub ??= await reg.pushManager.subscribe({
+    userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+  });
+  const j = sub.toJSON();
+  await apiPost('/push-subscriptions', {
+    endpoint: j.endpoint!, p256dh: j.keys!.p256dh, auth: j.keys!.auth, user_agent: navigator.userAgent.slice(0, 200),
+  });
+  return true;
+}
+
+/** Pede permissão (uma vez) e registra a inscrição deste aparelho. */
 export async function enablePush(vapidPublicKey: string): Promise<boolean> {
   if (!pushSupported()) return false;
+  markPushAsked();
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return false;
-  const reg = await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) }));
-  const j = sub.toJSON();
-  try {
-    await apiPost('/push-subscriptions', {
-      endpoint: j.endpoint!, p256dh: j.keys!.p256dh, auth: j.keys!.auth, user_agent: navigator.userAgent.slice(0, 200),
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  try { return await registerSubscription(vapidPublicKey); } catch { return false; }
+}
+
+/** Já aceitou antes: renova a inscrição em silêncio, sem pedir de novo. */
+export async function syncPushSubscription(vapidPublicKey: string): Promise<void> {
+  if (pushPermission() !== 'granted') return;
+  try { await registerSubscription(vapidPublicKey); } catch { /* tenta na próxima abertura */ }
 }
 
 /** Alerta sonoro + vibração para nova oferta (somente se suportado/permitido). */

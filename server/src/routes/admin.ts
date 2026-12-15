@@ -391,6 +391,10 @@ export function adminRoutes(app: FastifyInstance): void {
         and (select count(*) from public.merchant_documents where merchant_id=$1)=4 returning id`,[id,b.status,b.notes||null,b.revision]);
       if (!row) throw new ApiError(409,'invalid_review','Cadastro alterado ou incompleto. Atualize a lista.');
       await query(db,"select public.audit('merchant.documents','merchants',$1,$2::jsonb)",[id,JSON.stringify(b)]);
+      await query(db,"select public.notify_user($1,'account_update',$2,$3)",
+        [id,
+         b.status==='approved' ? 'Cadastro aprovado!' : 'Cadastro não aprovado',
+         b.status==='approved' ? 'Sua loja já pode chamar entregadores pelo GO Delivery.' : (b.notes || 'Revise seus documentos e envie novamente.')]);
     });
     return {ok:true};
   });

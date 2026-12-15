@@ -3,7 +3,7 @@
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
  */
-const VERSION = 'go-v1';
+const VERSION = 'go-v2';
 const SHELL = ['/offline.html', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
@@ -60,9 +60,9 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const d = e.notification.data || {};
   const id = d.data && d.data.delivery_id;
-  let url = '/app';
-  if (d.type === 'new_offer') url = '/entregador';
-  else if (id && String(d.type || '').startsWith('delivery_')) url = `/app?entrega=${id}`;
+  let url = typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/app';
+  if (url === '/app' && d.type === 'new_offer') url = '/entregador';
+  else if (url === '/app' && id && String(d.type || '').startsWith('delivery_')) url = `/app?entrega=${id}`;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) { if ('focus' in c) { c.navigate(url); return c.focus(); } }
     return self.clients.openWindow(url);
