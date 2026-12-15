@@ -120,11 +120,19 @@ async function rawFetch(path: string, opts: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = { ...deviceHeaders };
   if (!opts.formData) headers['Content-Type'] = 'application/json';
   if (opts.auth !== false) Object.assign(headers, authHeader());
-  return fetch(`${apiUrl}${path}`, {
-    method: opts.method ?? (opts.body !== undefined || opts.formData ? 'POST' : 'GET'),
-    headers,
-    body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
-  });
+  try {
+    return await fetch(`${apiUrl}${path}`, {
+      method: opts.method ?? (opts.body !== undefined || opts.formData ? 'POST' : 'GET'),
+      headers,
+      body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+      // Sem isto, uma consulta lenta (ex.: GitHub em Código e abertura)
+      // ficava pendurada até o proxy derrubar e o navegador mostrar o
+      // erro cru "Failed to fetch" na tela.
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    throw new ApiError('network_error', 'Não foi possível falar com o servidor agora. Confira a conexão e tente de novo.', 0);
+  }
 }
 
 async function toApiError(res: Response): Promise<ApiError> {
@@ -162,10 +170,12 @@ export function fileUrl(bucket: string, path: string): string {
 /** Baixa um arquivo privado com Bearer e devolve uma blob URL (revogar ao descartar). */
 export async function fetchPrivateFileUrl(bucket: string, path: string): Promise<string> {
   const url = fileUrl(bucket, path);
-  let res = await fetch(url, { headers: { ...deviceHeaders, ...authHeader() } });
-  if (res.status === 401 && getRefreshToken() && (await refreshTokens())) {
-    res = await fetch(url, { headers: { ...deviceHeaders, ...authHeader() } });
-  }
+  const get = async () => {
+    try { return await fetch(url, { headers: { ...deviceHeaders, ...authHeader() }, signal: AbortSignal.timeout(25_000) }); }
+    catch { throw new ApiError('network_error', 'Não foi possível falar com o servidor agora. Confira a conexão e tente de novo.', 0); }
+  };
+  let res = await get();
+  if (res.status === 401 && getRefreshToken() && (await refreshTokens())) res = await get();
   if (!res.ok) throw await toApiError(res);
   return URL.createObjectURL(await res.blob());
 }

@@ -5,6 +5,7 @@ describe('recuperação de tela branca', () => {
   it('reconhece erro de chunk antigo após deploy', () => {
     expect(isChunkLoadError(new Error('Failed to fetch dynamically imported module: https://x/assets/Admin-abc.js'))).toBe(true);
     expect(isChunkLoadError(new Error('Loading chunk 42 failed'))).toBe(true);
+    expect(isChunkLoadError(new Error('Rendered more hooks than during the previous render'))).toBe(true);
     expect(isChunkLoadError(new TypeError('Cannot read properties of undefined'))).toBe(false);
   });
   it('recarrega uma vez e não entra em loop', () => {

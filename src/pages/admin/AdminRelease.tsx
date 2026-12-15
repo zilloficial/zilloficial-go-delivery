@@ -83,7 +83,10 @@ export function AdminRelease() {
               {state?.published_at
                 ? `Atualizada em ${dateTime(state.published_at)}${state.published_by_name ? ` por ${state.published_by_name}` : ''}.`
                 : 'Ainda sem registro de atualização.'}
-              {' '}Este painel está rodando a v{APP_VERSION}.
+              {' '}O código implantado é a base v{APP_VERSION}
+              {state?.published_version && state.published_version !== APP_VERSION
+                ? ` — o número dos usuários (v${state.published_version}) sobe sozinho a cada clique em Atualizar, então ele ficar à frente da base é normal e não quer dizer build velho.`
+                : '.'}
             </p>
             {!info?.is_superadmin ? <p>Somente o Super Admin pode publicar uma atualização.</p> : state && (state.update_available ?? hasUpdateAvailable(
               { version: state.published_version, build_id: state.published_build_id },

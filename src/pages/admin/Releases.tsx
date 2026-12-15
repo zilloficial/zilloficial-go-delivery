@@ -2,6 +2,7 @@ import { publicUrl, uploadFile } from '@/lib/storage';
 import { useEffect, useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAdmin } from '@/hooks/useAdmin';
+import { errorMessage } from '@/lib/errors';
 
 type Version = { base: string; head: string; total: number; ready: boolean; url: string;
   changes: { sha: string; message: string }[] };
@@ -26,7 +27,7 @@ export function CodeAndSplash() {
         setData(await apiGet<Version>('/admin/releases'));
       }
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Falha na consulta. Verifique a versão aprovada.');
+      setNotice(errorMessage(e));
     } finally { setBusy(false); }
   }
   useEffect(() => { if (allowed) void refresh(); }, [allowed]);
@@ -88,7 +89,7 @@ function SplashEditor({shop=false}:{shop?:boolean}) {
         await apiPost('/admin/'+screen, images);
         setMsg('Imagens publicadas para a próxima abertura do app.');
       }
-    } catch (e) { setMsg(e instanceof Error ? e.message : 'Falha ao atualizar imagens.'); }
+    } catch (e) { setMsg(errorMessage(e)); }
     finally { setBusy(false); }
   }
   return <section className="card mt-6 space-y-4 p-5">

@@ -114,6 +114,7 @@ export default function CourierHome() {
   const nav = useNavigate();
   const { courier, vehicle, activeId, loading, reload } = useCourier();
   const net = useOnline();
+  const zones = useZones();
   const online = !!courier?.is_online;
   const tracking = useCourierTracking(online || !!activeId, !!activeId);
   const [stats, setStats] = useState<TodayStats | null>(null);
@@ -205,7 +206,6 @@ export default function CourierHome() {
     markers.push({ id: 'pickup', kind: 'store', position: { lat: offer.pickup_lat, lng: offer.pickup_lng } });
     markers.push({ id: 'drop', kind: 'dest', position: { lat: offer.dropoff_lat, lng: offer.dropoff_lng } });
   }
-  const zones = useZones();
   const connected = net && realtimeOk;
 
   return (
@@ -220,7 +220,7 @@ export default function CourierHome() {
         <div className="glass flex flex-1 items-center gap-3 rounded-2xl p-2 pr-4 shadow-soft">
           <Avatar url={avatarUrl} name={profile?.full_name} size={42} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold">Olá, {profile?.full_name.split(' ')[0]}</p>
+            <p className="truncate text-sm font-bold">Olá, {(profile?.full_name ?? 'Entregador').split(' ')[0]}</p>
             <p className="flex items-center gap-1.5 text-xs text-brand-muted">
               <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-black/25'}`} />
               {online ? 'Online' : 'Offline'} · Hoje <b className="text-brand-black">{brl(stats?.earnings_cents)}</b>

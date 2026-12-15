@@ -69,6 +69,13 @@ describe('cliente da API própria', () => {
     });
   });
 
+  it('falha de rede vira erro amigável, nunca "Failed to fetch" cru', async () => {
+    const api = await loadApi();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await expect(api.apiGet('/admin/releases')).rejects.toMatchObject({ code: 'network_error', status: 0 });
+    await expect(api.apiGet('/admin/releases')).rejects.not.toThrow('Failed to fetch');
+  });
+
   it('unwrapList aceita lista crua e embrulhada', async () => {
     const api = await loadApi();
     expect(api.unwrapList([1, 2], 'deliveries')).toEqual([1, 2]);

@@ -61,7 +61,7 @@ export default function MerchantHome() {
         <div className="flex items-center gap-3">
           <Avatar url={publicUrl('merchant-logos', merchant?.logo_path)} name={merchant?.trade_name ?? profile?.full_name} />
           <div>
-            <p className="text-xs text-brand-muted">{greeting()}, {profile?.full_name.split(' ')[0]}</p>
+            <p className="text-xs text-brand-muted">{greeting()}, {(profile?.full_name ?? '').split(' ')[0]}</p>
             <p className="font-display text-lg font-bold leading-tight">{merchant?.trade_name ?? '…'}</p>
           </div>
         </div>

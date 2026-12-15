@@ -19,8 +19,11 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error) {
     console.error('[go] erro de tela', error);
-    if (isChunkLoadError(error) && autoReloadOnce()) {
+    if (isChunkLoadError(error)) {
+      // Build antigo em cache: limpa e busca a versão nova sozinho.
+      // Só mostra "Algo travou" se a trava anti-loop barrar.
       this.setState({ reloading: true });
+      void autoReloadOnce().then((ok) => { if (!ok) this.setState({ reloading: false }); });
     }
   }
 
@@ -48,7 +51,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </p>
           {!reloading && (
             <div className="mt-5 flex flex-col gap-2">
-              <button type="button" onClick={() => window.location.reload()}
+              <button type="button" onClick={() => { this.setState({ reloading: true }); void autoReloadOnce(Date.now(), true); }}
                 className="h-12 rounded-2xl bg-go-gradient font-bold text-white">
                 Recarregar
               </button>
