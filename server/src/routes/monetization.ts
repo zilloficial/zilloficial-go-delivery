@@ -24,6 +24,7 @@ import {
   prepareRecharge, rechargeOptionsView,
 } from '../recharge';
 import { pagination, parseBody, uuidParam } from './helpers';
+import { adminPayoutsView, confirmManualPayout } from '../payouts';
 
 /**
  * API de monetização (contrato com o frontend):
@@ -405,6 +406,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
     infinitepay_enabled: z.boolean().optional(),
     infinitepay_recharges_enabled: z.boolean().optional(),
     infinitepay_subscription_enabled: z.boolean().optional(),
+    payout_close_weekday: z.number().int().min(0).max(6).optional(),
     reason: z.string().trim().max(300).optional(),
   });
 
@@ -1084,7 +1086,20 @@ export function monetizationRoutes(app: FastifyInstance): void {
       }
 
       const txCount = subPaymentsCount + rechargesCount;
+      const receivedRecharges = days.filter((r) => r.kind === 'recharge_fee')
+        .reduce((a, r) => a + num(r.inflow_cents), 0);
+      const receivedSubscriptions = days.filter((r) => r.kind === 'subscription')
+        .reduce((a, r) => a + num(r.inflow_cents), 0);
       const indicators = {
+        // Blocos simples da tela financeira (etapa B): dinheiro que entrou,
+        // a repassar, saldo dos lojistas, assinaturas e entregas.
+        received_recharges_cents: receivedRecharges,
+        received_subscriptions_cents: receivedSubscriptions,
+        received_total_cents: receivedRecharges + receivedSubscriptions,
+        payouts_due_cents: num(payouts?.pending_cents),
+        payouts_due_count: num(payouts?.pending_count),
+        courier_accumulating_cents: Math.max(0,
+          num(courierWallet?.payable_cents) - num(payouts?.pending_cents)),
         revenue_total_cents: revenueTotal,
         gross_revenue_cents: revenueTotal,
         subscription_revenue_cents: subscriptionRevenue,
@@ -1133,6 +1148,44 @@ export function monetizationRoutes(app: FastifyInstance): void {
         recharges_by_package: byPackage,
       };
     });
+  });
+
+  // ------------------------------------------------- repasses (admin)
+  // Repasse semanal manual: fecha o ciclo vencido, lista devido x
+  // acumulando por motoboy e confirma o Pix feito no app InfinitePay.
+  app.get('/admin/monetization/payouts', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, (db) => adminPayoutsView(db));
+  });
+
+  app.post('/admin/monetization/payouts/:id/confirm', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      note: z.string().trim().max(300).optional(),
+    }), req);
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `payout-confirm:${req.user!.id}`, 60);
+      return confirmManualPayout(db, id, req.user!.id, b.note ?? null);
+    });
+    return { ok: true, ...result };
+  });
+
+  app.put('/admin/monetization/payouts/config', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      payout_close_weekday: z.number().int().min(0).max(6),
+    }), req);
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `payout-config:${req.user!.id}`, 30);
+      const saved = await saveMonetizationConfig(db,
+        { payout_close_weekday: b.payout_close_weekday },
+        { actorId: req.user!.id, reason: 'Dia de fechamento do repasse semanal' });
+      return adminPayoutsView(db).then((view) => ({
+        ...view, payout_close_weekday: saved.config.payout_close_weekday,
+      }));
+    });
+    return result;
   });
 
   // ------------------------------------------------- assinaturas (admin)

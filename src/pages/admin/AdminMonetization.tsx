@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart,
-  Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
   Coins, Download, FileDown, FileSpreadsheet, History, Landmark, Pencil, Plus,
@@ -23,6 +22,7 @@ import {
   DistancePricingFields, formFromPricing, pricingFromForm, type DistancePricingForm,
 } from './DistancePricingFields';
 import { InfinitePayCard } from './InfinitePayCard';
+import { PayoutsTab } from './AdminPayouts';
 
 /* ------------------------------------------------------------------ utils */
 
@@ -233,51 +233,13 @@ function FilterBar({ f, setF }: { f: Filters; setF: (f: Filters) => void }) {
 
 /* ------------------------------------------------------------------ visão geral */
 
-const INDICATORS: { label: string; keys: string[]; kind: 'money' | 'number' | 'pct' }[] = [
-  { label: 'Receita total', keys: ['revenue_total_cents', 'total_revenue_cents', 'revenue_cents', 'gross_revenue_cents'], kind: 'money' },
-  { label: 'Receita de assinaturas', keys: ['subscription_revenue_cents', 'subscriptions_revenue_cents'], kind: 'money' },
-  { label: 'Receita de taxas de recarga', keys: ['recharge_fee_revenue_cents', 'recharge_fees_cents', 'fee_revenue_cents'], kind: 'money' },
-  { label: 'Receita de comissão', keys: ['commission_revenue_cents', 'commission_cents'], kind: 'money' },
-  { label: 'MRR (receita recorrente mensal)', keys: ['mrr_cents'], kind: 'money' },
-  { label: 'Volume transacionado', keys: ['volume_cents', 'transaction_volume_cents', 'gmv_cents'], kind: 'money' },
-  { label: 'Créditos vendidos', keys: ['credits_sold_cents', 'recharged_cents', 'recharges_cents'], kind: 'money' },
-  { label: 'Saldo de créditos dos lojistas', keys: ['merchant_balance_cents', 'credits_balance_cents', 'balance_cents'], kind: 'money' },
-  { label: 'Reservado em entregas', keys: ['reserved_cents', 'credits_reserved_cents'], kind: 'money' },
-  { label: 'Devido aos entregadores', keys: ['courier_payable_cents', 'owed_to_couriers_cents', 'courier_balance_cents'], kind: 'money' },
-  { label: 'Repasses feitos', keys: ['payouts_cents', 'payout_total_cents', 'paid_out_cents'], kind: 'money' },
-  { label: 'Assinaturas ativas', keys: ['active_subscriptions', 'subscriptions_active'], kind: 'number' },
-  { label: 'Assinaturas em período grátis', keys: ['trial_subscriptions', 'subscriptions_trial'], kind: 'number' },
-  { label: 'Assinaturas vencidas', keys: ['overdue_subscriptions', 'expired_subscriptions', 'delinquent_subscriptions'], kind: 'number' },
-  { label: 'Novas assinaturas', keys: ['new_subscriptions'], kind: 'number' },
-  { label: 'Cancelamentos', keys: ['cancelled_subscriptions', 'cancellations'], kind: 'number' },
-  { label: 'Churn', keys: ['churn_percent', 'churn_rate_percent', 'churn_rate'], kind: 'pct' },
-  { label: 'Ticket médio', keys: ['average_ticket_cents', 'avg_ticket_cents', 'ticket_medio_cents'], kind: 'money' },
-  { label: 'Entregas', keys: ['deliveries', 'deliveries_count', 'total_deliveries'], kind: 'number' },
-  { label: 'Tarifa média da entrega', keys: ['average_fare_cents', 'avg_fare_cents'], kind: 'money' },
-  { label: 'Inadimplência (valor)', keys: ['delinquency_cents', 'overdue_amount_cents'], kind: 'money' },
-  { label: 'Recargas', keys: ['recharges_count', 'recharges'], kind: 'number' },
-];
-
-const CHART_COLORS = ['#FF5A00', '#101010', '#FFB800', '#16a34a', '#dc2626', '#7c3aed', '#0891b2'];
-
-function ChartCard({ title, children, empty }: { title: string; children: ReactNode; empty?: boolean }) {
-  return (
-    <Card className="p-5">
-      <h3 className="font-display font-extrabold">{title}</h3>
-      {empty
-        ? <p className="mt-3 text-sm text-brand-muted">Sem dados da API para este gráfico no período.</p>
-        : <div className="mt-3 h-64">{children}</div>}
-    </Card>
-  );
-}
-
+/**
+ * Visão geral financeira limpa (etapa B): 4 números principais no topo e
+ * 5 blocos em linguagem simples — dinheiro recebido, a repassar, saldo
+ * dos lojistas, assinaturas e entregas. Sem cards de métrica do modelo
+ * antigo (comissão, MRR, churn, ticket médio...).
+ */
 const moneyTick = (v: number) => `R$ ${(v / 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`;
-const chartTooltip = {
-  formatter: (value: number | string, name: string): [string, string] => [
-    /\(R\$\)|receita|valor|créditos|repasses|entrada|saída/i.test(name) && typeof value === 'number'
-      ? brl(value) : String(value), name,
-  ],
-};
 
 function OverviewTab({ filters }: { filters: Filters }) {
   const q = filterQuery(filters);
@@ -285,37 +247,15 @@ function OverviewTab({ filters }: { filters: Filters }) {
   const [exporting, setExporting] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
 
-  const indicators = useMemo(() => {
-    if (!data) return [];
-    return INDICATORS
-      .map((i) => ({ ...i, value: pickNum(data, i.keys) }))
-      .filter((i) => i.value != null) as { label: string; kind: string; value: number }[];
-  }, [data]);
-
-  const series = useMemo(() => (data ? pickArray(data, ['series', 'evolution', 'daily', 'revenue_series', 'timeline']) : []), [data]);
-  const bySource = useMemo(() => (data ? pickArray(data, ['revenue_by_source', 'by_source', 'sources']) : []), [data]);
-  const byPackage = useMemo(() => (data ? pickArray(data, ['recharges_by_package', 'by_package', 'packages_sold', 'package_sales']) : []), [data]);
-
+  const n = (key: string) => pickNum(data ?? {}, [key]) ?? 0;
+  const series = useMemo(() => (data ? pickArray(data, ['series']) : []), [data]);
   const points = series.map((r) => ({
-    label: strOf(r, ['label', 'date', 'day', 'period']) || dateBR(strOf(r, ['created_at'])),
-    receita: numOf(r, ['revenue_cents', 'revenue_total_cents', 'total_cents', 'amount_cents']),
-    receitaAnterior: numOf(r, ['revenue_previous_cents', 'previous_revenue_cents']),
-    assinaturas: numOf(r, ['subscriptions', 'active_subscriptions', 'new_subscriptions', 'subscriptions_count']),
-    recargas: numOf(r, ['recharges_cents', 'credits_sold_cents', 'recharge_cents']),
-    inadimplencia: numOf(r, ['delinquency_cents', 'overdue_cents', 'overdue_amount_cents']),
-    entrada: numOf(r, ['inflow_cents', 'credits_in_cents', 'received_cents']),
-    saida: numOf(r, ['outflow_cents', 'payouts_cents', 'paid_out_cents']),
+    label: strOf(r, ['label', 'date']) || dateBR(strOf(r, ['created_at'])),
+    entrada: numOf(r, ['inflow_cents']),
+    saida: numOf(r, ['outflow_cents', 'payouts_cents']),
   }));
-  const has = (k: keyof typeof points[number]) => points.some((p) => Number(p[k]) !== 0);
-  const sourceData = bySource.map((r) => ({
-    name: strOf(r, ['label', 'source', 'name', 'kind']) || 'Fonte',
-    value: numOf(r, ['amount_cents', 'revenue_cents', 'total_cents', 'value_cents']),
-  })).filter((s) => s.value !== 0);
-  const packageData = byPackage.map((r) => ({
-    name: strOf(r, ['label', 'package_name', 'name']) || 'Pacote',
-    creditos: numOf(r, ['credits_cents', 'amount_cents', 'total_cents']),
-    quantidade: numOf(r, ['count', 'quantity', 'sales']),
-  }));
+  const hasFlow = points.some((p) => p.entrada !== 0 || p.saida !== 0);
+  const period = presetRange(filters.preset, filters.from, filters.to);
 
   const exportCsv = async () => {
     setExporting('csv'); setMsg(null);
@@ -340,20 +280,50 @@ function OverviewTab({ filters }: { filters: Filters }) {
       if (format === 'excel') {
         downloadCSV('go-delivery-monetizacao-transacoes.csv', header, body);
       } else {
-        const totals = indicators.map((i) =>
-          `${i.label}: ${i.kind === 'money' ? brl(i.value) : i.kind === 'pct' ? `${i.value}%` : i.value}`).join(' · ');
-        await downloadPDF('go-delivery-monetizacao.pdf', 'Monetização — transações',
-          `${presetRange(filters.preset, filters.from, filters.to).from} a ${presetRange(filters.preset, filters.from, filters.to).to}`,
-          header, body, totals || undefined);
+        const totals = [
+          `Recebido no período: ${brl(n('received_total_cents'))}`,
+          `A repassar: ${brl(n('payouts_due_cents'))}`,
+          `Saldo dos lojistas: ${brl(n('merchant_balance_cents'))}`,
+          `Entregas: ${n('deliveries')}`,
+        ].join(' · ');
+        await downloadPDF('go-delivery-monetizacao.pdf', 'Financeiro — transações',
+          `${period.from} a ${period.to}`, header, body, totals);
       }
       setMsg({ tone: 'green', text: format === 'pdf' ? 'PDF exportado.' : 'Planilha (CSV p/ Excel) exportada.' });
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setExporting(null);
   };
 
+  const bigStat = (label: string, value: string, hint: string, dark = false) => (
+    <div className={cn('rounded-3xl p-5 shadow-soft', dark ? 'bg-brand-black text-white' : 'bg-white')}>
+      <p className={cn('text-xs font-bold uppercase tracking-wide', dark ? 'text-white/55' : 'text-brand-muted')}>{label}</p>
+      <p className="mt-1 font-display text-3xl font-extrabold">{value}</p>
+      <p className={cn('mt-1 text-xs', dark ? 'text-white/60' : 'text-brand-muted')}>{hint}</p>
+    </div>
+  );
+
+  const block = (title: string, hint: string, rows: [string, string][]) => (
+    <Card className="p-5">
+      <h3 className="font-display text-lg font-extrabold">{title}</h3>
+      <p className="mt-0.5 text-xs text-brand-muted">{hint}</p>
+      <dl className="mt-3 divide-y divide-black/5">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+            <dt className="text-brand-muted">{label}</dt>
+            <dd className="font-display font-extrabold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+
   return (
     <LoadState loading={loading} error={error} onRetry={reload}>
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm text-brand-muted">
+          Período: <b className="text-brand-black">{dateBR(period.from)} a {dateBR(period.to)}</b>
+          {' '}· saldos e assinaturas são a foto de agora
+        </p>
         <Button variant="outline" size="sm" loading={exporting === 'csv'} onClick={exportCsv}>
           <Download className="h-4 w-4" /> Exportar CSV
         </Button>
@@ -366,123 +336,70 @@ function OverviewTab({ filters }: { filters: Filters }) {
       </div>
       {msg && <div className="mb-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
 
-      {indicators.length ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-          {indicators.map((i) => (
-            <div key={i.label} className="rounded-3xl bg-brand-black p-4 text-white shadow-soft">
-              <p className="text-xs font-semibold uppercase tracking-wide text-white/55">{i.label}</p>
-              <p className="mt-1 font-display text-2xl font-extrabold">
-                {i.kind === 'money' ? brl(i.value)
-                  : i.kind === 'pct' ? `${i.value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
-                  : i.value.toLocaleString('pt-BR')}
-              </p>
+      {/* Os 4 números que importam */}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {bigStat('Dinheiro recebido', brl(n('received_total_cents')),
+          'Recargas + mensalidades no período', true)}
+        {bigStat('A repassar aos motoboys', brl(n('payouts_due_cents')),
+          n('payouts_due_count')
+            ? `${n('payouts_due_count')} ciclo(s) fechado(s) esperando o Pix`
+            : 'Nenhum ciclo fechado esperando')}
+        {bigStat('Saldo dos lojistas', brl(n('merchant_balance_cents')),
+          'Créditos ainda nas carteiras das lojas')}
+        {bigStat('Entregas no período', n('deliveries').toLocaleString('pt-BR'),
+          `Tarifa média de ${brl(n('average_fare_cents'))}`)}
+      </div>
+
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        {block('Dinheiro recebido', 'O que entrou na GO no período', [
+          ['Recargas dos lojistas', brl(n('received_recharges_cents'))],
+          ['Mensalidades dos motoboys', brl(n('received_subscriptions_cents'))],
+          ['Total recebido', brl(n('received_total_cents'))],
+          ['Desse total, taxas de recarga (receita da GO)', brl(n('recharge_fee_revenue_cents'))],
+          ['Recargas feitas', n('recharges_count').toLocaleString('pt-BR')],
+        ])}
+        {block('Repasse aos motoboys', 'Ciclo semanal: fecha, congela e você paga o Pix', [
+          ['A repassar (ciclos fechados)', brl(n('payouts_due_cents'))],
+          ['Acumulando na semana atual', brl(n('courier_accumulating_cents'))],
+          ['Repasses feitos no período', brl(n('payouts_cents'))],
+        ])}
+        {block('Saldo dos lojistas', 'Créditos comprados e ainda não usados', [
+          ['Saldo nas carteiras', brl(n('merchant_balance_cents'))],
+          ['Reservado em entregas em andamento', brl(n('reserved_cents'))],
+          ['Créditos vendidos no período', brl(n('credits_sold_cents'))],
+        ])}
+        {block('Assinaturas dos motoboys', 'Mensalidade para receber chamados — foto de agora', [
+          ['Ativas (pagas)', n('active_subscriptions').toLocaleString('pt-BR')],
+          ['No período grátis', n('trial_subscriptions').toLocaleString('pt-BR')],
+          ['Vencidas / aguardando pagamento', n('overdue_subscriptions').toLocaleString('pt-BR')],
+          ['Novas no período', n('new_subscriptions').toLocaleString('pt-BR')],
+        ])}
+        {block('Entregas', 'Movimento no período', [
+          ['Entregas concluídas', n('deliveries').toLocaleString('pt-BR')],
+          ['Valor total das entregas', brl(n('volume_cents'))],
+          ['Tarifa média', brl(n('average_fare_cents'))],
+        ])}
+        <Card className="p-5">
+          <h3 className="font-display text-lg font-extrabold">Entradas × repasses por dia</h3>
+          <p className="mt-0.5 text-xs text-brand-muted">Dinheiro que entrou e repasses pagos, dia a dia</p>
+          {hasFlow ? (
+            <div className="mt-3 h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={points}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={64} />
+                  <Tooltip formatter={(v: unknown, name: string) => [brl(Number(v)), name]} />
+                  <Legend />
+                  <Bar dataKey="entrada" name="Entradas" fill="#16a34a" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="saida" name="Repasses pagos" fill="#101010" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-          ))}
-        </div>
-      ) : (
-        <Card><p className="text-sm text-brand-muted">A API não retornou indicadores para o período/filtros escolhidos.</p></Card>
-      )}
-
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <ChartCard title="Evolução da receita" empty={!points.length || !has('receita')}>
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={72} />
-              <Tooltip {...chartTooltip} />
-              <Area type="monotone" dataKey="receita" name="Receita (R$)" stroke="#FF5A00" fill="#FF5A00" fillOpacity={0.18} strokeWidth={2.5} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Receita por fonte" empty={!sourceData.length}>
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie data={sourceData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={90} paddingAngle={2}>
-                {sourceData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-              </Pie>
-              <Tooltip formatter={(v: unknown) => [brl(Number(v)), 'Receita']} />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Assinaturas" empty={!points.length || !has('assinaturas')}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} width={40} allowDecimals={false} />
-              <Tooltip />
-              <Bar dataKey="assinaturas" name="Assinaturas" fill="#101010" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Recargas de créditos" empty={!points.length || !has('recargas')}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={72} />
-              <Tooltip {...chartTooltip} />
-              <Bar dataKey="recargas" name="Créditos vendidos (R$)" fill="#FF5A00" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Pacotes mais vendidos" empty={!packageData.length}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={packageData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={72} />
-              <Tooltip {...chartTooltip} />
-              <Bar dataKey="creditos" name="Créditos (R$)" fill="#FFB800" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Inadimplência" empty={!points.length || !has('inadimplencia')}>
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={72} />
-              <Tooltip {...chartTooltip} />
-              <Area type="monotone" dataKey="inadimplencia" name="Inadimplência (R$)" stroke="#dc2626" fill="#dc2626" fillOpacity={0.15} strokeWidth={2.5} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Comparativo com o período anterior" empty={!points.length || !has('receitaAnterior')}>
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={72} />
-              <Tooltip {...chartTooltip} />
-              <Legend />
-              <Line type="monotone" dataKey="receita" name="Receita atual (R$)" stroke="#FF5A00" strokeWidth={2.5} dot={false} />
-              <Line type="monotone" dataKey="receitaAnterior" name="Receita anterior (R$)" stroke="#101010" strokeWidth={2} strokeDasharray="5 4" dot={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Fluxo (entradas × repasses)" empty={!points.length || (!has('entrada') && !has('saida'))}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={72} />
-              <Tooltip {...chartTooltip} />
-              <Legend />
-              <Bar dataKey="entrada" name="Entradas (R$)" fill="#16a34a" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="saida" name="Repasses (R$)" fill="#101010" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
+          ) : (
+            <p className="mt-3 text-sm text-brand-muted">Sem entradas nem repasses neste período.</p>
+          )}
+        </Card>
       </div>
     </LoadState>
   );
@@ -879,9 +796,6 @@ function ListTab({ path, emptyText, priority, filter }: {
   );
 }
 
-const isPayout = (r: Row) =>
-  /payout|repasse|courier_payout|withdraw/i.test(`${strOf(r, ['kind', 'type', 'source'])}`);
-
 /* ------------------------------------------------------------------ configurações */
 
 export const MODEL_LABEL: Record<MonetizationModel, string> = {
@@ -1222,7 +1136,7 @@ export default function AdminMonetization() {
     preset: 'month', from: today.slice(0, 8) + '01', to: today, city: '', merchantId: '', courierId: '',
   });
   const q = filterQuery(filters);
-  const showFilters = ['overview', 'revenues', 'transactions', 'payouts', 'delinquency'].includes(tab);
+  const showFilters = ['overview', 'revenues', 'transactions', 'delinquency'].includes(tab);
 
   return (
     <AdminPage title="Configurações Financeiras"
@@ -1253,11 +1167,7 @@ export default function AdminMonetization() {
           emptyText="Nenhuma transação retornada pela API no período."
           priority={['created_at', 'kind', 'source', 'method', 'status', 'amount_cents']} />
       )}
-      {tab === 'payouts' && (
-        <ListTab path={`/admin/monetization/transactions${q}`} filter={isPayout}
-          emptyText="Nenhum repasse a entregadores no período (filtrado das transações da API)."
-          priority={['created_at', 'courier_name', 'kind', 'method', 'status', 'amount_cents']} />
-      )}
+      {tab === 'payouts' && <PayoutsTab />}
       {tab === 'delinquency' && (
         <ListTab path={`/admin/monetization/delinquency${q}`}
           emptyText="Nenhum entregador inadimplente no período. 🎉"

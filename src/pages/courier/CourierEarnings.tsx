@@ -2,17 +2,17 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import {
-  ArrowDownLeft, ArrowUpRight, Bike, Clock, Eye, EyeOff, Landmark, Package, QrCode, ReceiptText, Star,
+  ArrowDownLeft, ArrowUpRight, Bike, CalendarClock, ChevronLeft, ChevronRight, Clock,
+  Eye, EyeOff, Landmark, Package, PiggyBank, QrCode, ReceiptText, Star,
 } from 'lucide-react';
 import { Avatar, BottomNav, courierAction, courierNav, NotificationBell, Page } from '@/components/layout';
 import { fmtDuration } from './ui';
 import { SubscriptionCard } from './SubscriptionCard';
 import { EmptyState } from '@/components/brand';
 import { Badge, Skeleton } from '@/components/ui';
-import { apiGet } from '@/lib/api';
+import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
-import { useCapabilities } from '@/hooks/useCapabilities';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, dateTime, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -23,6 +23,30 @@ interface Tx {
 }
 interface Payout { id: string; period_start: string; period_end: string; amount_cents: number; status: string; created_at: string; error: string | null }
 type Range = '7d' | '30d' | '12w';
+type HistoryPeriod = 'week' | 'month' | 'quarter' | 'year';
+interface PayoutSummary {
+  close_weekday_label: string; next_close_at: string; cycle_start_at: string;
+  wallet_cents: number; due_cents: number; accumulating_cents: number;
+  accumulating_deliveries: number; total_cents: number;
+  due_payouts: { id: string; amount_cents: number; deliveries_count: number; period_start: string; period_end: string }[];
+}
+interface HistoryData {
+  period: HistoryPeriod; offset: number;
+  range: { start_date: string; end_date: string };
+  totals: {
+    earned_cents: number; bonus_cents: number; total_earned_cents: number;
+    deliveries: number; payouts_received_cents: number; payouts_received_count: number;
+  };
+  items: Tx[];
+}
+const HISTORY_TABS: { value: HistoryPeriod; label: string }[] = [
+  { value: 'week', label: 'Semanal' }, { value: 'month', label: 'Mensal' },
+  { value: 'quarter', label: 'Trimestral' }, { value: 'year', label: 'Anual' },
+];
+const dayBR = (isoDate: string) => {
+  const [y, m, d] = isoDate.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+};
 
 const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   courier_earning: { label: 'Ganho de entrega', sign: 1 }, earning_release: { label: 'Saldo liberado', sign: 0 },
@@ -47,7 +71,6 @@ function maskPixCpf(key: string) {
 export default function CourierEarnings() {
   const { profile } = useAuth();
   const { courier, wallet } = useCourier();
-  const { caps } = useCapabilities();
   const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [txs, setTxs] = useState<Tx[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
@@ -55,6 +78,13 @@ export default function CourierEarnings() {
   const [range, setRange] = useState<Range>('7d');
   const [today, setToday] = useState<TodayStats | null>(null);
   const [panel, setPanel] = useState<'saque' | 'pix' | null>(null);
+  const [summary, setSummary] = useState<PayoutSummary | null>(null);
+  const [termsAcceptedAt, setTermsAcceptedAt] = useState<string | null>(null);
+  const [acceptingTerms, setAcceptingTerms] = useState(false);
+  const [histPeriod, setHistPeriod] = useState<HistoryPeriod>('month');
+  const [histOffset, setHistOffset] = useState(0);
+  const [history, setHistory] = useState<HistoryData | null>(null);
+  const [histLoading, setHistLoading] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } });
   const extratoRef = useRef<HTMLDivElement>(null);
@@ -69,11 +99,34 @@ export default function CourierEarnings() {
   useEffect(() => { fetchTodayStats().then(setToday); }, []);
   const loadEarnings = () => {
     if (!profile) return Promise.resolve();
-    return apiGet<{ transactions: Tx[]; payouts: Payout[] }>('/courier/me/earnings')
-      .then((data) => { setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []); setLoading(false); })
+    return apiGet<{
+      transactions: Tx[]; payouts: Payout[]; payout_summary?: PayoutSummary;
+      payout_terms_accepted_at?: string | null;
+    }>('/courier/me/earnings')
+      .then((data) => {
+        setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []);
+        setSummary(data.payout_summary ?? null);
+        setTermsAcceptedAt(data.payout_terms_accepted_at ?? null);
+        setLoading(false);
+      })
       .catch(() => setLoading(false));
   };
   useEffect(() => { loadEarnings(); }, [profile]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!profile) return;
+    setHistLoading(true);
+    apiGet<HistoryData>(`/courier/me/financial-history?period=${histPeriod}&offset=${histOffset}`)
+      .then(setHistory).catch(() => setHistory(null))
+      .finally(() => setHistLoading(false));
+  }, [profile, histPeriod, histOffset]);
+  const acceptTerms = async () => {
+    setAcceptingTerms(true);
+    try {
+      const res = await apiPost<{ payout_terms_accepted_at: string | null }>('/courier/me/payout-terms', {});
+      setTermsAcceptedAt(res.payout_terms_accepted_at ?? new Date().toISOString());
+    } catch { /* mantém pendente; ele pode tentar de novo */ }
+    setAcceptingTerms(false);
+  };
 
   const earnings = txs.filter((t) => t.kind === 'courier_earning');
   const sumSince = (d: Date) => earnings.filter((t) => new Date(t.created_at) >= d).reduce((s, t) => s + t.amount_cents, 0);
@@ -118,7 +171,7 @@ export default function CourierEarnings() {
   };
 
   const darkStat = (label: string, value: ReactNode, icon: ReactNode) => (
-    <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-4">
+    <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
       <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-white/50">{icon}{label}</p>
       <p className="mt-1 truncate font-display text-lg font-extrabold text-white">{value}</p>
     </div>
@@ -179,19 +232,19 @@ export default function CourierEarnings() {
 
           {panel === 'saque' && (
             <div className="relative mt-5 rounded-2xl bg-brand-black p-4 text-white">
-              {caps && !caps.payouts ? (<>
-                <p className="font-display font-extrabold">Repasses aguardando configuração</p>
-                <p className="mt-1 text-sm text-white/70">
-                  Seu saldo de <b className="text-brand-yellow">{money(wallet?.available_cents)}</b> fica guardado aqui e cai na sua chave Pix
-                  assim que a equipe GO ativar os repasses. Nada se perde.
+              <p className="font-display font-extrabold">Repasse semanal via Pix</p>
+              <p className="mt-1 text-sm text-white/70">
+                Toda <b className="text-brand-yellow">{summary?.close_weekday_label ?? 'segunda-feira'}</b> à
+                meia-noite o ciclo fecha e o valor da semana fica como <b>a receber</b>. A equipe GO
+                paga o Pix na sua chave e o valor zera aqui. Entregas depois do fechamento já
+                contam para a semana seguinte — nada se perde.
+              </p>
+              {summary && (
+                <p className="mt-2 text-sm text-white/70">
+                  A receber agora: <b className="text-brand-yellow">{money(summary.due_cents)}</b>
+                  {' · '}acumulando nesta semana: <b className="text-brand-yellow">{money(summary.accumulating_cents)}</b>
                 </p>
-              </>) : (<>
-                <p className="font-display font-extrabold">Repasse semanal via Pix</p>
-                <p className="mt-1 text-sm text-white/70">
-                  O saldo de <b className="text-brand-yellow">{money(wallet?.available_cents)}</b> é transferido automaticamente
-                  para a sua chave Pix no ciclo semanal. Acompanhe em Repasses, abaixo.
-                </p>
-              </>)}
+              )}
             </div>
           )}
           {panel === 'pix' && (
@@ -202,10 +255,144 @@ export default function CourierEarnings() {
                   ? <>CPF <b className="text-brand-yellow">{maskPixCpf(courier.pix_key)}</b>{courier.pix_holder_name ? <> · {courier.pix_holder_name}</> : null}. É para ela que seus repasses são enviados.</>
                   : 'Ainda não cadastrada. Complete seu cadastro para receber os repasses.'}
               </p>
+              {termsAcceptedAt ? (
+                <p className="mt-3 text-xs font-semibold text-emerald-400">
+                  Termos de repasse aceitos em {new Date(termsAcceptedAt).toLocaleDateString('pt-BR')}.
+                </p>
+              ) : (
+                <div className="mt-3 rounded-2xl bg-white/[0.06] p-3">
+                  <p className="text-xs leading-relaxed text-white/70">
+                    Para receber o repasse semanal, aceite os termos: o valor do ciclo fechado
+                    é pago via Pix na chave cadastrada, após confirmação da equipe GO.
+                  </p>
+                  <button type="button" disabled={acceptingTerms} onClick={acceptTerms}
+                    className="mt-2 min-h-11 rounded-full bg-go-gradient px-4 text-sm font-bold text-white disabled:opacity-60">
+                    {acceptingTerms ? 'Registrando…' : 'Aceitar termos de repasse'}
+                  </button>
+                </div>
+              )}
               <Link to="/entregador/perfil" className="mt-3 inline-block rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-white">
                 Ver no perfil / solicitar alteração
               </Link>
             </div>
+          )}
+        </section>
+
+        {/* Repasse semanal: devido x acumulando x total, sempre separados */}
+        {summary && (
+          <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
+                <PiggyBank className="h-5 w-5 text-brand-orange" /> Repasse semanal
+              </h2>
+              <p className="flex items-center gap-1.5 text-xs text-white/55">
+                <CalendarClock className="h-4 w-4" />
+                Fecha {summary.close_weekday_label} à meia-noite
+                {' · '}próximo: {new Date(summary.next_close_at).toLocaleDateString('pt-BR')}
+              </p>
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="min-w-0 rounded-3xl bg-go-gradient p-3 text-brand-black sm:p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-black/55">A receber</p>
+                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl">{money(summary.due_cents)}</p>
+                <p className="text-[11px] font-semibold text-black/55">
+                  {summary.due_payouts.length
+                    ? `${summary.due_payouts.reduce((a, p) => a + p.deliveries_count, 0)} entrega(s) do ciclo fechado`
+                    : 'nenhum ciclo fechado'}
+                </p>
+              </div>
+              <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-white/50">Acumulando</p>
+                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl">{money(summary.accumulating_cents)}</p>
+                <p className="text-[11px] text-white/50">{summary.accumulating_deliveries} entrega(s) nesta semana</p>
+              </div>
+              <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-white/50">Total</p>
+                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl">{money(summary.total_cents)}</p>
+                <p className="text-[11px] text-white/50">a receber + acumulando</p>
+              </div>
+            </div>
+            {summary.due_cents > 0 && (
+              <p className="mt-3 text-sm text-white/65">
+                Seu repasse de <b className="text-brand-yellow">{money(summary.due_cents)}</b> está
+                fechado e será pago via Pix na sua chave. Quando cair, esse valor zera aqui e o
+                que você já ganhou nesta semana continua contando.
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* Histórico financeiro por período */}
+        <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-extrabold">Meu histórico financeiro</h2>
+            <div className="flex gap-1 rounded-full bg-white/10 p-1" role="tablist" aria-label="Período do histórico">
+              {HISTORY_TABS.map((t) => (
+                <button key={t.value} type="button" role="tab" aria-selected={histPeriod === t.value}
+                  onClick={() => { setHistPeriod(t.value); setHistOffset(0); }}
+                  className={cn('min-h-11 rounded-full px-3 text-xs font-bold transition sm:min-h-0 sm:py-1.5',
+                    histPeriod === t.value ? 'bg-go-gradient text-white' : 'text-white/60')}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <button type="button" aria-label="Período anterior"
+              onClick={() => setHistOffset((o) => Math.max(-240, o - 1))}
+              className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white active:scale-95">
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <p className="text-center text-sm font-semibold text-white/75">
+              {history ? `${dayBR(history.range.start_date)} a ${dayBR(history.range.end_date)}` : '…'}
+              {histOffset === 0 && <span className="ml-2 rounded-full bg-brand-orange/20 px-2 py-0.5 text-[11px] font-bold text-brand-orange">atual</span>}
+            </p>
+            <button type="button" aria-label="Próximo período" disabled={histOffset >= 0}
+              onClick={() => setHistOffset((o) => Math.min(0, o + 1))}
+              className="grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white active:scale-95 disabled:opacity-30">
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+          {histLoading ? <Skeleton className="mt-4 h-40" /> : history ? (
+            <>
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+                {darkStat('Total ganho', money(history.totals.total_earned_cents), <PiggyBank className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Entregas', history.totals.deliveries, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Repasses recebidos', money(history.totals.payouts_received_cents), <Landmark className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Bônus', money(history.totals.bonus_cents), <Star className="h-3.5 w-3.5 text-brand-orange" />)}
+              </div>
+              {history.items.length === 0 ? (
+                <p className="mt-4 text-sm text-white/50">Nenhuma movimentação neste período.</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-white/[0.06] lg:grid lg:grid-cols-2 lg:gap-x-8">
+                  {history.items.map((t) => {
+                    const k = KIND[t.kind] ?? { label: t.kind, sign: 0 as const };
+                    const place = [t.store_name, t.dropoff_district].filter(Boolean).join(' → ');
+                    const signed = t.amount_cents;
+                    return (
+                      <li key={t.id} className="flex items-center gap-3 py-3">
+                        <span className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full',
+                          signed >= 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-brand-orange/15 text-brand-orange')}>
+                          {signed >= 0 ? <ArrowDownLeft className="h-5 w-5" /> : <ArrowUpRight className="h-5 w-5" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-bold">{place || k.label}</span>
+                          <span className="block truncate text-xs text-white/50">
+                            {[place ? k.label : t.description, t.delivery_code, dateTime(t.created_at)].filter(Boolean).join(' · ')}
+                          </span>
+                        </span>
+                        <span className={cn('shrink-0 font-display font-extrabold',
+                          signed > 0 ? 'text-emerald-400' : signed < 0 ? 'text-brand-orange' : 'text-white')}>
+                          {hidden ? '••••' : `${signed < 0 ? '−' : signed > 0 ? '+' : ''}${brl(Math.abs(signed))}`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="mt-4 text-sm text-white/50">Não foi possível carregar o histórico agora.</p>
           )}
         </section>
 
@@ -306,7 +493,7 @@ export default function CourierEarnings() {
           </div>
           {payouts.length === 0 ? (
             <p className="text-sm text-white/50">
-              Nenhum repasse realizado ainda.{caps && !caps.payouts ? ' Os repasses automáticos estão aguardando configuração da equipe GO.' : ''}
+              Nenhum repasse realizado ainda. O primeiro cai após o fechamento do ciclo semanal.
             </p>
           ) : (
             <ul className="divide-y divide-white/[0.06] lg:grid lg:grid-cols-2 lg:gap-x-8">

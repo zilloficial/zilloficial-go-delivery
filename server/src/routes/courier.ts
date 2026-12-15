@@ -8,6 +8,9 @@ import { fileUrl } from '../uploads';
 import { pagination, parseBody, uuidParam } from './helpers';
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
 import { assertCourierCanReceive, renewSubscriptionFromBalance, subscriptionView } from '../subscription';
+import {
+  closeDueCycles, courierFinancialHistory, courierPayoutSummary, type HistoryPeriod,
+} from '../payouts';
 
 /** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
 async function assertEditable(db: Parameters<Parameters<typeof tx>[1]>[0], uid: string): Promise<void> {
@@ -220,6 +223,9 @@ export function courierRoutes(app: FastifyInstance): void {
   app.get('/courier/me/earnings', { preHandler: requireAuth('courier') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     return tx(req.user!.id, async (db) => {
+      // Fecha o ciclo vencido (idempotente) p/ o devido aparecer na hora,
+      // mesmo se o worker horário ainda não rodou.
+      await closeDueCycles(db);
       const wallet = await one(db, 'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1', [req.user!.id]);
       const transactions = await query(db,
         `select t.id, t.kind, t.amount_cents, t.created_at, t.description, t.available_at, t.released_at, t.delivery_id,
@@ -231,8 +237,39 @@ export function courierRoutes(app: FastifyInstance): void {
          order by t.created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]);
       const payouts = await query(db,
         'select * from public.payouts where courier_id = $1 order by created_at desc limit 50', [req.user!.id]);
-      return { wallet, transactions, payouts };
+      const payout_summary = await courierPayoutSummary(db, req.user!.id);
+      const terms = await one<{ payout_terms_accepted_at: string | null }>(db,
+        'select payout_terms_accepted_at from public.couriers where id = $1', [req.user!.id]);
+      return {
+        wallet, transactions, payouts, payout_summary,
+        payout_terms_accepted_at: terms?.payout_terms_accepted_at ?? null,
+      };
     });
+  });
+
+  // Histórico financeiro completo por período (semana/mês/trimestre/ano).
+  app.get('/courier/me/financial-history', { preHandler: requireAuth('courier') }, async (req) => {
+    const q = (req.query ?? {}) as Record<string, string | undefined>;
+    const period = (['week', 'month', 'quarter', 'year'].includes(q.period ?? '')
+      ? q.period : 'month') as HistoryPeriod;
+    const offset = Math.max(-240, Math.min(0, Math.trunc(Number(q.offset) || 0)));
+    return tx(req.user!.id, async (db) => {
+      await closeDueCycles(db);
+      const history = await courierFinancialHistory(db, req.user!.id, period, offset);
+      const payout_summary = await courierPayoutSummary(db, req.user!.id);
+      return { ...history, payout_summary };
+    });
+  });
+
+  // Aceite dos termos de repasse (Pix manual semanal na chave cadastrada).
+  app.post('/courier/me/payout-terms', { preHandler: requireAuth('courier') }, async (req) => {
+    const row = await tx(req.user!.id, (db) => one<{ payout_terms_accepted_at: string }>(db,
+      `update public.couriers
+          set payout_terms_accepted_at = coalesce(payout_terms_accepted_at, now()),
+              updated_at = now()
+        where id = $1
+        returning payout_terms_accepted_at`, [req.user!.id]));
+    return { ok: true, payout_terms_accepted_at: row?.payout_terms_accepted_at ?? null };
   });
 
   // Mensalidade: GET/pay/cancel-auto-renew vivem em routes/monetization.ts

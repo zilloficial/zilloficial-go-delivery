@@ -42,6 +42,8 @@ export interface MonetizationConfig {
   infinitepay_enabled: boolean;
   infinitepay_recharges_enabled: boolean;
   infinitepay_subscription_enabled: boolean;
+  /** Dia de fechamento do ciclo de repasse (0=domingo..6=sábado; 1=segunda). */
+  payout_close_weekday: number;
   version: number;
 }
 
@@ -89,7 +91,7 @@ const CONFIG_COLS = `model, plan_name, subscriptions_enabled, commission_enabled
   auto_renew_enabled, delinquency_block_enabled, subscription_price_cents, grace_days,
   commission_bps, custom_min_cents, custom_max_cents,
   infinitepay_enabled, infinitepay_recharges_enabled, infinitepay_subscription_enabled,
-  version`;
+  payout_close_weekday, version`;
 
 function mapConfig(row: Record<string, unknown>): MonetizationConfig {
   return {
@@ -113,6 +115,10 @@ function mapConfig(row: Record<string, unknown>): MonetizationConfig {
     infinitepay_enabled: row.infinitepay_enabled !== false,
     infinitepay_recharges_enabled: row.infinitepay_recharges_enabled !== false,
     infinitepay_subscription_enabled: row.infinitepay_subscription_enabled !== false,
+    // Snapshots anteriores à migration 0026: padrão segunda-feira.
+    payout_close_weekday: Number.isInteger(Number(row.payout_close_weekday))
+      && Number(row.payout_close_weekday) >= 0 && Number(row.payout_close_weekday) <= 6
+      ? Number(row.payout_close_weekday) : 1,
     version: Number(row.version),
   };
 }
@@ -222,6 +228,11 @@ export async function saveMonetizationConfig(
   if (next.subscription_price_cents < 0 || next.commission_bps < 0 || next.commission_bps > 10000) {
     throw new ApiError(400, 'invalid_body', 'Valores de monetização inválidos.');
   }
+  if (!Number.isInteger(next.payout_close_weekday)
+      || next.payout_close_weekday < 0 || next.payout_close_weekday > 6) {
+    throw new ApiError(400, 'invalid_payout_close_weekday',
+      'Dia de fechamento do repasse: use 0 (domingo) a 6 (sábado).');
+  }
   if (next.custom_max_cents != null && next.custom_max_cents < next.custom_min_cents) {
     throw new ApiError(400, 'invalid_body', 'Valor máximo da recarga personalizada menor que o mínimo.');
   }
@@ -234,8 +245,8 @@ export async function saveMonetizationConfig(
        subscription_price_cents = $12, grace_days = $13, commission_bps = $14,
        custom_min_cents = $15, custom_max_cents = $16,
        infinitepay_enabled = $17, infinitepay_recharges_enabled = $18,
-       infinitepay_subscription_enabled = $19, version = $20,
-       updated_by = $21, updated_at = now()
+       infinitepay_subscription_enabled = $19, payout_close_weekday = $20,
+       version = $21, updated_by = $22, updated_at = now()
      where id = 1`,
     [next.model, next.plan_name, next.subscriptions_enabled, next.commission_enabled,
      next.recharge_fee_enabled, next.trial_enabled, next.trial_days, next.coupons_enabled,
@@ -243,7 +254,8 @@ export async function saveMonetizationConfig(
      next.subscription_price_cents, next.grace_days, next.commission_bps,
      next.custom_min_cents, next.custom_max_cents,
      next.infinitepay_enabled, next.infinitepay_recharges_enabled,
-     next.infinitepay_subscription_enabled, next.version, opts.actorId]);
+     next.infinitepay_subscription_enabled, next.payout_close_weekday,
+     next.version, opts.actorId]);
 
   const snapshot = (c: MonetizationConfig) => JSON.stringify(c);
   await query(db,
@@ -388,5 +400,6 @@ export function publicConfigView(cfg: MonetizationConfig) {
     infinitepay_enabled: cfg.infinitepay_enabled,
     infinitepay_recharges_enabled: cfg.infinitepay_recharges_enabled,
     infinitepay_subscription_enabled: cfg.infinitepay_subscription_enabled,
+    payout_close_weekday: cfg.payout_close_weekday,
   };
 }
