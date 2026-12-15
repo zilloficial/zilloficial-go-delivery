@@ -4,7 +4,7 @@
 //   API=http://localhost:3999 SETUP_EMAIL=... SETUP_CODE=... node tests/no_gateway_smoke.mjs
 const API = process.env.API ?? 'http://localhost:3999';
 const SETUP_EMAIL = process.env.SETUP_EMAIL ?? 'super@teste.dev';
-const SETUP_CODE = process.env.SETUP_CODE ?? 'ativa-123456';
+const SETUP_CODE = process.env.SETUP_CODE ?? 'ci-setup-9f27c1a4b8d3e6f05a2c7b91';
 let failures = 0;
 
 async function call(method, path, body, token) {

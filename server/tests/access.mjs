@@ -9,7 +9,7 @@ async function post(path,body,token,ip='192.0.2.10',key='',expected=200) {
   return result;
 }
 const password='Teste123456';
-const admin=(await post('/admin/setup',{email:'admin@example.test',code:'setup-test-123',password,full_name:'Super Admin'},null,undefined,'',201)).access_token;
+const admin=(await post('/admin/setup',{email:'admin@example.test',code:'ci-setup-9f27c1a4b8d3e6f05a2c7b91',password,full_name:'Super Admin'},null,undefined,'',201)).access_token;
 assert.ok(admin);
 for (const role of ['merchant','courier']) {
   const email=role+'@example.test';

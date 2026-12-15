@@ -30,7 +30,7 @@ echo "✔ Testes de banco do servidor concluídos"
 if [ "${GO_ACCESS_TEST:-}" = 1 ]; then
   $PSQL -c "create database access_test" postgres
   DATABASE_URL="postgresql://postgres@127.0.0.1:$PORT/access_test" PORT=3999 HOST=127.0.0.1 \
-  JWT_SECRET="$(openssl rand -hex 32)" SUPERADMIN_EMAIL=admin@example.test SUPERADMIN_SETUP_CODE=setup-test-123 \
+  JWT_SECRET="$(openssl rand -hex 32)" SUPERADMIN_EMAIL=admin@example.test SUPERADMIN_SETUP_CODE=ci-setup-9f27c1a4b8d3e6f05a2c7b91 \
   node "$ROOT/dist/index.js" > "$DATA/api.log" 2>&1 &
   pid=$!
   trap 'kill "$pid" 2>/dev/null || true; cleanup' EXIT
