@@ -1,8 +1,6 @@
 import { useAdmin } from '@/hooks/useAdmin';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, RefreshCw } from 'lucide-react';
-import { usePreviewMode } from '@/hooks/useAppVersion';
+import { RefreshCw } from 'lucide-react';
 import { Alert, Badge, Button, Skeleton } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
@@ -42,15 +40,11 @@ export function AdminRelease() {
   }, []);
 
   const {info}=useAdmin();
-  const navigate = useNavigate();
-  const preview = usePreviewMode();
-  const seePreview = () => { preview.enable(); navigate('/admin'); };
   const rollback=async()=>{
     if (!state?.previous_version || !confirm('Voltar para v'+state.previous_version+'? Isso restaura as regras e telas controladas por versão. A hospedagem e os dados não serão restaurados.')) return;
     setBusy(true);
     try {
       const r=await apiPost<{release:ReleaseState}>('/admin/app-release/rollback',{current:state.published_version,previous:state.previous_version});
-      preview.disable();
       setState(r.release); setMsg({tone:'green',text:'Versão restaurada para v'+r.release.published_version});
     } catch(e) {setMsg({tone:'red',text:errorMessage(e)});} finally {setBusy(false);}
   };
@@ -62,7 +56,6 @@ export function AdminRelease() {
         app_version: APP_VERSION,
         build_id: BUILD_ID,
       });
-      preview.disable();
       setState(r.release);
       setMsg({ tone: 'green', text: `Atualizado! Versão ${r.release.published_version} publicada para os usuários.` });
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
@@ -101,21 +94,6 @@ export function AdminRelease() {
                     <li>Imagens de abertura por dispositivo e instalação nas boas-vindas.</li>
                   </ul>
                 </div>}
-                {preview.active ? (
-                  <>
-                    <Alert>Você está em prévia: as mudanças novas aparecem só para você, no seu perfil. Lojistas e motoboys continuam na versão publicada. Navegue pelo painel e pelas telas públicas para conferir; a faixa "Prévia" fica na tela até você sair ou publicar.</Alert>
-                    <Button size="lg" block variant="outline" disabled={busy} onClick={preview.disable}>
-                      <EyeOff className="h-5 w-5" />Sair da prévia
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="lg" block variant="outline" disabled={busy} onClick={seePreview}>
-                    <Eye className="h-5 w-5" />Ver prévia
-                  </Button>
-                )}
-                <p className="text-xs text-brand-muted">
-                  "Ver prévia" mostra as mudanças novas só no seu perfil de Super Admin, antes de publicar. Nada muda para lojistas e motoboys até você clicar em Atualizar.
-                </p>
                 <Button size="lg" block loading={busy} disabled={busy} onClick={update}>
                   <RefreshCw className="h-5 w-5" />Atualizar
                 </Button>

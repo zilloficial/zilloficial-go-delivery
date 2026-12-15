@@ -103,4 +103,84 @@ describe('cliente da API própria', () => {
     expect(events[1].type).toBe('wallet.updated');
     off();
   });
+
+  it('SSE: queda transitória não marca sem conexão e reconecta sozinho', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await loadApi();
+      api.setTokens({ access_token: 'tok', refresh_token: 'ref' });
+      let calls = 0;
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        calls += 1;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const enc = new TextEncoder();
+            controller.enqueue(enc.encode(': conectado\n\n'));
+            if (calls === 1) controller.close(); // proxy reciclou a conexão
+            else controller.enqueue(enc.encode('event: offer.created\ndata: {"offer_id":"o2"}\n\n'));
+          },
+        });
+        return new Response(stream, { status: 200 });
+      }));
+      const statuses: boolean[] = [];
+      const events: string[] = [];
+      const off = api.subscribeEvents((e) => events.push(e.type), (ok) => statuses.push(ok));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(calls).toBeGreaterThanOrEqual(2);
+      expect(events).toContain('offer.created');
+      expect(statuses).not.toContain(false);
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('SSE: falha persistente marca sem conexão só depois da carência', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await loadApi();
+      api.setTokens({ access_token: 'tok', refresh_token: 'ref' });
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+      const statuses: boolean[] = [];
+      const off = api.subscribeEvents(() => undefined, (ok) => statuses.push(ok));
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(statuses).not.toContain(false);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(statuses).toContain(false);
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('SSE: cancelar todos e reassinar na hora não trava o indicador', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await loadApi();
+      api.setTokens({ access_token: 'tok', refresh_token: 'ref' });
+      let calls = 0;
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        calls += 1;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('event: offer.created\ndata: {"offer_id":"o3"}\n\n'));
+          },
+        });
+        return new Response(stream, { status: 200 });
+      }));
+      const off1 = api.subscribeEvents(() => undefined);
+      await vi.advanceTimersByTimeAsync(100);
+      off1();
+      const statuses: boolean[] = [];
+      const events: string[] = [];
+      const off2 = api.subscribeEvents((e) => events.push(e.type), (ok) => statuses.push(ok));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(calls).toBeGreaterThanOrEqual(2);
+      expect(events).toContain('offer.created');
+      expect(statuses[statuses.length - 1]).toBe(true);
+      off2();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

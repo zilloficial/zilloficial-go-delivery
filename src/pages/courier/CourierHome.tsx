@@ -159,12 +159,23 @@ export default function CourierHome() {
     loadOffers();
     const off = subscribeEvents(
       (event) => { if (event.type === 'offer.created' || event.type === 'offer.updated') loadOffers(); },
-      setRealtimeOk,
+      (ok) => {
+        setRealtimeOk(ok);
+        // Reconectou: relê na hora o que pode ter chegado com o SSE fora.
+        if (ok) loadOffers();
+      },
     );
-    // segurança extra caso o SSE caia: relê a cada 15 s (fallback polling)
-    const t = setInterval(loadOffers, 15000);
-    return () => { off(); clearInterval(t); };
+    return off;
   }, [profile, online, loadOffers]);
+
+  // Polling de segurança: a oferta vive ~20 s, então com o tempo real fora
+  // relê a cada 5 s para o chamado não vencer sem aparecer; com o SSE de
+  // pé, 15 s bastam como rede de proteção.
+  useEffect(() => {
+    if (!profile || !online) return;
+    const t = setInterval(loadOffers, realtimeOk ? 15000 : 5000);
+    return () => clearInterval(t);
+  }, [profile, online, realtimeOk, loadOffers]);
 
   // remove ofertas vencidas da tela
   useEffect(() => {

@@ -5,7 +5,6 @@ import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineB
 import { MapsProvider } from '@/components/map/MapView';
 import { UpdateToast } from '@/components/UpdateToast';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { PreviewBanner } from '@/components/PreviewBanner';
 import { PushPromptOnce } from '@/components/PushPrompt';
 import { CourierTrackingMount } from '@/components/CourierTrackingMount';
 import { isConfigured } from '@/lib/api';
@@ -141,7 +140,6 @@ export default function App() {
           <InstallPrompt legacy />
           <PushPromptOnce />
           <UpdateToast />
-          <PreviewBanner />
         </MapsProvider>
       </AuthProvider>
       </ErrorBoundary>

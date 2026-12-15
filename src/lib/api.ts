@@ -193,12 +193,56 @@ type StatusListener = (connected: boolean) => void;
 const eventListeners = new Set<EventListener>();
 const statusListeners = new Set<StatusListener>();
 let sseAbort: AbortController | null = null;
-let sseConnected = false;
 
-function setSseConnected(value: boolean) {
-  if (sseConnected === value) return;
-  sseConnected = value;
+/**
+ * Estado reportado a quem mostra o indicador de conexão. Uma queda
+ * transitória (proxy reciclando a conexão, evento perdido, troca de rede)
+ * NÃO vira "sem conexão" na hora: entra em 'connecting' por uma carência
+ * enquanto a reconexão automática roda, e só marca 'disconnected' se não
+ * reconectar dentro dela. Sem isso o topo da home do motoboy ficava
+ * vermelho mesmo online e com a API respondendo pelo polling.
+ */
+type SseState = 'connecting' | 'connected' | 'disconnected';
+const SSE_GRACE_MS = 8_000;
+const SSE_CONNECT_TIMEOUT_MS = 10_000;
+/** Servidor manda heartbeat a cada 25 s; silêncio maior que isto é conexão morta. */
+const SSE_STALE_MS = 60_000;
+let sseState: SseState = 'connecting';
+let sseGraceTimer: ReturnType<typeof setTimeout> | null = null;
+let sseReported = true;
+
+function reportSseStatus() {
+  const value = sseState !== 'disconnected';
+  if (sseReported === value) return;
+  sseReported = value;
   statusListeners.forEach((l) => l(value));
+}
+
+function markSseConnected() {
+  if (sseGraceTimer) { clearTimeout(sseGraceTimer); sseGraceTimer = null; }
+  sseState = 'connected';
+  reportSseStatus();
+}
+
+function markSseDropped() {
+  if (sseState === 'disconnected') return;
+  sseState = 'connecting';
+  if (!sseGraceTimer) {
+    sseGraceTimer = setTimeout(() => {
+      sseGraceTimer = null;
+      if (sseState !== 'connected') {
+        sseState = 'disconnected';
+        reportSseStatus();
+      }
+    }, SSE_GRACE_MS);
+  }
+  reportSseStatus();
+}
+
+function resetSseState() {
+  if (sseGraceTimer) { clearTimeout(sseGraceTimer); sseGraceTimer = null; }
+  sseState = 'connecting';
+  sseReported = true;
 }
 
 function dispatchSseFrame(frame: string) {
@@ -224,25 +268,80 @@ function dispatchSseFrame(frame: string) {
   });
 }
 
+/** Acorda a espera do backoff (rede voltou, aba voltou, nova assinatura). */
+let sseWake: (() => void) | null = null;
+function wakeSse() {
+  const wake = sseWake;
+  sseWake = null;
+  wake?.();
+}
+
+function sseSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      if (sseWake === done) sseWake = null;
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    sseWake = done;
+  });
+}
+
+let sseWakeListenersReady = false;
+function watchSseWakeups() {
+  if (sseWakeListenersReady || typeof window === 'undefined') return;
+  sseWakeListenersReady = true;
+  window.addEventListener('online', wakeSse);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') wakeSse();
+  });
+}
+
 async function sseLoop(signal: AbortSignal) {
   let backoffMs = 1000;
   while (!signal.aborted && eventListeners.size > 0) {
+    let connectedAt = 0;
     try {
       if (!apiUrl || !hasSession()) throw new Error('sem sessão');
-      const connect = () => fetch(`${apiUrl}/events`, {
-        headers: { ...deviceHeaders, ...authHeader(), Accept: 'text/event-stream' },
-        signal,
-      });
+      const connect = () => {
+        // Sem timeout, um connect pendurado (rede que voltou no meio)
+        // travava o loop para sempre e o indicador nunca recuperava.
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(), SSE_CONNECT_TIMEOUT_MS);
+        const onAbort = () => timeout.abort();
+        signal.addEventListener('abort', onAbort, { once: true });
+        return fetch(`${apiUrl}/events`, {
+          headers: { ...deviceHeaders, ...authHeader(), Accept: 'text/event-stream' },
+          signal: timeout.signal,
+        }).finally(() => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', onAbort);
+        });
+      };
       let res = await connect();
       if (res.status === 401 && (await refreshTokens())) res = await connect();
       if (!res.ok || !res.body) throw new Error(`SSE ${res.status}`);
-      setSseConnected(true);
-      backoffMs = 1000;
+      markSseConnected();
+      connectedAt = Date.now();
       const reader = res.body.getReader();
+      // Abortar precisa interromper a leitura, não só o connect.
+      const cancelReader = () => { void reader.cancel().catch(() => undefined); };
+      signal.addEventListener('abort', cancelReader, { once: true });
       const decoder = new TextDecoder();
       let buffer = '';
       for (;;) {
-        const { done, value } = await reader.read();
+        // Watchdog: proxy pode segurar uma conexão morta sem fechar o
+        // stream; sem heartbeat dentro do prazo, derruba e reconecta.
+        let staleTimer: ReturnType<typeof setTimeout> | undefined;
+        const { done, value } = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => {
+            staleTimer = setTimeout(() => { cancelReader(); reject(new Error('SSE sem heartbeat')); }, SSE_STALE_MS);
+          }),
+        ]).finally(() => clearTimeout(staleTimer));
         if (done) break;
         buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
         let idx = buffer.indexOf('\n\n');
@@ -255,19 +354,30 @@ async function sseLoop(signal: AbortSignal) {
     } catch {
       if (signal.aborted) return;
     }
-    setSseConnected(false);
     if (signal.aborted || eventListeners.size === 0) return;
-    await new Promise((r) => setTimeout(r, backoffMs));
-    backoffMs = Math.min(backoffMs * 2, 30000);
+    markSseDropped();
+    // Conexão que viveu bem zera o backoff; conexão que cai na hora
+    // (proxy recusando stream) espaça as tentativas em vez de martelar.
+    if (connectedAt && Date.now() - connectedAt > 10_000) backoffMs = 1000;
+    const jitter = backoffMs * (0.75 + Math.random() * 0.5);
+    await sseSleep(jitter, signal);
+    backoffMs = Math.min(backoffMs * 2, 15_000);
   }
 }
 
 function ensureSse() {
-  if (sseAbort) return;
-  sseAbort = new AbortController();
-  void sseLoop(sseAbort.signal).finally(() => {
+  watchSseWakeups();
+  if (sseAbort) { wakeSse(); return; }
+  const controller = new AbortController();
+  sseAbort = controller;
+  void sseLoop(controller.signal).finally(() => {
+    // Só o loop dono limpa o estado: um loop antigo terminando depois de
+    // uma nova assinatura não pode derrubar o status nem órfão o loop
+    // novo (era assim que o indicador travava em "sem conexão").
+    if (sseAbort !== controller) return;
     sseAbort = null;
-    setSseConnected(false);
+    if (eventListeners.size > 0) ensureSse();
+    else resetSseState();
   });
 }
 
@@ -282,17 +392,15 @@ export function subscribeEvents(listener: EventListener, onStatus?: StatusListen
   eventListeners.add(listener);
   if (onStatus) {
     statusListeners.add(onStatus);
-    onStatus(sseConnected);
+    onStatus(sseState !== 'disconnected');
   }
   ensureSse();
   return () => {
     eventListeners.delete(listener);
     if (onStatus) statusListeners.delete(onStatus);
-    if (eventListeners.size === 0 && sseAbort) {
-      sseAbort.abort();
-      sseAbort = null;
-      setSseConnected(false);
-    }
+    // Só aborta: quem limpa/reinicia é o finally do próprio loop, para
+    // uma reassinatura imediata não ficar sem loop nem com status velho.
+    if (eventListeners.size === 0) sseAbort?.abort();
   };
 }
 

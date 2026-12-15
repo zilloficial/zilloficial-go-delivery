@@ -67,11 +67,10 @@ describe('versão do app', () => {
     expect(pendingUpdateCount(null, 2, '1.3.0', 'build-b')).toBe(0);
   });
 
-  it('feature-flag só libera depois de publicar (admin vê em preview)', () => {
+  it('feature-flag só libera depois de publicar', () => {
     expect(isFeatureReleased('1.2.0', '1.1.0')).toBe(false);
     expect(isFeatureReleased('1.2.0', '1.2.0')).toBe(true);
     expect(isFeatureReleased('1.2.0', '1.3.0')).toBe(true);
     expect(isFeatureReleased('1.2.0', null)).toBe(false);
-    expect(isFeatureReleased('1.2.0', '1.1.0', true)).toBe(true);
   });
 });

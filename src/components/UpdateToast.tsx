@@ -10,8 +10,7 @@ const UPDATED_KEY = 'go-delivery.updated-to';
 /**
  * Aviso "Nova versão disponível" — só aparece depois que o dono clica em
  * "Publicar versão" no painel (versão publicada > versão deste build).
- * Um service worker novo esperando, sozinho, NÃO avisa: é o período de
- * preview, em que só a equipe confere as modificações. A faixa é
+ * Um service worker novo esperando, sozinho, NÃO avisa. A faixa é
  * dispensável e nunca trava o uso do app.
  */
 export function UpdateToast() {

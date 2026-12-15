@@ -57,18 +57,12 @@ npm run test:db   # banco real (PostgreSQL 16 + PostGIS): 66 verificações + 5 
 npm run build     # typecheck + build de produção
 ```
 
-## Prévia antes de publicar (Super Admin)
+## Publicar atualização (Super Admin)
 
-O deploy coloca o código novo no ar, mas lojista/motoboy só veem as
-mudanças atrás de feature flag depois do clique em **Atualizar** em
-Admin › Versão do app. Antes de publicar, o Super Admin confere no
-próprio perfil: na mesma aba, **Ver prévia** liga o modo Prévia só na
-conta dele (faixa "Prévia — ainda não publicada" na tela, com
-**Sair da prévia**). Sem prévia, ele vê o app como usuário comum;
-usuário comum nunca vê a prévia. Publicar desliga a prévia sozinha.
-
-Para marcar uma mudança nova para prévia, envolva o trecho novo com a
-próxima versão e suba a versão no `package.json` antes do deploy:
+O deploy coloca o código novo no ar, mas lojista/motoboy só são avisados
+depois do clique em **Atualizar** em Admin › Versão do app. Mudanças
+atrás de feature flag só aparecem quando a versão publicada alcança a
+versão da flag:
 
 ```tsx
 const mostrarNovo = useFeatureReleased('1.4.0'); // @/hooks/useAppVersion
