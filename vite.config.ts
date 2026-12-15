@@ -38,6 +38,8 @@ const appVersion = JSON.parse(readFileSync(path.resolve(__dirname, './package.js
 export default defineConfig({
   plugins: [react(), buildIdPlugin()],
   define: { __APP_VERSION__: JSON.stringify(appVersion), __BUILD_ID__: JSON.stringify(BUILD_ID_PLACEHOLDER) },
+  // Worker do MapLibre é carregado como módulo (type: 'module').
+  worker: { format: 'es' },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

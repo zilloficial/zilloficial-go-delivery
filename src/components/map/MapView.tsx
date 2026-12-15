@@ -3,9 +3,16 @@ import { createRoot, type Root } from 'react-dom/client';
 import * as maplibregl from 'maplibre-gl';
 import MapLibreGlDirections from '@maplibre/maplibre-gl-directions';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre v6 carrega o worker de um arquivo separado (maplibre-gl-worker.mjs)
+// resolvido a partir do import.meta.url do bundle. Sem este import o Vite não
+// emite o worker, a URL dá 404 e nenhum tile vetorial é processado (mapa em
+// branco). O ?worker&url faz o Vite empacotar o worker e devolver a URL final.
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { Bike, MapPinOff, Navigation, Store, MapPin } from 'lucide-react';
 import { decodePolyline, haversine, type LatLng } from '@/lib/geo';
 import { cn } from '@/lib/cn';
+
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy';
 export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void }
@@ -119,14 +126,25 @@ export function MapView({
       });
     } catch { setFailed(true); return; }
     mapRef.current = m;
-    m.on('error', () => { if (!m.loaded()) setFailed(true); });
-    m.on('load', () => setMap(m));
+    // Erros isolados de tile/fonte/glyph são normais (ex.: tile fora da área
+    // coberta) e NÃO derrubam o mapa — m.loaded() fica false até todos os
+    // tiles da tela carregarem, então usar isso como critério trocava o mapa
+    // inteiro pelo fallback no primeiro erro. Só mostramos "Mapa
+    // indisponível" se o style realmente não carregar no prazo (rede/style
+    // fora do ar) ou se o construtor falhar (WebGL indisponível, acima).
+    let styleReady = false;
+    const failTimer = window.setTimeout(() => { if (!styleReady) setFailed(true); }, 15000);
+    const markReady = () => { styleReady = true; window.clearTimeout(failTimer); setMap(m); };
+    m.on('error', (e) => { console.warn('[mapa]', e.error?.message ?? e); });
+    m.on('style.load', markReady);
+    m.on('load', markReady);
     m.on('moveend', () => {
       const c = m.getCenter();
       onCenterRef.current?.({ lat: c.lat, lng: c.lng });
     });
     const markersMap = markersRef.current;
     return () => {
+      window.clearTimeout(failTimer);
       markersMap.forEach(({ marker, root }) => { marker.remove(); root.unmount(); });
       markersMap.clear();
       directionsRef.current?.destroy();
