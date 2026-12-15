@@ -226,6 +226,59 @@ ok(r.status === 200, 'superadmin altera/confirma o Pix CPF do motoboy', r);
 r = await call('GET', `/admin/couriers/${moto2Id}/pix`, undefined, sa);
 ok(!r.data.requests?.some((x) => x.status === 'pending'), 'solicitação é encerrada ao salvar o Pix', r);
 
+// ---- oferta mostra destino e paradas antes do aceite (sem telefone do cliente)
+r = await call('POST', `/admin/couriers/${moto2Id}/documents/cnh/replace`, undefined, sa, docForm());
+ok(r.status === 200, 'CNH válida registrada para o motoboy ficar online', r);
+r = await call('POST', `/admin/couriers/${moto2Id}/decision`, { status: 'approved' }, sa);
+ok(r.status === 200, 'superadmin aprova o motoboy para receber ofertas', r);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto2);
+ok(r.status === 200, 'motoboy fica online perto da coleta', r);
+r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: 10000 }, sa);
+ok(r.status === 200, 'superadmin recarrega créditos para as chamadas da oferta', r);
+// direta primeiro (dispatch mantém uma oferta ativa por motoboy), recusa, depois a com paradas
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const directQuote = r.data.quote;
+r = await call('POST', '/deliveries', {
+  quote_id: directQuote.id,
+  pickup: { name: 'Mercado Teste', address: 'Av. Brasil, 100' },
+  recipient: { name: 'Cliente Direto', phone: '66999990004' },
+  dropoff: { address: 'Rua D', number: '40', district: 'Centro', city: 'Sorriso', state: 'MT' },
+  package: { category: 'food', size: 'small' },
+  payment_method: 'app_credits',
+}, shop2);
+ok(r.status === 201 && r.data.delivery_id, 'chamada direta (sem paradas) entra em busca', r);
+r = await call('GET', '/courier/offers', undefined, moto2);
+const directOffer = r.data.offers?.find((o) => o.stops_count === 1);
+ok(!!directOffer && directOffer.dropoff_address === 'Rua D' && directOffer.dropoff_city === 'Sorriso'
+  && Array.isArray(directOffer.stops) && directOffer.stops.length === 0,
+  'oferta direta mostra o destino e nenhuma parada', r.data.offers);
+ok(!JSON.stringify(r.data.offers ?? []).includes('6699999000'),
+  'oferta não expõe telefone do cliente antes do aceite', r.data.offers);
+r = await call('POST', `/courier/offers/${directOffer.offer_id}/reject`, undefined, moto2);
+ok(r.status === 200, 'motoboy recusa a oferta direta', r);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 }, stops: [{ lat: -12.58, lng: -55.73 }] }, shop2);
+const offerQuote = r.data.quote;
+r = await call('POST', '/deliveries', {
+  quote_id: offerQuote.id,
+  pickup: { name: 'Mercado Teste', address: 'Av. Brasil, 100' },
+  recipient: { name: 'Cliente Um', phone: '66999990001' },
+  dropoff: { address: 'Rua A', number: '10', district: 'Centro', city: 'Sorriso', state: 'MT' },
+  package: { category: 'food', size: 'small' },
+  payment_method: 'app_credits',
+  stops: [
+    { recipient_name: 'Cliente Um', recipient_phone: '66999990001', address: 'Rua A', number: '10', district: 'Centro', city: 'Sorriso', state: 'MT', lat: -12.56, lng: -55.72 },
+    { recipient_name: 'Cliente Dois', recipient_phone: '66999990002', address: 'Rua B', number: '20', district: 'Jardim Tropical', city: 'Sorriso', state: 'MT', lat: -12.58, lng: -55.73 },
+  ],
+}, shop2);
+ok(r.status === 201 && r.data.delivery_id, 'chamada com paradas paga em créditos entra em busca', r);
+r = await call('GET', '/courier/offers', undefined, moto2);
+const multiOffer = r.data.offers?.find((o) => o.stops_count === 2);
+ok(!!multiOffer && multiOffer.dropoff_address === 'Rua A' && multiOffer.stops?.length === 2
+  && multiOffer.stops[0].seq === 1 && multiOffer.stops[1].address === 'Rua B' && multiOffer.stops[1].district === 'Jardim Tropical',
+  'oferta com paradas mostra destino e paradas 01/02 na ordem', r.data.offers);
+ok(!JSON.stringify(r.data.offers ?? []).includes('6699999000'),
+  'oferta com paradas também não expõe telefone antes do aceite', r.data.offers);
+
 
 // ---- publicação de versão
 r = await call('GET', '/app-version');

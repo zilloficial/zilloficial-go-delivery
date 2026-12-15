@@ -17,10 +17,18 @@ import { brl, CATEGORY_LABEL, km, minutes } from '@/lib/format';
 import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
 import { getCurrentPosition, type LatLng } from '@/lib/geo';
 
+interface OfferStop { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }
 interface Offer {
   offer_id: string; delivery_id: string; expires_at: string; payout_cents: number; merchant_name: string; pickup_address: string;
   pickup_lat: number; pickup_lng: number; distance_to_pickup_m: number; trip_distance_m: number; trip_duration_s: number;
   dropoff_district: string; dropoff_lat: number; dropoff_lng: number; package_category: string; route_polyline: string | null;
+  dropoff_address?: string; dropoff_number?: string; dropoff_city?: string | null; dropoff_state?: string | null;
+  stops_count?: number; stops?: OfferStop[];
+}
+
+function stopLine(s: { address: string; number?: string | null; district?: string | null; city?: string | null; state?: string | null }) {
+  const cityState = [s.city, s.state].filter(Boolean).join('/');
+  return [`${s.address}${s.number ? `, ${s.number}` : ''}`, s.district, cityState].filter(Boolean).join(' · ');
 }
 
 
@@ -31,9 +39,17 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
     const t = setInterval(() => setLeft(Math.max(0, (new Date(offer.expires_at).getTime() - Date.now()) / 1000)), 200);
     return () => clearInterval(t);
   }, [offer.expires_at]);
+  const stops = offer.stops ?? [];
+  const hasStops = stops.length > 1;
+  const finalStop = hasStops ? stops[stops.length - 1] : null;
+  const destination = finalStop
+    ? stopLine(finalStop)
+    : offer.dropoff_address
+      ? stopLine({ address: offer.dropoff_address, number: offer.dropoff_number, district: offer.dropoff_district, city: offer.dropoff_city, state: offer.dropoff_state })
+      : offer.dropoff_district;
   return (
     <motion.div initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: 'spring', damping: 26 }}
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-xl rounded-t-[2rem] bg-white p-5 md:max-w-2xl md:p-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom">
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[92dvh] max-w-xl overflow-y-auto rounded-t-[2rem] bg-white p-5 md:max-w-2xl md:p-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom">
       <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-[2rem] bg-brand-black px-5 py-3 text-white">
         <p className="font-display text-base font-extrabold uppercase tracking-wide">Nova entrega</p>
         <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-sm font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>
@@ -57,9 +73,27 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
         <RouteTimeline
           pickupTitle={offer.merchant_name}
           pickupDetail={`${offer.pickup_address} · a ${km(offer.distance_to_pickup_m)} de você`}
-          dropTitle={offer.dropoff_district}
-          dropDetail={`Percurso de ${km(offer.trip_distance_m)} · ${minutes(offer.trip_duration_s)}`}
+          dropTitle={hasStops ? `Destino final · parada ${String(stops.length).padStart(2, '0')}` : 'Destino'}
+          dropDetail={`${destination} · percurso de ${km(offer.trip_distance_m)} · ${minutes(offer.trip_duration_s)}`}
         />
+      </div>
+      <div className="mt-4 rounded-2xl bg-brand-bg p-4">
+        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-brand-muted">
+          <MapPin className="h-3.5 w-3.5 text-brand-orange" />
+          {hasStops ? `Rota com ${stops.length} paradas` : 'Sem paradas'}
+        </p>
+        {hasStops ? (
+          <ol className="mt-2 space-y-1.5">
+            {stops.map((s) => (
+              <li key={s.seq} className="flex items-baseline gap-2 text-sm">
+                <span className="shrink-0 rounded-md bg-brand-black px-1.5 py-0.5 font-display text-[11px] font-extrabold text-white">{String(s.seq).padStart(2, '0')}</span>
+                <span className="font-medium">{stopLine(s)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-1 text-sm font-medium">Entrega direta em {destination}.</p>
+        )}
       </div>
       <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
         <span className="flex items-center gap-1.5 rounded-full bg-brand-bg px-3 py-1.5"><Route className="h-3.5 w-3.5 text-brand-orange" />Total {km(offer.distance_to_pickup_m + offer.trip_distance_m)}</span>
