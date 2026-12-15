@@ -57,6 +57,8 @@ const SELECT_STATE = `
 function adminTx<T>(req: FastifyRequest, fn: (db: PoolClient) => Promise<T>): Promise<T> {
   return tx(req.user!.id, async (db) => {
     await query(db, `select public.require_admin('releases')`);
+    if (req.method==='POST' && !await one(db,'select 1 where public.is_superadmin()'))
+      throw new ApiError(403,'forbidden','Somente o Super Admin pode alterar a versão.');
     return fn(db);
   });
 }

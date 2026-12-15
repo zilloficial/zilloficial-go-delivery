@@ -1,3 +1,4 @@
+import {useFeatureReleased} from '@/hooks/useAppVersion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -47,6 +48,7 @@ export function StatusScreen({ icon, title, text, children }: { icon: ReactNode;
 
 export default function CourierOnboarding() {
   const { profile, refreshProfile } = useAuth();
+  const strictDocs=useFeatureReleased('1.3.0');
   const { courier, vehicle, loading, reload } = useCourier();
   const { caps } = useCapabilities();
   const [step, setStep] = useState(0);
@@ -112,7 +114,7 @@ export default function CourierOnboarding() {
     setErr(null);
     if (step === 0) {
       if (!profile?.avatar_path) return setErr('Envie sua foto de perfil');
-      if (!docs.selfie) return setErr('Envie uma selfie com a CNH visível');
+      if (!docs.selfie) return setErr(strictDocs?'Envie uma selfie com a CNH visível':'Envie a selfie de identificação');
     }
     if (step === 1) {
       if (!docs.cnh) {
@@ -171,7 +173,7 @@ export default function CourierOnboarding() {
             {step === 0 && (
               <>
                 <FileBox label="Foto de perfil (rosto visível)" done={!!profile?.avatar_path} onFile={(f) => upload('avatar', f)} capture="user" />
-                <FileBox label="Selfie segurando a CNH aberta ao lado do rosto" done={docs.selfie} onFile={(f) => upload('selfie', f)} capture="user" />
+                <FileBox label={strictDocs?'Selfie segurando a CNH aberta ao lado do rosto':'Selfie para identificação'} done={docs.selfie} onFile={(f) => upload('selfie', f)} capture="user" />
                 <p className="text-xs text-brand-muted">As fotos ficam em ambiente privado e só são usadas para verificação e identificação nas entregas.</p>
               </>
             )}

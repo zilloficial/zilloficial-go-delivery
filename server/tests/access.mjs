@@ -67,6 +67,11 @@ async function upload(bucket,token) {
 }
 const auth=async role=>(await post('/auth/login',{email:role+'@example.test',password})).access_token;
 const shop=await auth('merchant'), courier=await auth('courier');
+const entry={mobile:await upload('splash',admin),tablet:null,desktop:null};
+await send('POST','/admin/merchant-entry',shop,entry,403);
+await send('POST','/admin/merchant-entry',admin,entry);
+assert.deepEqual((await send('GET','/public/merchant-entry',shop)).images,entry);
+assert.notEqual((await send('GET','/public/splash',shop)).images.mobile,entry.mobile);
 const store=async()=> (await send('GET','/merchant/me',shop)).merchant;
 assert.equal((await store()).document_status,'pending');
 await post('/deliveries/quote',{pickup:{lat:-12,lng:-55},dropoff:{lat:-12.1,lng:-55.1}},shop,undefined,'',403);
@@ -74,6 +79,7 @@ await send('PUT','/merchant/me/address',shop,{cep:'78890000',street:'Rua Teste',
 const files={};
 for(const k of ['registration','identity','cnpj','address']) files[k]=await upload('merchant-documents',shop);
 await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',files:{...files,identity:files.cnpj}},400);
+await send('POST','/files/token',courier,{bucket:'merchant-documents',path:files.identity},403);
 await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',files});
 const m=await store();
 assert.equal(m.document_status,'in_review');

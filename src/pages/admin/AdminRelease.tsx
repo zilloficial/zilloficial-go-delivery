@@ -71,7 +71,7 @@ export function AdminRelease() {
                 : 'Ainda sem registro de atualização.'}
               {' '}Este painel está rodando a v{APP_VERSION}.
             </p>
-            {state && isNewerVersion(APP_VERSION, state.published_version) ? (
+            {!info?.is_superadmin ? <p className="text-sm">Somente o Super Admin pode publicar uma atualização.</p> : state && isNewerVersion(APP_VERSION, state.published_version) ? (
               <>
                 {APP_VERSION === '1.3.0' && <Alert>Todos os lojistas e motoboys deverão enviar os documentos para aprovação antes de novas entregas. As entregas em andamento podem ser concluídas.</Alert>}
                 {APP_VERSION === '1.2.0' && <div className="rounded-xl bg-brand-bg p-4 text-sm">
