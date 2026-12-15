@@ -222,7 +222,6 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <Info k="Pix" v={c.pix_key ? `${c.pix_key_type?.toUpperCase()} ${c.pix_key}` : '—'} />
         <Info k="CNH válida até" v={cnh?.cnh_expires_at ? new Date(cnh.cnh_expires_at + 'T12:00').toLocaleDateString('pt-BR') : '—'} />
         <Info k="Saldo disponível" v={brl(c.wallet?.available_cents)} />
-        <Info k="Saldo pendente" v={brl(c.wallet?.pending_cents)} />
       </div>
       <h3 className="mb-2 mt-5 font-bold">Fotos e documentos enviados</h3>
       <div className="grid grid-cols-2 gap-3">

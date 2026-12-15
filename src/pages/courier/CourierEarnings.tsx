@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { ArrowDownLeft, ArrowUpRight, Clock, Hourglass, Landmark, Package, Star } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Clock, Landmark, Package, Star } from 'lucide-react';
 import { BottomNav, courierNav, Page } from '@/components/layout';
 import { CourierHero, fmtDuration } from './ui';
 import { EmptyState } from '@/components/brand';
@@ -11,7 +11,7 @@ import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, dateTime } from '@/lib/format';
 
-interface Tx { id: string; kind: string; amount_cents: number; created_at: string; description: string | null; available_at: string | null; released_at: string | null }
+interface Tx { id: string; kind: string; amount_cents: number; created_at: string; description: string | null }
 interface Payout { id: string; period_start: string; period_end: string; amount_cents: number; status: string; created_at: string; error: string | null }
 type Range = '7d' | '30d' | '12w';
 
@@ -70,15 +70,10 @@ export default function CourierEarnings() {
       <CourierHero title="Meus ganhos" subtitle={caps && !caps.payouts ? 'Repasses automáticos aguardando configuração' : 'Repasse semanal via Pix'}>
         <p className="text-sm text-white/60">Total da semana</p>
         <p className="font-display text-4xl font-extrabold text-brand-yellow">{brl(sumSince(startWeek))}</p>
-        <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-          <div className="rounded-2xl bg-white/10 p-3">
-            <p className="text-xs text-white/60">Saldo disponível</p>
-            <p className="font-display text-lg font-extrabold">{brl(wallet?.available_cents)}</p>
-          </div>
-          <div className="rounded-2xl bg-white/10 p-3">
-            <p className="flex items-center gap-1 text-xs text-white/60"><Hourglass className="h-3.5 w-3.5 text-brand-yellow" />Pendente</p>
-            <p className="font-display text-lg font-extrabold">{brl(wallet?.pending_cents)}</p>
-          </div>
+        <div className="mt-4 rounded-2xl bg-white/10 p-3 text-sm">
+          <p className="text-xs text-white/60">Saldo</p>
+          <p className="font-display text-lg font-extrabold">{brl(wallet?.available_cents)}</p>
+          <p className="text-xs text-white/60">O ganho entra no saldo assim que você finaliza a entrega.</p>
         </div>
       </CourierHero>
       <Page className="pt-4">
@@ -137,7 +132,6 @@ export default function CourierEarnings() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{k.label}</p>
                     <p className="text-xs text-brand-muted">{t.description} · {dateTime(t.created_at)}</p>
-                    {t.kind === 'courier_earning' && !t.released_at && t.available_at && <p className="text-[11px] text-amber-700">Libera em {dateTime(t.available_at)}</p>}
                   </div>
                   <p className={`font-display font-bold ${k.sign < 0 ? 'text-brand-orange' : ''}`}>{k.sign < 0 ? '−' : k.sign > 0 ? '+' : ''}{brl(t.amount_cents)}</p>
                 </div>

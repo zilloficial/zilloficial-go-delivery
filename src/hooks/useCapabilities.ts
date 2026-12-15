@@ -3,7 +3,7 @@ import { apiGet, isConfigured } from '@/lib/api';
 
 export interface Capabilities {
   routes: boolean; payments: boolean; payments_environment: 'sandbox' | 'production'; payouts: boolean;
-  push: boolean; vapid_public_key: string | null; delivery_code: boolean; identity_verification: boolean;
+  push: boolean; vapid_public_key: string | null; identity_verification: boolean;
   maps_browser: boolean;
 }
 

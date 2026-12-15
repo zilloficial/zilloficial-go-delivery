@@ -38,9 +38,6 @@ export function asaasConfigured(): boolean {
   return !!env('ASAAS_API_KEY') && !!env('ASAAS_WEBHOOK_TOKEN');
 }
 
-export function whatsappConfigured(): boolean {
-  return !!env('WHATSAPP_TOKEN') && !!env('WHATSAPP_PHONE_NUMBER_ID') && !!env('WHATSAPP_CODE_TEMPLATE');
-}
 
 export function verificationConfigured(): boolean {
   return !!env('VERIFICATION_API_URL') && !!env('VERIFICATION_API_KEY') && !!env('VERIFICATION_WEBHOOK_SECRET');
@@ -55,7 +52,6 @@ export function capabilities() {
     payouts: asaasConfigured() && env('PAYOUTS_ENABLED') === 'true',
     push: !!env('VAPID_PUBLIC_KEY') && !!env('VAPID_PRIVATE_KEY'),
     vapid_public_key: env('VAPID_PUBLIC_KEY') ?? null,
-    delivery_code: whatsappConfigured(),
     identity_verification: verificationConfigured(),
   };
 }

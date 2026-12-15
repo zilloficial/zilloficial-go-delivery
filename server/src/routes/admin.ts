@@ -568,7 +568,7 @@ export function adminRoutes(app: FastifyInstance): void {
     return { id: row?.id };
   });
   app.get('/admin/settings', admin, async (req) => ({
-    settings: await adminTx(req, 'settings', (db) => query(db, 'select key, value, updated_at from public.app_settings order by key')),
+    settings: await adminTx(req, 'settings', (db) => query(db, `select key, value, updated_at from public.app_settings where key not in ('settlement_hours','code_ttl_minutes','code_max_attempts','code_max_sends') order by key`)),
   }));
   app.put('/admin/settings/:key', admin, async (req) => {
     const key = String((req.params as { key: string }).key).slice(0, 60);
@@ -591,7 +591,6 @@ export function adminRoutes(app: FastifyInstance): void {
     preferred_courier_radius_m: { min: 100, max: 100000, def: 15000 },
     max_route_distance_m: { min: 1000, max: 300000, def: 60000 },
     max_stops_per_route: { min: 1, max: 20, def: 10 },
-    settlement_hours: { min: 0, max: 720, def: 24 },
   };
   async function requireSuperadmin(req: FastifyRequest) {
     const ok = await tx(req.user!.id, (db) => one(db, 'select 1 where public.is_superadmin()'));

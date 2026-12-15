@@ -6,7 +6,7 @@ import { processRefunds } from './refunds';
 /**
  * Workers internos (substituem pg_cron + Edge Function cron-jobs):
  *   dispatch_tick              a cada 5 s
- *   release_matured_earnings   a cada 10 min (+ limpeza de tokens vencidos)
+ *   limpeza de tokens vencidos a cada 10 min (ganho entra no saldo na hora)
  *   estornos (Asaas)           a cada 5 min, só com Asaas configurado
  *   repasses semanais (Pix)    checagem horária, só com PAYOUTS_ENABLED=true
  *     e Asaas; idempotente por período (reserve_payout), então rodar de novo
@@ -80,9 +80,8 @@ export function startWorkers(log: (msg: string) => void): void {
   job('dispatch_tick', 5_000, async () => {
     await tx(null, (db) => query(db, 'select public.dispatch_tick()'));
   });
-  job('release_matured_earnings', 10 * 60_000, async () => {
+  job('cleanup_tokens', 10 * 60_000, async () => {
     await tx(null, async (db) => {
-      await query(db, 'select public.release_matured_earnings()');
       await query(db, `delete from public.refresh_tokens where expires_at < now() - interval '7 days'`);
       await query(db, `delete from public.password_reset_tokens where expires_at < now() - interval '7 days'`);
     });
@@ -93,5 +92,5 @@ export function startWorkers(log: (msg: string) => void): void {
   job('payouts', 60 * 60_000, async () => {
     await runPayouts(log);
   });
-  log('workers internos ativos (dispatch 5s, liquidação 10min, estornos 5min, repasses 1h)');
+  log('workers internos ativos (dispatch 5s, limpeza 10min, estornos 5min, repasses 1h)');
 }

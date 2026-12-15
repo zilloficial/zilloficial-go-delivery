@@ -72,10 +72,6 @@ const SETTINGS: { key: string; label: string; unit: string }[] = [
   { key: 'no_courier_timeout_s', label: 'Tempo máximo de busca', unit: 'segundos' },
   { key: 'max_offers_per_round', label: 'Motoboys chamados por rodada', unit: 'motoboys' },
   { key: 'courier_location_max_age_s', label: 'Localização considerada recente', unit: 'segundos' },
-  { key: 'settlement_hours', label: 'Prazo para liberar o ganho do motoboy', unit: 'horas' },
-  { key: 'code_ttl_minutes', label: 'Validade do código de entrega', unit: 'minutos' },
-  { key: 'code_max_attempts', label: 'Tentativas do código', unit: 'tentativas' },
-  { key: 'code_max_sends', label: 'Reenvios do código', unit: 'envios' },
 ];
 export function AdminSettings() {
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -279,7 +275,6 @@ const DYNAMICS_FIELDS: { key: string; label: string; unit: string; hint: string 
   { key: 'max_route_distance_m', label: 'Distância máxima da rota', unit: 'metros', hint: 'Limite da rota completa, com todas as paradas.' },
   { key: 'max_stops_per_route', label: 'Paradas por rota', unit: 'paradas', hint: 'Máximo de entregas numa saída só.' },
   { key: 'courier_location_max_age_s', label: 'Localização considerada recente', unit: 'segundos', hint: 'GPS mais velho que isso não entra na busca.' },
-  { key: 'settlement_hours', label: 'Prazo para liberar o ganho', unit: 'horas', hint: 'Tempo até o ganho do motoboy ficar disponível.' },
 ];
 export function AdminDynamics() {
   const [vals, setVals] = useState<Record<string, string>>({});

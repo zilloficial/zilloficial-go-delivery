@@ -52,7 +52,7 @@ function DeliverySheet({ d, onClose, onDone }: { d: DRow | null; onClose: () => 
         <p><span className="text-brand-muted">Coleta:</span> {d.pickup_name}</p>
         <p><span className="text-brand-muted">Destino:</span> {d.recipient_name} · {maskPhone(d.recipient_phone)} · {d.dropoff_address}, {d.dropoff_number} - {d.dropoff_district}</p>
         <p><span className="text-brand-muted">Entregador:</span> {d.courier_name ?? '—'}</p>
-        <p><span className="text-brand-muted">Encomenda:</span> {CATEGORY_LABEL[d.package_category]} · {km(d.distance_m)} · {d.payment_method === 'pix' ? 'Pix' : 'Cartão'} · prova por {d.proof_method === 'code' ? 'código' : 'foto'}</p>
+        <p><span className="text-brand-muted">Encomenda:</span> {CATEGORY_LABEL[d.package_category]} · {km(d.distance_m)} · {d.payment_method === 'pix' ? 'Pix' : 'Cartão'}</p>
         {d.cancel_reason && <p className="text-red-600">{d.cancel_reason}</p>}
       </div>
       <h3 className="mb-2 mt-5 font-bold">Linha do tempo</h3>

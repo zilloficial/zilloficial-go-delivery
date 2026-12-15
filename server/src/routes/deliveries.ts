@@ -1,10 +1,8 @@
-import crypto from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { asaas, centsToValue, todayInBrazil } from '../asaas';
-import { asaasConfigured, asaasEnvironment, env, whatsappConfigured } from '../config';
+import { asaasConfigured, asaasEnvironment } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { computeRouteMulti, validLatLng } from '../geo';
@@ -40,9 +38,8 @@ const CreateBody = z.object({
     notes: z.string().max(500).optional(),
     order_number: z.string().max(60).optional(),
   }),
-  // Sem código: confirmação é só botão do motoboy. 'code'/'photo' seguem
-  // aceitos por compatibilidade, mas nada é exigido dele.
-  proof_method: z.enum(['code', 'photo', 'none']).optional().default('none'),
+  // Sem código: confirmação é só botão do motoboy.
+  proof_method: z.literal('none').optional().default('none'),
   stops: z.array(z.object({
     recipient_name: z.string().min(2).max(120),
     recipient_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
@@ -395,74 +392,6 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const row = await tx(req.user!.id, (db) =>
       one<{ status: string }>(db, 'select public.courier_advance($1, $2::public.delivery_status) as status', [id, b.to]));
     return { status: row?.status };
-  });
-
-  // Gera o código de 4 dígitos (hash bcrypt no Node) e envia via WhatsApp
-  // Cloud API. O código nunca volta ao app do motoboy.
-  app.post('/deliveries/:id/send-code', { preHandler: requireAuth('courier') }, async (req) => {
-    const id = uuidParam(req);
-    const uid = req.user!.id;
-    if (!whatsappConfigured()) {
-      throw new ApiError(503, 'integration_not_configured', 'Envio de código (WhatsApp) indisponível.');
-    }
-    const delivery = await tx(uid, async (db) => {
-      if (!(await hitRateLimit(db, `code:${uid}`, 3))) {
-        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
-      }
-      return one<{ id: string; status: string; proof_method: string; recipient_phone: string }>(
-        db, 'select id, status, proof_method, recipient_phone from public.deliveries where id = $1 and courier_id = $2',
-        [id, uid]);
-    });
-    if (!delivery) throw new ApiError(404, 'delivery_not_found', 'Entrega não encontrada.');
-    if (delivery.proof_method !== 'code') throw new ApiError(400, 'proof_method_mismatch', 'Esta entrega usa comprovante por foto.');
-    if (!['picked_up', 'arrived_dropoff'].includes(delivery.status)) {
-      throw new ApiError(400, 'invalid_status', 'Ação fora de ordem. Atualize a tela.');
-    }
-    const code = String(crypto.randomInt(0, 10000)).padStart(4, '0');
-    const codeHash = await bcrypt.hash(code, 8);
-    await tx(uid, (db) => query(db, 'select public.issue_delivery_code($1, $2)', [id, codeHash]));
-
-    const to = delivery.recipient_phone.length <= 11 ? '55' + delivery.recipient_phone : delivery.recipient_phone;
-    const res = await fetch(`https://graph.facebook.com/v21.0/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'template',
-        template: {
-          name: env('WHATSAPP_CODE_TEMPLATE'),
-          language: { code: env('WHATSAPP_TEMPLATE_LANG') ?? 'pt_BR' },
-          components: [
-            { type: 'body', parameters: [{ type: 'text', text: code }] },
-            { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] },
-          ],
-        },
-      }),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      throw new ApiError(502, 'message_provider_error', err?.error?.message ?? 'Falha ao enviar código');
-    }
-    await tx(uid, (db) =>
-      query(db, `update public.delivery_verification_codes set sent_via = 'whatsapp' where delivery_id = $1`, [id]));
-    return { sent: true, to_masked: to.replace(/\d(?=\d{4})/g, '•') };
-  });
-
-  app.post('/deliveries/:id/confirm-code', { preHandler: requireAuth('courier') }, async (req) => {
-    const id = uuidParam(req);
-    const b = parseBody(z.object({ code: z.string().regex(/^\d{4}$/) }), req);
-    const uid = req.user!.id;
-    // Comparação bcrypt no Node (sem pgcrypto); regras de estado/limite na função SQL.
-    const stored = await tx(uid, (db) =>
-      one<{ code_hash: string }>(db,
-        `select c.code_hash from public.delivery_verification_codes c
-         join public.deliveries d on d.id = c.delivery_id
-         where c.delivery_id = $1 and d.courier_id = $2`, [id, uid]));
-    const matches = stored ? await bcrypt.compare(b.code, stored.code_hash) : false;
-    const row = await tx(uid, (db) =>
-      one<{ confirmed: boolean }>(db, 'select public.confirm_delivery_with_code($1, $2) as confirmed', [id, matches]));
-    return { confirmed: row?.confirmed === true };
   });
 
   app.post('/deliveries/:id/confirm-photo', { preHandler: requireAuth('courier') }, async (req) => {
