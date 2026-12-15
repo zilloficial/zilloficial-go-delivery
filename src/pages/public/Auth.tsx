@@ -13,7 +13,7 @@ import { isValidEmail, passwordIssues } from '@/lib/format';
 export function AuthLayout({ title, subtitle, children, back = '/boas-vindas' }: { title: string; subtitle?: string; children: ReactNode; back?: string }) {
   return (
     <div className="min-h-dvh bg-white">
-      <div className="mx-auto max-w-md px-6 pb-10 pt-5 safe-top">
+      <div className="mx-auto w-full max-w-md px-6 pb-10 pt-5 safe-top md:max-w-lg md:pt-10">
         <div className="relative overflow-hidden rounded-[2rem] bg-brand-black p-5 text-white">
           <div aria-hidden className="absolute -right-8 -top-12 h-36 w-36 rounded-full bg-brand-orange/30 blur-2xl" />
           <div className="relative flex items-center justify-between">

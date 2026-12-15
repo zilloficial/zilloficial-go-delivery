@@ -32,7 +32,7 @@ export function CodeAndSplash() {
   useEffect(() => { if (allowed) void refresh(); }, [allowed]);
   if (loading) return null;
   if (!allowed) return <p>Área exclusiva do Super Admin.</p>;
-  return <div className="max-w-2xl">
+  return <div className="max-w-3xl">
     <div className="card space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold">Código e abertura</h2>

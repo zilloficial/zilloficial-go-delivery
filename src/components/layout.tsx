@@ -229,7 +229,7 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
   return (
     <nav className={cn('fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom',
       items[0]?.to.startsWith('/lojista') && 'md:hidden')}>
-      <div className="mx-auto flex max-w-xl items-end px-2">
+      <div className="mx-auto flex max-w-xl items-end px-2 md:max-w-3xl">
         {left.map(link)}
         {action && (
           <Link to={action.to} className="-mt-6 flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold text-brand-black" aria-label={action.label}>
@@ -257,7 +257,7 @@ export const courierNav: NavItem[] = [
 
 export function PageHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   return (
-    <header className="mx-auto flex max-w-xl items-center justify-between gap-3 px-5 pb-3 pt-5 safe-top">
+    <header className="mx-auto flex w-full max-w-xl items-center justify-between gap-3 px-5 pb-3 pt-5 safe-top md:max-w-3xl md:px-8 lg:max-w-5xl">
       <div>
         <h1 className="text-2xl font-bold">{title}</h1>
         {subtitle && <p className="text-sm text-brand-muted">{subtitle}</p>}
@@ -268,7 +268,7 @@ export function PageHeader({ title, subtitle, right }: { title: string; subtitle
 }
 
 export function Page({ children, className, wide }: { children: ReactNode; className?: string; wide?: boolean }) {
-  return <main className={cn('mx-auto max-w-xl px-5 pb-32', wide && 'md:max-w-7xl md:px-8 md:pb-10', className)}>{children}</main>;
+  return <main className={cn('mx-auto w-full max-w-xl px-5 pb-32 md:max-w-3xl md:px-8 md:pb-16 lg:max-w-5xl', wide && 'md:max-w-7xl lg:max-w-7xl md:pb-12', className)}>{children}</main>;
 }
 
 /** Lojista desktop/tablet: barra lateral preta GO a partir de md; mobile igual. */

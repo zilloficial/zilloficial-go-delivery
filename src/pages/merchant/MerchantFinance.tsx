@@ -72,7 +72,7 @@ export default function MerchantFinance() {
     <div className="min-h-dvh bg-white">
       <GoHero wide title="Financeiro" subtitle={caps && !caps.payments ? 'Pagamentos ainda não configurados' : caps?.payments_environment === 'sandbox' ? 'Ambiente de testes (sandbox)' : 'O que você pagou pelas entregas'} />
       <Page wide>
-        <div className="mb-4 flex items-center gap-4 rounded-3xl bg-brand-black p-5 text-white">
+        <div className="grid gap-3 lg:grid-cols-[1.2fr_2fr] lg:items-stretch"><div className="flex items-center gap-4 rounded-3xl bg-brand-black p-5 text-white md:p-6">
           <div className="grid h-12 w-12 place-items-center rounded-2xl bg-go-gradient"><Wallet className="h-6 w-6" /></div>
           <div>
             <p className="text-sm text-white/60">Créditos do app</p>
@@ -84,12 +84,12 @@ export default function MerchantFinance() {
           <Stat label="Hoje" value={brl(totals.today)} />
           <Stat label="Semana" value={brl(totals.week)} />
           <Stat label="Mês" value={brl(totals.month)} />
-        </div>
-        <div className="no-scrollbar mt-5 overflow-x-auto">
+        </div></div>
+        <div className="no-scrollbar mt-6 overflow-x-auto">
           <Chips value={period} onChange={setPeriod} options={[{ value: 'today', label: 'Hoje' }, { value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'custom', label: 'Período' }]} />
         </div>
         {period === 'custom' && (
-          <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="mt-3 grid max-w-xl grid-cols-2 gap-3">
             <Field label="De"><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
             <Field label="Até"><Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
           </div>

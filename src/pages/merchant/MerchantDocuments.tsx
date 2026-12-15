@@ -26,7 +26,7 @@ export function MerchantDocuments({shop,hasAddress,reload}:{shop:Merchant;hasAdd
     try{await apiPost('/merchant/me/documents',{cnpj:onlyDigits(cnpj),files});reload();}
     catch(e){setError(e instanceof Error?e.message:'Falha ao solicitar análise.');}finally{setBusy('');}
   }
-  return <section className="card my-5 space-y-4 p-5">
+  return <section className="card my-5 space-y-4 p-5 md:p-7">
     <h2 className="text-lg font-bold">Documentos da loja</h2>
     {shop.document_status==='in_review'?<>
       <Alert>Recebemos os documentos. Aguarde a aprovação para chamar um motoboy.</Alert>

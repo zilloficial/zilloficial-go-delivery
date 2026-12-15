@@ -325,7 +325,7 @@ export function AdminCouriers() {
           { value: 'rejected', label: 'Reprovados' }, { value: 'pending', label: 'Incompletos' }, { value: 'all', label: 'Todos' },
         ]} /></div>
       </div>
-      <div className="card mt-4 divide-y divide-black/5 p-2">
+      <div className="card mt-4 divide-y divide-black/5 p-2 xl:grid xl:grid-cols-2 xl:gap-x-4">
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum motoboy neste filtro.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">
@@ -459,7 +459,7 @@ export function AdminMerchants() {
   return (
     <AdminPage actions={<Manage role="merchant" onDone={load} />} title="Lojistas" subtitle={`${rows?.length ?? 0} cadastrados`}>
       <Input placeholder="Buscar por estabelecimento, responsável, e-mail ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-md" />
-      <div className="card mt-4 divide-y divide-black/5 p-2">
+      <div className="card mt-4 divide-y divide-black/5 p-2 xl:grid xl:grid-cols-2 xl:gap-x-4">
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum lojista encontrado.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">

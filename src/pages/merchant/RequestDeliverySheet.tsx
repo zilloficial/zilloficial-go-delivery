@@ -182,7 +182,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                   <p className="text-xs text-white/60">Toque para marcar 01, 02, 03… · arraste para mover</p>
                 </div>
                 <div className="relative">
-                  <MapView center={pickupPoint} zoom={14} className="h-[46dvh] min-h-[320px] md:h-[52dvh]" padding={50}
+                  <MapView center={pickupPoint} zoom={14} className="h-[46dvh] min-h-[320px] md:h-[52dvh] lg:h-[56dvh]" padding={50}
                     onMapClick={addStopAt} onRouteInfo={setRouteInfo}
                     routePoints={stopPoints.length ? [pickupPoint, ...stopPoints] : undefined}
                     markers={[
@@ -199,7 +199,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                     </p>
                   )}
                 </div>
-                <div className="space-y-2 bg-white p-3">
+                <div className="grid gap-2 bg-white p-3 md:grid-cols-2">
                   {stopPoints.map((_, i) => (
                     <div key={i} className="flex items-center gap-3 rounded-2xl bg-brand-bg px-3 py-2 text-sm">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-black font-display text-xs font-extrabold text-white">{String(i + 1).padStart(2, '0')}</span>

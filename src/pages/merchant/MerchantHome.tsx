@@ -72,9 +72,9 @@ export default function MerchantHome() {
         {merchant && needsDocs && <MerchantDocuments shop={merchant} hasAddress={!!address} reload={reload} />}
         <div className="relative overflow-hidden rounded-[2rem]">
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} fit={false} className="h-[38dvh] min-h-[300px] md:h-[48dvh]"
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} fit={false} className="h-[38dvh] min-h-[300px] md:h-[48dvh] lg:h-[54dvh]"
               markers={[{ id: 'store', kind: 'store', position: { lat: address.lat, lng: address.lng } }]} />
-          ) : loading ? <Skeleton className="h-[38dvh] min-h-[300px] md:h-[48dvh]" /> : (
+          ) : loading ? <Skeleton className="h-[38dvh] min-h-[300px] md:h-[48dvh] lg:h-[54dvh]" /> : (
             <div className="grid h-[38dvh] min-h-[300px] place-items-center bg-brand-bg p-6 text-center">
               <div><p className="font-semibold">Cadastre o endereço do estabelecimento</p>
                 <Link to="/lojista/perfil"><Button size="sm" className="mt-3">Configurar endereço</Button></Link></div>
@@ -87,7 +87,7 @@ export default function MerchantHome() {
           </Link>
         </div>
 
-        <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3">
+        <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3 md:mx-auto md:max-w-xl md:px-0">
           <Button size="lg" block className="h-16 rounded-3xl text-lg" disabled={!address || needsDocs} onClick={() => setOpen(true)}>
             <Bike className="h-6 w-6" /> Chamar motoboy
           </Button>
@@ -96,7 +96,7 @@ export default function MerchantHome() {
         {active.length > 0 && (
           <section className="mt-6">
             <h2 className="mb-2 text-lg font-bold">Em andamento</h2>
-            <div className="card divide-y divide-black/5 p-2">
+            <div className="card divide-y divide-black/5 p-2 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:bg-transparent md:p-0 md:shadow-none md:ring-0 xl:grid-cols-3">
               {active.map((d) => (
                 <DeliveryItem key={d.id} to={`/lojista/entregas/${d.id}`} code={d.code} status={d.status} title={d.recipient_name}
                   subtitle={d.dropoff_district} amount={d.price_total_cents} at={d.created_at} />
@@ -105,7 +105,7 @@ export default function MerchantHome() {
           </section>
         )}
 
-        <section className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <section className="mt-6 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
           <Stat label="Entregas hoje" value={stats.total} icon={<Package className="h-3.5 w-3.5" />} />
           <Stat label="Em andamento" value={stats.active} icon={<Clock className="h-3.5 w-3.5" />} />
           <Stat label="Concluídas" value={stats.done} icon={<CheckCircle2 className="h-3.5 w-3.5" />} />
@@ -120,7 +120,7 @@ export default function MerchantHome() {
           {recent.length === 0 ? (
             <div className="card"><EmptyState title="Nenhuma entrega ainda" text="Quando você chamar um motoboy, as entregas aparecem aqui." /></div>
           ) : (
-            <div className="card divide-y divide-black/5 p-2">
+            <div className="card divide-y divide-black/5 p-2 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:bg-transparent md:p-0 md:shadow-none md:ring-0 xl:grid-cols-3">
               {recent.map((d) => (
                 <DeliveryItem key={d.id} to={`/lojista/entregas/${d.id}`} code={d.code} status={d.status} title={d.recipient_name}
                   subtitle={d.dropoff_district} amount={d.price_total_cents} at={d.created_at} />

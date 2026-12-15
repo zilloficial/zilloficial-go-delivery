@@ -125,7 +125,7 @@ export default function CourierDelivery() {
         <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>
       </div>
-      <main className="relative -mt-6 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-3xl md:px-8">
+      <main className="relative -mt-6 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-3xl md:px-8 lg:max-w-4xl">
         {tracking.error && <div className="mb-3"><Alert tone="orange">{tracking.error}</Alert></div>}
 
         <ol className="mb-5 flex items-center gap-1.5" aria-label={`Etapa ${stepIdx} de 4`}>

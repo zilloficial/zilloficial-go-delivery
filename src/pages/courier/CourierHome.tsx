@@ -33,7 +33,7 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
   }, [offer.expires_at]);
   return (
     <motion.div initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: 'spring', damping: 26 }}
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-xl rounded-t-[2rem] bg-white p-5 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom">
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-xl rounded-t-[2rem] bg-white p-5 md:max-w-2xl md:p-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom">
       <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-[2rem] bg-brand-black px-5 py-3 text-white">
         <p className="font-display text-base font-extrabold uppercase tracking-wide">Nova entrega</p>
         <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-sm font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>
@@ -164,7 +164,7 @@ export default function CourierHome() {
         </MapView>
 
       {/* cabeçalho flutuante */}
-      <div className="absolute inset-x-0 top-0 z-10 mx-auto flex max-w-xl items-center gap-3 p-4 safe-top">
+      <div className="absolute inset-x-0 top-0 z-10 mx-auto flex w-full max-w-xl items-center gap-3 p-4 md:max-w-3xl md:p-6 lg:max-w-5xl safe-top">
         <div className="glass flex flex-1 items-center gap-3 rounded-2xl p-2 pr-4 shadow-soft">
           <Avatar url={avatarUrl} name={profile?.full_name} size={42} />
           <div className="min-w-0 flex-1">
@@ -184,7 +184,7 @@ export default function CourierHome() {
       <div className="absolute right-4 top-24 z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
 
       {/* painel inferior */}
-      <div className="absolute inset-x-0 bottom-0 z-10 mx-auto max-h-[68dvh] max-w-xl overflow-y-auto rounded-t-[2rem] bg-white px-5 pb-24 pt-4 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)]">
+      <div className="absolute inset-x-0 bottom-0 z-10 mx-auto max-h-[68dvh] w-full max-w-xl overflow-y-auto rounded-t-[2rem] bg-white px-5 pb-24 pt-4 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)]">
         {activeId ? (
           <Link to={`/entregador/entrega/${activeId}`} className="flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
             <Package className="h-6 w-6 text-brand-yellow" /><span className="flex-1 font-semibold">Entrega em andamento</span><ChevronRight className="h-5 w-5" />

@@ -142,12 +142,12 @@ export default function DeliveryTracking() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="relative">
-        <MapView center={points.pickup} markers={markers} polyline={d.route_polyline} routePoints={[points.pickup, points.dropoff]} className="h-[52dvh] md:h-[58dvh]" padding={70} />
+        <MapView center={points.pickup} markers={markers} polyline={d.route_polyline} routePoints={[points.pickup, points.dropoff]} className="h-[52dvh] md:h-[58dvh] lg:h-[62dvh]" padding={70} />
         <button onClick={() => nav(-1)} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft safe-top" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code}</Badge>
       </div>
 
-      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-4xl md:px-8">
+      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-4xl md:px-8 lg:max-w-5xl">
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-black/10" />
         <h1 className="text-2xl font-bold">{STATUS_LABEL[d.status]}</h1>
         {msg && <div className="mt-3"><Alert tone="gray">{msg}</Alert></div>}
@@ -239,7 +239,7 @@ export default function DeliveryTracking() {
           </Card>
         )}
         {/* RESUMO */}
-        <Card className="mt-4 space-y-2 text-sm">
+        <Card className="mt-4 space-y-2 text-sm md:grid md:grid-cols-2 md:gap-x-8 md:space-y-0 md:[&>*]:py-1.5">
           <Row k="Destinatário" v={`${d.recipient_name} · ${maskPhone(d.recipient_phone)}`} />
           <Row k="Entrega" v={`${d.dropoff_address}, ${d.dropoff_number} - ${d.dropoff_district}`} />
           <Row k="Encomenda" v={CATEGORY_LABEL[d.package_category]} />

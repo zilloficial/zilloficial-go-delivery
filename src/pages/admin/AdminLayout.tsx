@@ -130,7 +130,7 @@ export default function AdminLayout() {
         </div>
         {!sidebarCollapsed && <nav className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">{items.map((n) => link(n, true))}</nav>}
       </div>
-      <main className="min-w-0 flex-1 p-4 pb-16 md:p-8">
+      <main className="min-w-0 flex-1 p-4 pb-16 md:p-8 xl:p-10">
         <Outlet />
       </main>
     </div>
@@ -139,7 +139,7 @@ export default function AdminLayout() {
 
 export function AdminPage({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto w-full max-w-[1400px]">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div><h1 className="text-2xl font-extrabold md:text-3xl">{title}</h1>{subtitle && <p className="text-sm text-brand-muted">{subtitle}</p>}</div>
         {actions}

@@ -25,16 +25,16 @@ export default function MerchantDeliveries() {
     <div className="min-h-dvh bg-white">
       <GoHero wide title="Entregas" subtitle={`${rows.length} no histórico — acompanhe e veja o que foi entregue`} />
       <Page wide>
-        <Input placeholder="Buscar por código, cliente, bairro ou pedido" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="no-scrollbar mt-3 overflow-x-auto">
+        <div className="md:flex md:items-center md:gap-4"><div className="md:max-w-md md:flex-1"><Input placeholder="Buscar por código, cliente, bairro ou pedido" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="no-scrollbar mt-3 overflow-x-auto md:mt-0">
           <Chips value={filter} onChange={setFilter} options={[
             { value: 'all', label: 'Todas' }, { value: 'active', label: 'Em andamento' }, { value: 'done', label: 'Concluídas' }, { value: 'cancelled', label: 'Canceladas' },
           ]} />
-        </div>
+        </div></div>
         <div className="mt-4">
-          {loading ? <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)}</div>
-            : list.length === 0 ? <EmptyState title="Nenhuma entrega encontrada" text="Ajuste os filtros ou chame um motoboy." />
-            : <div className="card divide-y divide-black/5 p-2">{list.map((d) => (
+          {loading ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-24 rounded-3xl" />)}</div>
+            : list.length === 0 ? <div className="card"><EmptyState title="Nenhuma entrega encontrada" text="Ajuste os filtros ou chame um motoboy." /></div>
+            : <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{list.map((d) => (
               <DeliveryItem key={d.id} to={`/lojista/entregas/${d.id}`} code={d.code} status={d.status} title={d.recipient_name}
                 subtitle={d.dropoff_district} amount={d.price_total_cents} at={d.created_at} />
             ))}</div>}

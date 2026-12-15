@@ -55,9 +55,9 @@ export default function CourierDeliveries() {
         ]} />
         <div className="mt-4">
           {loading ? <Skeleton className="h-40" /> : visible.length === 0
-            ? <EmptyState title="Nenhuma entrega aqui" text={rows.length === 0 ? 'Fique online na tela inicial para começar a receber entregas.' : 'Nenhuma entrega neste filtro.'} />
+            ? <div className="card"><EmptyState title="Nenhuma entrega aqui" text={rows.length === 0 ? 'Fique online na tela inicial para começar a receber entregas.' : 'Nenhuma entrega neste filtro.'} /></div>
             : (
-              <div className="card divide-y divide-black/5 p-2">
+              <div className="card divide-y divide-black/5 p-2 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:bg-transparent md:p-0 md:shadow-none md:ring-0">
                 {visible.map((r) => <DeliveryItem key={r.id} to={`/entregador/entrega/${r.id}`} code={r.code} status={r.status} title={r.pickup_name} subtitle={r.dropoff_district} amount={r.courier_payout_cents} at={r.created_at} />)}
               </div>
             )}

@@ -22,7 +22,7 @@ export function AdminBroadcast() {
   };
   return (
     <AdminPage title="Avisos" subtitle="Vai para a central de notificações e por push para quem ativou.">
-      <div className="card max-w-xl space-y-4 p-5">
+      <div className="card max-w-2xl space-y-4 p-5 md:p-7">
         <Field label="Para quem"><Chips value={audience} onChange={setAudience} options={[{ value: 'couriers', label: 'Motoboys' }, { value: 'merchants', label: 'Lojistas' }, { value: 'all', label: 'Todos' }]} /></Field>
         <Field label="Título"><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Ex.: Horário de funcionamento" /></Field>
         <Field label="Mensagem"><Textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={500} /></Field>

@@ -32,10 +32,10 @@ export function Mascot({ className, float = false }: { className?: string; float
 
 export function EmptyState({ title, text, action, mascot: withMascot = true }: { title: string; text?: string; action?: ReactNode; mascot?: boolean }) {
   return (
-    <div className="flex flex-col items-center px-6 py-10 text-center">
-      {withMascot && <Mascot className="mb-4 h-36" />}
+    <div className="flex min-h-[40dvh] flex-col items-center justify-center px-6 py-10 text-center md:min-h-[46dvh]">
+      {withMascot && <Mascot className="mb-4 h-36 md:h-44" />}
       <h3 className="text-lg font-bold">{title}</h3>
-      {text && <p className="mt-1 max-w-xs text-sm text-brand-muted">{text}</p>}
+      {text && <p className="mt-1 max-w-xs text-sm text-brand-muted md:max-w-md">{text}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

@@ -23,10 +23,10 @@ export default function Notifications() {
   };
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex max-w-xl items-center gap-3 px-5 pb-3 pt-5 safe-top">
+      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-3 pt-5 safe-top md:max-w-3xl md:px-8 lg:max-w-5xl">
         <button onClick={() => nav(-1)} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-black text-white" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <div className="flex-1">
-          <h1 className="text-2xl font-extrabold">Notificações</h1>
+          <h1 className="text-2xl font-extrabold md:text-3xl">Notificações</h1>
           <p className="text-sm text-brand-muted">{unread > 0 ? `${unread} não lida${unread > 1 ? 's' : ''}` : 'Tudo lido'}</p>
         </div>
         {unread > 0 && <Button variant="ghost" size="sm" onClick={markAllRead}><CheckCheck className="h-4 w-4" />Marcar lidas</Button>}
@@ -40,10 +40,10 @@ export default function Notifications() {
             </button>
           ))}
         </div>
-        {loading ? <Skeleton className="h-40" /> : visible.length === 0 ? <EmptyState title="Tudo em dia" text="Nenhuma notificação aqui." /> : (
-          <div className="space-y-2">
+        {loading ? <Skeleton className="h-40" /> : visible.length === 0 ? <div className="card"><EmptyState title="Tudo em dia" text="Nenhuma notificação aqui." /></div> : (
+          <div className="grid gap-3 md:grid-cols-2">
             {visible.map((n) => (
-              <button key={n.id} onClick={() => open(n.data)} className={cn('flex w-full gap-3 rounded-2xl p-4 text-left', n.read_at ? 'bg-white' : 'bg-orange-50')}>
+              <button key={n.id} onClick={() => open(n.data)} className={cn('flex h-full w-full gap-3 rounded-3xl p-4 text-left ring-1 ring-black/5 transition hover:shadow-soft md:p-5', n.read_at ? 'bg-white' : 'bg-orange-50')}>
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white shadow-soft"><Bell className="h-4 w-4 text-brand-orange" /></div>
                 <div className="flex-1">
                   <p className="font-semibold">{n.title}</p>

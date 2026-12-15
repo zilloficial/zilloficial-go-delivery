@@ -64,7 +64,7 @@ export default function MerchantProfile() {
           <div><p className="font-display text-lg font-bold">{merchant?.trade_name}</p><p className="text-sm text-brand-muted">{profile?.email}</p></div>
         </Card>
 
-        <Card className="mt-4 space-y-4">
+        <div className="mt-4 grid items-start gap-4 lg:grid-cols-2"><Card className="space-y-4">
           <Field label="Nome do estabelecimento"><Input value={form.trade_name} onChange={(e) => setForm({ ...form, trade_name: e.target.value })} /></Field>
           <Field label="Telefone comercial"><Input value={form.business_phone} onChange={(e) => setForm({ ...form, business_phone: maskPhone(e.target.value) })} /></Field>
           <Field label="Responsável"><Input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
@@ -72,8 +72,8 @@ export default function MerchantProfile() {
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
           <Button block loading={saving} onClick={save}>Salvar alterações</Button>
         </Card>
-
-        <Card className="mt-4">
+        <div className="space-y-4">
+        <Card>
           <div className="flex items-start gap-3">
             <MapPin className="mt-0.5 h-5 w-5 text-brand-orange" />
             <div className="flex-1">
@@ -85,6 +85,7 @@ export default function MerchantProfile() {
         </Card>
 
         <AccountSettings />
+        </div></div>
       </Page>
       <AddressSheet open={addrOpen} onClose={() => setAddrOpen(false)} initial={address ? { lat: address.lat, lng: address.lng } : null} onSaved={() => { setAddrOpen(false); reload(); }} />
       <BottomNav items={merchantNav} action={{ to: '/lojista?nova=1', label: 'Chamar motoboy' }} />

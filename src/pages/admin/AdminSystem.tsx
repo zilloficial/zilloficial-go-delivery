@@ -84,7 +84,7 @@ export function AdminSettings() {
   };
   return (
     <AdminPage title="Configurações" subtitle="Regras de operação. Alterações valem imediatamente e ficam na auditoria.">
-      <div className="card max-w-2xl divide-y divide-black/5 p-2">
+      <div className="card max-w-4xl divide-y divide-black/5 p-2">
         {SETTINGS.map((s) => (
           <div key={s.key} className="flex items-center gap-3 p-3">
             <div className="flex-1"><p className="font-medium">{s.label}</p><p className="text-xs text-brand-muted">{s.unit}</p></div>
@@ -93,7 +93,7 @@ export function AdminSettings() {
           </div>
         ))}
       </div>
-      {msg && <div className="mt-3 max-w-2xl"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+      {msg && <div className="mt-3 max-w-4xl"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
     </AdminPage>
   );
 }
@@ -313,7 +313,7 @@ export function AdminDynamics() {
   };
   return (
     <AdminPage title="Dinâmica" subtitle="Comportamento do sistema em tempo real. Só o Super Admin altera; vale na hora e fica na auditoria.">
-      <div className="max-w-3xl space-y-5">
+      <div className="max-w-4xl space-y-5">
         <section className="card p-5">
           <h2 className="font-display text-lg font-extrabold">Tarifa</h2>
           <div className="mt-4 grid grid-cols-2 gap-4">

@@ -92,7 +92,7 @@ export default function CourierEarnings() {
         <div className="card mt-5 p-4">
           <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">Ganhos por dia</h2>
             <Chips value={range} onChange={setRange} options={[{ value: '7d', label: '7 dias' }, { value: '30d', label: '30 dias' }, { value: '12w', label: '12 sem.' }]} /></div>
-          <div className="h-48">
+          <div className="h-48 md:h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart}>
                 <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" />
@@ -107,7 +107,7 @@ export default function CourierEarnings() {
 
         <h2 className="mb-2 mt-6 text-lg font-bold">Repasses</h2>
         {payouts.length === 0 ? <p className="text-sm text-brand-muted">Nenhum repasse realizado ainda.</p> : (
-          <div className="card divide-y divide-black/5 p-2">
+          <div className="card divide-y divide-black/5 p-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
             {payouts.map((p) => (
               <div key={p.id} className="flex items-center gap-3 p-3">
                 <Landmark className="h-5 w-5 text-brand-muted" />
@@ -121,7 +121,7 @@ export default function CourierEarnings() {
 
         <h2 className="mb-2 mt-6 text-lg font-bold">Extrato</h2>
         {loading ? <Skeleton className="h-40" /> : txs.length === 0 ? <EmptyState title="Sem movimentações" text="Seus ganhos aparecem aqui após cada entrega." /> : (
-          <div className="card divide-y divide-black/5 p-2">
+          <div className="card divide-y divide-black/5 p-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
             {txs.map((t) => {
               const k = KIND[t.kind] ?? { label: t.kind, sign: 0 };
               return (

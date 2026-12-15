@@ -38,7 +38,7 @@ export function AccountSettings() {
 
   return (
     <>
-      <Card className="mt-4 divide-y divide-black/5 p-2">
+      <Card className="divide-y divide-black/5 p-2">
         <button onClick={push} className="flex w-full items-center gap-3 p-3 text-left"><BellRing className="h-5 w-5 text-brand-orange" />Ativar notificações push</button>
         <Link to="/termos" className="flex items-center gap-3 p-3"><FileText className="h-5 w-5 text-brand-muted" />Termos de uso</Link>
         <Link to="/privacidade" className="flex items-center gap-3 p-3"><Shield className="h-5 w-5 text-brand-muted" />Política de privacidade</Link>

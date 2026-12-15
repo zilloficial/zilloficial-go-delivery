@@ -64,8 +64,8 @@ export function AdminRelease() {
 
   return (
     <AdminPage title="Versão do aplicativo" subtitle="Confira as modificações e, quando estiver tudo certo, clique em atualizar.">
-      {!state && !msg ? <Skeleton className="h-48 max-w-2xl" /> : (
-        <div className="max-w-2xl space-y-4">
+      {!state && !msg ? <Skeleton className="h-48 max-w-3xl" /> : (
+        <div className="max-w-3xl space-y-4">
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
           <div className="card space-y-4 p-5">
             <div className="flex flex-wrap items-center gap-2">

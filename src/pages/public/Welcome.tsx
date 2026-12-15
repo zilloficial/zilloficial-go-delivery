@@ -15,7 +15,7 @@ export default function Welcome() {
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-white">
       <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-yellow/30 blur-3xl" />
       <div className="pointer-events-none absolute -left-24 top-1/3 h-72 w-72 rounded-full bg-brand-orange/20 blur-3xl" />
-      <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pt-6 safe-top">
+      <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pt-6 safe-top md:max-w-lg">
         <Logo size={34} />
         <div className="flex flex-1 items-center justify-center py-4">
           <Mascot float className="h-[38dvh] max-h-[360px]" />
