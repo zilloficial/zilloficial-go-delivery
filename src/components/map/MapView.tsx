@@ -16,7 +16,7 @@ import { resolveMapStyle } from './basemapStyle';
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy';
-export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void }
+export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string }
 export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
 
 const MAP_STYLE = resolveMapStyle(import.meta.env.VITE_MAP_STYLE_URL as string | undefined);
@@ -29,7 +29,10 @@ export function MapsProvider({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function Pin({ kind }: { kind: MarkerKind }) {
+function Pin({ kind, label }: { kind: MarkerKind; label?: string }) {
+  if (label) return (
+    <div className="grid h-11 w-11 cursor-grab place-items-center rounded-full border-4 border-white bg-brand-black font-display text-sm font-extrabold text-white shadow-lg active:cursor-grabbing">{label}</div>
+  );
   if (kind === 'me' || kind.startsWith('courier')) {
     const bg = kind === 'courier-available' ? 'bg-emerald-500' : kind === 'courier-busy' ? 'bg-amber-400' : 'bg-brand-black';
     return (
@@ -89,12 +92,12 @@ function removeFallbackLine(map: maplibregl.Map) {
 }
 
 export function MapView({
-  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged,
+  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged, onMapClick,
 }: {
   center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[];
   /** Pontos coleta→entrega: desenha a rota real pelas ruas (OSRM via maplibre-gl-directions). */
   routePoints?: LatLng[]; onRouteInfo?: (info: RouteInfo) => void;
-  className?: string; zoom?: number; fit?: boolean; padding?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void;
+  className?: string; zoom?: number; fit?: boolean; padding?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void; onMapClick?: (p: LatLng) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -107,6 +110,10 @@ export function MapView({
   onCenterRef.current = onCenterChanged;
   const onRouteRef = useRef(onRouteInfo);
   onRouteRef.current = onRouteInfo;
+  const onClickRef = useRef(onMapClick);
+  onClickRef.current = onMapClick;
+  const dragRef = useRef(new Map<string, ((p: LatLng) => void) | undefined>());
+  markers.forEach((m) => dragRef.current.set(m.id, m.onDragEnd));
 
   const fallbackPath = useMemo(() => path ?? decodePolyline(polyline), [polyline, path]);
   const routeKey = routePoints && routePoints.length >= 2
@@ -139,6 +146,7 @@ export function MapView({
     m.on('error', (e) => { console.warn('[mapa]', e.error?.message ?? e); });
     m.on('style.load', markReady);
     m.on('load', markReady);
+    m.on('click', (e) => onClickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
     m.on('moveend', () => {
       const c = m.getCenter();
       onCenterRef.current?.({ lat: c.lat, lng: c.lng });
@@ -166,7 +174,7 @@ export function MapView({
   }, []);
 
   // marcadores
-  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}`).join('|');
+  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}`).join('|');
   useEffect(() => {
     if (!map) return;
     const current = markersRef.current;
@@ -176,20 +184,18 @@ export function MapView({
       const existing = current.get(mk.id);
       if (existing) {
         existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
-        existing.root.render(<Pin kind={mk.kind} />);
+        existing.root.render(<Pin kind={mk.kind} label={mk.label} />);
       } else {
         const el = document.createElement('div');
         const root = createRoot(el);
-        root.render(<Pin kind={mk.kind} />);
+        root.render(<Pin kind={mk.kind} label={mk.label} />);
         const marker = new maplibregl.Marker({ element: el, draggable: !!mk.draggable })
           .setLngLat([mk.position.lng, mk.position.lat])
           .addTo(map);
-        if (mk.onDragEnd) {
-          marker.on('dragend', () => {
-            const ll = marker.getLngLat();
-            mk.onDragEnd?.({ lat: ll.lat, lng: ll.lng });
-          });
-        }
+        marker.on('dragend', () => {
+          const ll = marker.getLngLat();
+          dragRef.current.get(mk.id)?.({ lat: ll.lat, lng: ll.lng });
+        });
         current.set(mk.id, { marker, root });
       }
     }

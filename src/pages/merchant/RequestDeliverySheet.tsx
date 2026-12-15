@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Clock, CreditCard, FileText, Package, Pill, QrCode, Route, ShoppingBag, Store, Utensils, Wallet } from 'lucide-react';
+import { Clock, CreditCard, FileText, MapPin, Package, Pill, QrCode, Route, ShoppingBag, Store, Trash2, Utensils, Wallet } from 'lucide-react';
 import { Alert, Button, Chips, Field, Input, Sheet, Spinner, Steps, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
-import { MapView } from '@/components/map/MapView';
+import { MapView, type RouteInfo } from '@/components/map/MapView';
+import { reverseGeocode } from '@/components/map/AddressSearch';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { useCapabilities } from '@/hooks/useCapabilities';
@@ -51,6 +52,44 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [thirdPartyPixAck, setThirdPartyPixAck] = useState(false);
+  // traçar rota tocando no mapa
+  const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
+  const [pricing, setPricing] = useState<{ base_fare_cents: number; included_distance_m: number; per_km_cents: number } | null>(null);
+  useEffect(() => {
+    if (open) apiGet<{ pricing: typeof pricing }>('/pricing').then((r) => setPricing(r.pricing)).catch(() => setPricing(null));
+  }, [open]);
+  const estimateCents = routeInfo && pricing
+    ? pricing.base_fare_cents + Math.ceil((Math.max(0, routeInfo.distance_m - pricing.included_distance_m) * pricing.per_km_cents) / 1000)
+    : null;
+
+  const fillDestFromPoint = async (pt: LatLng) => {
+    const place = await reverseGeocode(pt);
+    if (place) setDest((d) => ({ ...d, street: place.street || d.street, number: place.number || d.number, district: place.district || d.district, city: place.city || d.city, state: place.state || d.state }));
+  };
+  const fillExtraFromPoint = async (i: number, pt: LatLng) => {
+    const place = await reverseGeocode(pt);
+    if (place) setExtraStops((a) => a.map((y, j) => j === i ? { ...y, street: place.street || y.street, number: place.number || y.number, district: place.district || y.district } : y));
+  };
+  /** Toque no mapa: primeira parada vira o destino (01), seguintes viram 02, 03… */
+  const addStopAt = (pt: LatLng) => {
+    if (!destPoint) { setDestPoint(pt); void fillDestFromPoint(pt); return; }
+    setExtraStops((a) => {
+      const next = [...a, { name: '', phone: '', street: '', number: '', district: '', point: pt }];
+      void fillExtraFromPoint(next.length - 1, pt);
+      return next;
+    });
+  };
+  const removeStop = (i: number) => {
+    if (i > 0) { setExtraStops((a) => a.filter((_, j) => j !== i - 1)); return; }
+    // remover a 01 promove a 02 (se houver) para destino
+    const [first, ...rest] = extraStops;
+    if (first?.point) {
+      setDestPoint(first.point);
+      setDest((d) => ({ ...d, name: first.name || d.name, phone: first.phone || d.phone, street: first.street, number: first.number, district: first.district }));
+      setExtraStops(rest);
+    } else setDestPoint(null);
+  };
+  const stopPoints: LatLng[] = [...(destPoint ? [destPoint] : []), ...extraStops.flatMap((x) => x.point ? [x.point] : [])];
 
   useEffect(() => { if (!open) { setStep(0); setQuote(null); setGeneral(null); } }, [open]);
   useEffect(() => {
@@ -137,6 +176,55 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
           )}
           {step === 1 && (
             <>
+              <div className="overflow-hidden rounded-[1.75rem] ring-1 ring-black/5">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-black px-4 py-3 text-white">
+                  <p className="flex items-center gap-2 font-display font-extrabold"><Route className="h-5 w-5 text-brand-orange" /> Trace a rota no mapa</p>
+                  <p className="text-xs text-white/60">Toque para marcar 01, 02, 03… · arraste para mover</p>
+                </div>
+                <div className="relative">
+                  <MapView center={pickupPoint} zoom={14} className="h-[46dvh] min-h-[320px] md:h-[52dvh]" padding={50}
+                    onMapClick={addStopAt} onRouteInfo={setRouteInfo}
+                    routePoints={stopPoints.length ? [pickupPoint, ...stopPoints] : undefined}
+                    markers={[
+                      { id: 'store', kind: 'store', position: pickupPoint },
+                      ...(destPoint ? [{ id: 'stop-0', kind: 'dest' as const, label: '01', position: destPoint, draggable: true,
+                        onDragEnd: (pt: LatLng) => { setDestPoint(pt); void fillDestFromPoint(pt); } }] : []),
+                      ...extraStops.flatMap((x, i) => x.point ? [{ id: `stop-${i + 1}`, kind: 'dest' as const,
+                        label: String(i + 2).padStart(2, '0'), position: x.point, draggable: true,
+                        onDragEnd: (pt: LatLng) => { setExtraStops((a) => a.map((y, j) => j === i ? { ...y, point: pt } : y)); void fillExtraFromPoint(i, pt); } }] : []),
+                    ]} />
+                  {stopPoints.length === 0 && (
+                    <p className="glass pointer-events-none absolute bottom-3 left-1/2 w-max max-w-[92%] -translate-x-1/2 rounded-2xl px-3 py-2 text-center text-xs font-semibold shadow-soft">
+                      Toque no mapa para marcar a primeira entrega
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2 bg-white p-3">
+                  {stopPoints.map((_, i) => (
+                    <div key={i} className="flex items-center gap-3 rounded-2xl bg-brand-bg px-3 py-2 text-sm">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-black font-display text-xs font-extrabold text-white">{String(i + 1).padStart(2, '0')}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {i === 0
+                          ? [dest.street && `${dest.street}${dest.number ? `, ${dest.number}` : ''}`, dest.district].filter(Boolean).join(' - ') || 'Buscando endereço…'
+                          : [extraStops[i - 1]?.street && `${extraStops[i - 1].street}${extraStops[i - 1].number ? `, ${extraStops[i - 1].number}` : ''}`, extraStops[i - 1]?.district].filter(Boolean).join(' - ') || 'Buscando endereço…'}
+                      </span>
+                      <button type="button" aria-label={`Remover parada ${String(i + 1).padStart(2, '0')}`} onClick={() => removeStop(i)}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  {routeInfo && stopPoints.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-1 pt-1 text-sm font-semibold">
+                      <span className="flex items-center gap-1.5"><Route className="h-4 w-4 text-brand-orange" />{km(routeInfo.distance_m)}</span>
+                      <span className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-brand-orange" />{minutes(routeInfo.duration_s)}</span>
+                      {estimateCents != null && <span className="ml-auto font-display text-lg font-extrabold">{brl(estimateCents)}</span>}
+                    </div>
+                  )}
+                  <p className="flex items-start gap-1.5 px-1 text-xs text-brand-muted">
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-orange" />
+                    O endereço é aproximado pelo ponto marcado — confira abaixo e complete nome e telefone de cada parada. Valor final confirmado no resumo.
+                  </p>
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Destinatário" error={err.name}><Input value={dest.name} onChange={(e) => setDest({ ...dest, name: e.target.value })} /></Field>
                 <Field label="Telefone" error={err.phone}><Input inputMode="tel" value={dest.phone} onChange={(e) => setDest({ ...dest, phone: maskPhone(e.target.value) })} /></Field>
@@ -211,8 +299,8 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
               {quoting && <div className="grid h-64 place-items-center"><div className="text-center"><Spinner className="mx-auto" /><p className="mt-2 text-sm text-brand-muted">Calculando a rota real…</p></div></div>}
               {quote && (
                 <>
-                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!, ...extraStops.map((x) => x.point!)]} className="h-56 rounded-3xl" padding={40}
-                    markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', position: destPoint! }, ...extraStops.map((x, i) => ({ id: `s${i}`, kind: 'dest' as const, position: x.point! }))]} />
+                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!, ...extraStops.map((x) => x.point!)]} className="h-[38dvh] min-h-[260px] rounded-3xl md:h-[44dvh]" padding={40}
+                    markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', label: '01', position: destPoint! }, ...extraStops.map((x, i) => ({ id: `s${i}`, kind: 'dest' as const, label: String(i + 2).padStart(2, '0'), position: x.point! }))]} />
                   <div className="card space-y-3 p-4 text-sm">
                     <div><p className="text-xs text-brand-muted">Coleta</p><p className="font-medium">{pickupAddr}</p></div>
                     <div><p className="text-xs text-brand-muted">Parada 01</p><p className="font-medium">{dest.street}, {dest.number} - {dest.district} · {dest.name}</p></div>

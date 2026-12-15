@@ -252,7 +252,7 @@ export function PageHeader({ title, subtitle, right }: { title: string; subtitle
 }
 
 export function Page({ children, className, wide }: { children: ReactNode; className?: string; wide?: boolean }) {
-  return <main className={cn('mx-auto max-w-xl px-5 pb-32', wide && 'md:max-w-6xl md:px-8 md:pb-16', className)}>{children}</main>;
+  return <main className={cn('mx-auto max-w-xl px-5 pb-32', wide && 'md:max-w-7xl md:px-8 md:pb-10', className)}>{children}</main>;
 }
 
 /** Lojista desktop/tablet: barra lateral preta GO a partir de md; mobile igual. */

@@ -106,7 +106,7 @@ export function Sheet({ open, onClose, title, children, full }: { open: boolean;
           <motion.div className="fixed inset-0 z-40 bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
           <motion.div
             role="dialog" aria-modal="true"
-            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-[2rem] bg-white shadow-2xl', full ? 'h-[94dvh]' : 'max-h-[90dvh]')}
+            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-[2rem] bg-white shadow-2xl md:max-w-3xl md:rounded-[2rem] md:bottom-4 lg:max-w-4xl', full ? 'h-[94dvh] md:h-[92dvh]' : 'max-h-[90dvh]')}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', damping: 30, stiffness: 300 }}
             drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.4 }}
             onDragEnd={(_, i) => { if (i.offset.y > 140) onClose(); }}
@@ -116,7 +116,7 @@ export function Sheet({ open, onClose, title, children, full }: { open: boolean;
               <h3 className="text-lg font-bold">{title}</h3>
               <button onClick={onClose} className="rounded-full p-2 hover:bg-black/5" aria-label="Fechar"><X className="h-5 w-5" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto px-5 pb-6 safe-bottom">{children}</div>
+            <div className="flex-1 overflow-y-auto px-5 pb-6 safe-bottom md:px-8">{children}</div>
           </motion.div>
         </>
       )}

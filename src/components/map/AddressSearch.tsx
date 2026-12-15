@@ -86,3 +86,25 @@ export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço'
     </div>
   );
 }
+
+/** Endereço aproximado de um ponto tocado no mapa (Nominatim reverso). */
+export async function reverseGeocode(p: LatLng): Promise<PlaceResult | null> {
+  try {
+    const params = new URLSearchParams({ format: 'jsonv2', addressdetails: '1', 'accept-language': 'pt-BR', lat: String(p.lat), lon: String(p.lng), zoom: '18' });
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
+    if (!res.ok) return null;
+    const s = (await res.json()) as NominatimItem;
+    if (!s?.display_name) return null;
+    const a = s.address ?? {};
+    return {
+      formatted: s.display_name,
+      street: a.road ?? a.pedestrian ?? '',
+      number: a.house_number ?? '',
+      district: a.suburb ?? a.neighbourhood ?? a.city_district ?? '',
+      city: a.city ?? a.town ?? a.municipality ?? a.village ?? '',
+      state: a.state ? (UF[a.state] ?? a.state) : '',
+      cep: (a.postcode ?? '').replace(/\D/g, ''),
+      location: p,
+    };
+  } catch { return null; }
+}

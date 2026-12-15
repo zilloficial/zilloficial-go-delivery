@@ -24,7 +24,7 @@ export function LocationPicker({ value, onChange, onPlace, kind = 'store', bias 
       <AddressSearch bias={bias ?? value} onSelect={(p) => { onChange(p.location); onPlace?.(p); }} />
       <div className="relative">
         <MapView key={value ? 'has' : 'none'} center={value ?? bias ?? { lat: -15.78, lng: -47.93 }} zoom={value ? 17 : 4}
-          className="h-56 rounded-3xl" fit={false}
+          className="h-64 rounded-3xl md:h-80" fit={false}
           markers={value ? [{ id: 'p', position: value, kind, draggable: true, onDragEnd: onChange }] : []} />
         <button type="button" onClick={useMyLocation} disabled={locating}
           className="glass absolute bottom-3 right-3 flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold shadow-soft">

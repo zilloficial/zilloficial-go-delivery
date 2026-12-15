@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bike, ChevronLeft, MapPin, PackageCheck } from 'lucide-react';
+import { Bike, ChevronLeft, MapPin, Maximize2, Minimize2, PackageCheck, X } from 'lucide-react';
 import { Avatar, BottomNav, merchantNav } from '@/components/layout';
 import { MapView, type MapMarker } from '@/components/map/MapView';
 import { Alert, Button, Skeleton } from '@/components/ui';
@@ -32,6 +32,24 @@ export default function MerchantCouriers() {
   const [sheet, setSheet] = useState(false);
   const [picking, setPicking] = useState(false);
   const [preferred, setPreferred] = useState<{ id: string; name: string } | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const mapWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const sync = () => { if (!document.fullscreenElement) setFullscreen(false); };
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleFullscreen = async () => {
+    if (fullscreen) {
+      setFullscreen(false);
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    setFullscreen(true);
+    // Tela cheia nativa onde houver; sem suporte (iPhone), o overlay fixo cobre a tela.
+    await mapWrapRef.current?.requestFullscreen?.().catch(() => undefined);
+  };
 
   useEffect(() => {
     if (!address) return;
@@ -61,7 +79,7 @@ export default function MerchantCouriers() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex max-w-xl items-center gap-3 px-5 pb-3 pt-4 safe-top md:max-w-6xl md:px-8">
+      <header className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-3 pt-4 safe-top md:max-w-7xl md:px-8">
         <Link to="/lojista" aria-label="Voltar" className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-bg"><ChevronLeft className="h-5 w-5" /></Link>
         <div>
           <h1 className="font-display text-xl font-extrabold leading-tight">Entregadores</h1>
@@ -69,13 +87,16 @@ export default function MerchantCouriers() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-xl px-5 pb-32 md:max-w-6xl md:px-8 md:pb-16 lg:grid lg:grid-cols-[1.5fr_1fr] lg:items-start lg:gap-6">
+      <main className="mx-auto w-full max-w-xl px-5 pb-32 md:max-w-7xl md:px-8 md:pb-8 lg:grid lg:h-[calc(100dvh-6.75rem)] lg:grid-cols-[1.6fr_1fr] lg:items-stretch lg:gap-6">
         {err && <div className="mb-3"><Alert tone="red">{err}</Alert></div>}
-        <div className="relative overflow-hidden rounded-[2rem]">
+        <div ref={mapWrapRef} className={fullscreen
+          ? 'fixed inset-0 z-[70] overflow-hidden bg-white'
+          : 'relative overflow-hidden rounded-[2rem] shadow-soft ring-1 ring-black/5 lg:h-full lg:min-h-[540px]'}>
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers} className="h-[380px] lg:h-[560px]" />
-          ) : loading ? <Skeleton className="h-[380px] lg:h-[560px]" /> : (
-            <div className="grid h-[380px] place-items-center bg-brand-bg p-6 text-center">
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers}
+              className={fullscreen ? 'h-full w-full' : 'h-[52dvh] min-h-[380px] md:h-[58dvh] lg:h-full'} />
+          ) : loading ? <Skeleton className="h-[52dvh] min-h-[380px] lg:h-full" /> : (
+            <div className="grid h-[52dvh] min-h-[380px] place-items-center bg-brand-bg p-6 text-center lg:h-full">
               <div><p className="font-semibold">Cadastre o endereço do estabelecimento</p>
                 <Link to="/lojista/perfil"><Button size="sm" className="mt-3">Configurar endereço</Button></Link></div>
             </div>
@@ -86,9 +107,28 @@ export default function MerchantCouriers() {
             <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Offline · {offline}</p>
             <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-brand-orange" /> Sua loja</p>
           </div>
+          <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Sair da tela cheia' : 'Ver entregadores em tela cheia'}
+            className="glass absolute right-3 top-3 flex items-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-bold shadow-soft">
+            {fullscreen ? <Minimize2 className="h-4 w-4 text-brand-orange" /> : <Maximize2 className="h-4 w-4 text-brand-orange" />}
+            {fullscreen ? 'Sair' : 'Tela cheia'}
+          </button>
+          {fullscreen && (
+            <div className="absolute inset-x-3 bottom-3 safe-bottom mx-auto flex max-w-2xl items-center gap-3 rounded-[1.75rem] bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
+              <div className="min-w-0 flex-1 px-2">
+                <p className="truncate font-display font-extrabold">{available.length} disponível{available.length === 1 ? '' : 'is'} · {busy.length} ocupado{busy.length === 1 ? '' : 's'}</p>
+                <p className="truncate text-xs text-white/60">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza a cada 20s</p>
+              </div>
+              <Button size="lg" className="h-12 shrink-0 rounded-2xl px-5" disabled={!address}
+                onClick={() => { void toggleFullscreen(); callAll(); }}>
+                <Bike className="h-5 w-5" /> Chamar
+              </Button>
+              <button type="button" onClick={toggleFullscreen} aria-label="Fechar tela cheia"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10"><X className="h-5 w-5" /></button>
+            </div>
+          )}
         </div>
 
-        <section className="-mt-8 relative z-10 mx-3 rounded-[2rem] bg-white p-5 shadow-lift ring-1 ring-black/5 lg:mx-0 lg:mt-0">
+        <section className="-mt-8 relative z-10 mx-3 rounded-[2rem] bg-white p-5 shadow-lift ring-1 ring-black/5 md:p-6 lg:mx-0 lg:mt-0 lg:max-h-full lg:overflow-y-auto">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-orange/10 text-brand-orange"><PackageCheck className="h-6 w-6" /></span>

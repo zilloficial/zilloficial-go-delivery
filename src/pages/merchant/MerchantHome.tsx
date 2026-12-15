@@ -57,7 +57,7 @@ export default function MerchantHome() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <header className="mx-auto flex max-w-xl items-center justify-between px-5 pb-3 pt-4 safe-top md:max-w-6xl md:px-8">
+      <header className="mx-auto flex max-w-xl items-center justify-between px-5 pb-3 pt-4 safe-top md:max-w-7xl md:px-8">
         <div className="flex items-center gap-3">
           <Avatar url={publicUrl('merchant-logos', merchant?.logo_path)} name={merchant?.trade_name ?? profile?.full_name} />
           <div>
@@ -68,14 +68,14 @@ export default function MerchantHome() {
         <div className="flex items-center gap-2"><Logo withName={false} size={28} /><NotificationBell to="/lojista/notificacoes" /></div>
       </header>
 
-      <main className="mx-auto max-w-xl px-5 pb-32 md:max-w-6xl md:px-8 md:pb-16">
+      <main className="mx-auto w-full max-w-xl px-5 pb-32 md:max-w-7xl md:px-8 md:pb-10">
         {merchant && needsDocs && <MerchantDocuments shop={merchant} hasAddress={!!address} reload={reload} />}
         <div className="relative overflow-hidden rounded-[2rem]">
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} fit={false} className="h-[300px] md:h-[420px]"
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} fit={false} className="h-[38dvh] min-h-[300px] md:h-[48dvh]"
               markers={[{ id: 'store', kind: 'store', position: { lat: address.lat, lng: address.lng } }]} />
-          ) : loading ? <Skeleton className="h-[300px] md:h-[420px]" /> : (
-            <div className="grid h-[300px] place-items-center bg-brand-bg p-6 text-center">
+          ) : loading ? <Skeleton className="h-[38dvh] min-h-[300px] md:h-[48dvh]" /> : (
+            <div className="grid h-[38dvh] min-h-[300px] place-items-center bg-brand-bg p-6 text-center">
               <div><p className="font-semibold">Cadastre o endereço do estabelecimento</p>
                 <Link to="/lojista/perfil"><Button size="sm" className="mt-3">Configurar endereço</Button></Link></div>
             </div>
