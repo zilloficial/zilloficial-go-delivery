@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, CheckCheck } from 'lucide-react';
 import { EmptyState } from '@/components/brand';
-import { Page } from '@/components/layout';
+import { BottomNav, courierNav, merchantNav, Page } from '@/components/layout';
 import { Button, Skeleton } from '@/components/ui';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useAuth } from '@/context/AuthProvider';
@@ -20,8 +20,11 @@ export default function Notifications() {
   return (
     <div className="min-h-dvh bg-white">
       <header className="mx-auto flex max-w-xl items-center gap-3 px-5 pb-3 pt-5 safe-top">
-        <button onClick={() => nav(-1)} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
-        <h1 className="flex-1 text-2xl font-bold">Notificações</h1>
+        <button onClick={() => nav(-1)} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-black text-white" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
+        <div className="flex-1">
+          <h1 className="text-2xl font-extrabold">Notificações</h1>
+          <p className="text-sm text-brand-muted">{unread > 0 ? `${unread} não lida${unread > 1 ? 's' : ''}` : 'Tudo lido'}</p>
+        </div>
         {unread > 0 && <Button variant="ghost" size="sm" onClick={markAllRead}><CheckCheck className="h-4 w-4" />Marcar lidas</Button>}
       </header>
       <Page>
@@ -41,6 +44,7 @@ export default function Notifications() {
           </div>
         )}
       </Page>
+      <BottomNav items={profile?.role === 'courier' ? courierNav : merchantNav} />
     </div>
   );
 }

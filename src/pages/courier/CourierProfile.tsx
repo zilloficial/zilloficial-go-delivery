@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Bike, KeyRound } from 'lucide-react';
-import { Avatar, BottomNav, courierNav, Page, PageHeader } from '@/components/layout';
+import { BadgeCheck, Bell, Bike, ChevronRight, FileCheck2, KeyRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Avatar, BottomNav, courierNav, Page } from '@/components/layout';
+import { useNotifications } from '@/hooks/useNotifications';
+import { CourierHero } from './ui';
 import { Alert, Button, Card, Field, Input, Select } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
@@ -13,6 +16,7 @@ import { AccountSettings } from '../shared/AccountSettings';
 export default function CourierProfile() {
   const { profile, refreshProfile } = useAuth();
   const { courier, vehicle, reload } = useCourier();
+  const { unread } = useNotifications();
   const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [phone, setPhone] = useState('');
   const [pix, setPix] = useState({ type: 'cpf', key: '', holder: '' });
@@ -38,23 +42,59 @@ export default function CourierProfile() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <PageHeader title="Perfil" />
-      <Page>
-        <Card className="flex items-center gap-4">
-          <Avatar url={avatar} name={profile?.full_name} size={72} />
-          <div>
-            <p className="font-display text-lg font-bold">{profile?.full_name}</p>
-            <p className="flex items-center gap-1 text-sm text-emerald-700"><BadgeCheck className="h-4 w-4" />{courier?.approval_status === 'approved' ? 'Cadastro aprovado' : 'Em análise'}</p>
+      <CourierHero title="Minha conta">
+        <div className="flex items-center gap-4">
+          <Avatar url={avatar} name={profile?.full_name} size={64} />
+          <div className="min-w-0">
+            <p className="truncate font-display text-lg font-extrabold">{profile?.full_name}</p>
+            <p className="text-sm text-white/60">{profile?.email}</p>
+            <p className="mt-1 flex items-center gap-1 text-sm font-semibold text-emerald-400">
+              <BadgeCheck className="h-4 w-4" />{courier?.approval_status === 'approved' ? 'Cadastro aprovado' : 'Cadastro em análise'}
+            </p>
+          </div>
+        </div>
+      </CourierHero>
+      <Page className="pt-4">
+        <Card className="divide-y divide-black/5 p-2">
+          <Link to="/entregador/notificacoes" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Bell className="h-5 w-5" /></span>
+            <span className="flex-1 font-semibold">Notificações</span>
+            {unread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <div className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><FileCheck2 className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Documentos</span>
+              <span className="block text-xs text-brand-muted">{courier?.approval_status === 'approved' ? 'CNH e documento do veículo aprovados' : 'Em análise pela equipe'}</span>
+            </span>
+            {courier?.approval_status === 'approved' && <BadgeCheck className="h-5 w-5 text-emerald-600" />}
           </div>
         </Card>
-        {vehicle && (
-          <Card className="mt-4 flex items-center gap-3">
-            <Bike className="h-6 w-6 text-brand-orange" />
-            <div className="flex-1"><p className="font-semibold">{vehicle.brand} {vehicle.model} · {vehicle.year}</p><p className="text-sm text-brand-muted">{vehicle.color}</p></div>
-            <span className="rounded-lg bg-brand-black px-2 py-1 font-mono text-sm font-bold tracking-widest text-white">{vehicle.plate}</span>
+
+        <h2 className="mb-2 mt-6 font-display text-lg font-extrabold">Meu veículo</h2>
+        {vehicle ? (
+          <Card>
+            <div className="flex items-center gap-3">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-black text-brand-yellow"><Bike className="h-6 w-6" /></span>
+              <div className="flex-1">
+                <p className="font-display font-extrabold">{vehicle.brand} {vehicle.model}</p>
+                <p className="text-sm text-brand-muted">{vehicle.color} · {vehicle.year}</p>
+              </div>
+              <span className="rounded-lg bg-brand-black px-2.5 py-1.5 font-mono text-sm font-bold tracking-widest text-white">{vehicle.plate}</span>
+            </div>
+            <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-[11px] text-brand-muted">Placa</dt><dd className="font-mono text-sm font-bold">{vehicle.plate}</dd></div>
+              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-[11px] text-brand-muted">Modelo</dt><dd className="truncate text-sm font-bold">{vehicle.model}</dd></div>
+              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-[11px] text-brand-muted">Ano</dt><dd className="text-sm font-bold">{vehicle.year}</dd></div>
+            </dl>
           </Card>
+        ) : (
+          <Card><p className="text-sm text-brand-muted">Nenhum veículo cadastrado.</p></Card>
         )}
-        <Card className="mt-4 space-y-4">
+
+        <h2 className="mb-2 mt-6 font-display text-lg font-extrabold">Dados de recebimento</h2>
+        <Card className="space-y-4">
           <Field label="WhatsApp"><Input value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} /></Field>
           <p className="flex items-center gap-2 pt-2 font-semibold"><KeyRound className="h-4 w-4 text-brand-orange" />Dados para recebimento</p>
           <Field label="Tipo de chave">

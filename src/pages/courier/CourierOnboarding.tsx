@@ -161,7 +161,13 @@ export default function CourierOnboarding() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="mx-auto max-w-md px-6 pb-10 pt-6 safe-top">
-        <Logo size={28} />
+        <div className="flex items-center justify-between rounded-[2rem] bg-brand-black p-5 text-white">
+          <div>
+            <Logo size={26} dark />
+            <p className="mt-2 text-sm text-white/60">Complete seu cadastro para começar a entregar.</p>
+          </div>
+          <Mascot float className="h-24 shrink-0" />
+        </div>
         {courier.approval_status === 'rejected' && (
           <div className="mt-5"><Alert tone="red" icon={<XCircle className="h-5 w-5" />}>Cadastro não aprovado{courier.approval_notes ? `: ${courier.approval_notes}` : ''}. Corrija e envie novamente.</Alert></div>
         )}

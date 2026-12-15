@@ -90,6 +90,28 @@ ok(r.status === 403 && r.data.error === 'account_blocked', 'login de conta bloqu
 r = await call('GET', '/admin/audit', undefined, sa);
 ok(r.data.logs?.some((l) => l.action === 'admin.block' && l.actor_name === 'Super Admin'), 'auditoria registra quem bloqueou', r.data.logs?.slice(0, 3));
 
+// ---- substituir arquivos do cadastro (admin revisa e troca)
+r = await call('POST', '/auth/signup', { email: 'moto@teste.dev', password: 'moto12345', metadata: { role: 'courier', full_name: 'Mario Motoboy' } });
+ok(r.status === 201, 'motoboy se cadastra', r);
+const motoId = r.data.user.id;
+const docForm = () => { const f = new FormData(); f.append('file', new Blob([png], { type: 'image/png' }), 'cnh.png'); return f; };
+r = await call('POST', `/admin/couriers/${motoId}/documents/cnh/replace`, undefined, shop, docForm());
+ok(r.status === 403, 'quem não é da equipe não substitui documento', r);
+r = await call('POST', `/admin/couriers/${motoId}/documents/cnh/replace`, undefined, ops, docForm());
+ok(r.status === 200 && r.data.path?.startsWith(motoId + '/'), 'equipe com área motoboys substitui a CNH', r);
+const firstCnh = r.data.path;
+r = await call('POST', `/admin/couriers/${motoId}/documents/cnh/replace`, undefined, sa, docForm());
+ok(r.status === 200 && r.data.path !== firstCnh, 'segunda troca gera arquivo novo', r);
+r = await call('GET', `/admin/couriers/${motoId}/documents`, undefined, sa);
+ok(r.data.documents?.filter((d) => d.doc_type === 'cnh').length === 1, 'só a CNH atual fica no cadastro', r);
+r = await call('POST', `/admin/merchants/${me.data.user.id}/logo/replace`, undefined, ops, docForm());
+ok(r.status === 403, 'operador sem área lojistas não substitui logo', r);
+r = await call('POST', `/admin/merchants/${me.data.user.id}/logo/replace`, undefined, sa, docForm());
+ok(r.status === 200 && r.data.path, 'superadmin substitui a logo do lojista', r);
+r = await call('GET', '/admin/audit', undefined, sa);
+ok(r.data.logs?.some((l) => l.action === 'admin.replace_document') && r.data.logs?.some((l) => l.action === 'admin.replace_logo'),
+  'auditoria registra as substituições de arquivo', r.data.logs?.slice(0, 3));
+
 // ---- publicação de versão
 r = await call('GET', '/app-version');
 ok(r.status === 200 && r.data.version === '1.0.0', 'versão publicada inicial é 1.0.0', r);

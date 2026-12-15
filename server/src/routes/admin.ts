@@ -10,6 +10,7 @@ import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { processRefunds } from '../refunds';
 import { pagination, parseBody, uuidParam } from './helpers';
+import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk } from '../uploads';
 
 /**
  * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
@@ -35,6 +36,20 @@ function adminTx<T>(req: FastifyRequest, perm: Perm | null, fn: (db: PoolClient)
 const newToken = () => crypto.randomBytes(24).toString('base64url');
 const inviteLink = (token: string) => `${config.publicAppUrl ?? ''}/admin/convite/${token}`;
 const Password = z.string().min(8).max(200).refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letras e números');
+
+
+/** Lê o multipart validando tamanho/tipo igual ao upload original do bucket. */
+async function readUpload(req: FastifyRequest, bucket: string): Promise<{ buf: Buffer; mime: string }> {
+  const cfg = BUCKETS[bucket];
+  const data = await req.file({ limits: { fileSize: cfg.maxBytes, files: 1 } });
+  if (!data) throw new ApiError(400, 'invalid_body', 'Envie um arquivo (multipart, campo "file").');
+  let buf: Buffer;
+  try { buf = await data.toBuffer(); } catch { throw new ApiError(413, 'file_too_large', 'Arquivo acima do limite do bucket.'); }
+  if (buf.length > cfg.maxBytes) throw new ApiError(413, 'file_too_large', 'Arquivo acima do limite do bucket.');
+  const mime = sniffMime(buf);
+  if (!mime || !cfg.mimeTypes.includes(mime)) throw new ApiError(415, 'invalid_file_type', 'Tipo de arquivo não permitido neste bucket.');
+  return { buf, mime };
+}
 
 export function adminRoutes(app: FastifyInstance): void {
   const admin = { preHandler: requireAuth('admin') };
@@ -328,7 +343,7 @@ export function adminRoutes(app: FastifyInstance): void {
     merchants: await adminTx(req, 'merchants', (db) => query(db,
       `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
+           'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
             where merchant_id = m.id and is_default) a) as address,
          (select count(*) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::int as deliveries_done,
@@ -346,6 +361,107 @@ export function adminRoutes(app: FastifyInstance): void {
       await query(db, 'select public.admin_set_blocked($1, $2, $3)', [id, b.blocked, b.reason ?? null]);
     });
     return { ok: true };
+  });
+
+
+  // ------------------------------------------ substituir arquivos do cadastro
+  // Admin revisa e troca documento/foto/logo: arquivo novo entra, antigo sai
+  // do disco e da tabela files (não fica acessível), troca registrada em auditoria.
+  app.post('/admin/couriers/:id/documents/:docType/replace', admin, async (req) => {
+    const id = uuidParam(req);
+    const docType = (req.params as { docType: string }).docType;
+    if (!['cnh', 'vehicle_document', 'selfie'].includes(docType)) throw new ApiError(400, 'invalid_body', 'Tipo de documento inválido.');
+    const { buf, mime } = await readUpload(req, 'courier-documents');
+    const newPath = generatedPath(id, mime);
+    await writeFileToDisk('courier-documents', newPath, buf);
+    try {
+      const old = await adminTx(req, 'couriers', async (db) => {
+        const courier = await one(db, 'select id from public.couriers where id = $1', [id]);
+        if (!courier) throw new ApiError(404, 'not_found', 'Motoboy não encontrado.');
+        const prev = await one<{ storage_path: string; cnh_expires_at: string | null }>(db,
+          'select storage_path, cnh_expires_at from public.courier_documents where courier_id = $1 and doc_type = $2 order by created_at desc limit 1', [id, docType]);
+        await query(db, 'delete from public.courier_documents where courier_id = $1 and doc_type = $2', [id, docType]);
+        await query(db,
+          `insert into public.courier_documents(courier_id, doc_type, storage_path, cnh_expires_at)
+           values ($1, $2, $3, $4)`,
+          [id, docType, newPath, docType === 'cnh' ? (prev?.cnh_expires_at ?? new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10)) : null]);
+        await query(db,
+          `insert into public.files(bucket, path, owner_id, mime, size) values ('courier-documents', $1, $2, $3, $4)
+           on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size`,
+          [newPath, id, mime, buf.length]);
+        if (prev) await query(db, "delete from public.files where bucket = 'courier-documents' and path = $1", [prev.storage_path]);
+        await query(db,
+          `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+           values ($1, 'admin.replace_document', 'couriers', $2, $3::jsonb)`,
+          [req.user!.id, id, JSON.stringify({ doc_type: docType, old_path: prev?.storage_path ?? null, new_path: newPath })]);
+        return prev?.storage_path ?? null;
+      });
+      if (old && old !== newPath) await removeFileFromDisk('courier-documents', old);
+    } catch (e) {
+      await removeFileFromDisk('courier-documents', newPath);
+      throw e;
+    }
+    return { ok: true, path: newPath };
+  });
+
+  app.post('/admin/merchants/:id/logo/replace', admin, async (req) => {
+    const id = uuidParam(req);
+    const { buf, mime } = await readUpload(req, 'merchant-logos');
+    const newPath = generatedPath(id, mime);
+    await writeFileToDisk('merchant-logos', newPath, buf);
+    try {
+      const old = await adminTx(req, 'merchants', async (db) => {
+        const prev = await one<{ logo_path: string | null }>(db, 'select logo_path from public.merchants where id = $1', [id]);
+        if (!prev) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
+        await query(db, 'update public.merchants set logo_path = $2 where id = $1', [id, newPath]);
+        await query(db,
+          `insert into public.files(bucket, path, owner_id, mime, size) values ('merchant-logos', $1, $2, $3, $4)
+           on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size`,
+          [newPath, id, mime, buf.length]);
+        if (prev.logo_path) await query(db, "delete from public.files where bucket = 'merchant-logos' and path = $1", [prev.logo_path]);
+        await query(db,
+          `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+           values ($1, 'admin.replace_logo', 'merchants', $2, $3::jsonb)`,
+          [req.user!.id, id, JSON.stringify({ old_path: prev.logo_path, new_path: newPath })]);
+        return prev.logo_path;
+      });
+      if (old && old !== newPath) await removeFileFromDisk('merchant-logos', old);
+    } catch (e) {
+      await removeFileFromDisk('merchant-logos', newPath);
+      throw e;
+    }
+    return { ok: true, path: newPath };
+  });
+
+  app.post('/admin/people/:id/avatar/replace', admin, async (req) => {
+    const id = uuidParam(req);
+    const { buf, mime } = await readUpload(req, 'avatars');
+    const newPath = generatedPath(id, mime);
+    await writeFileToDisk('avatars', newPath, buf);
+    try {
+      const old = await adminTx(req, null, async (db) => {
+        const prev = await one<{ avatar_path: string | null; role: string }>(db,
+          'select avatar_path, role from public.profiles where id = $1 and deleted_at is null', [id]);
+        if (!prev) throw new ApiError(404, 'not_found', 'Cadastro não encontrado.');
+        await query(db, 'select public.require_admin($1)', [prev.role === 'merchant' ? 'merchants' : 'couriers']);
+        await query(db, 'update public.profiles set avatar_path = $2 where id = $1', [id, newPath]);
+        await query(db,
+          `insert into public.files(bucket, path, owner_id, mime, size) values ('avatars', $1, $2, $3, $4)
+           on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size`,
+          [newPath, id, mime, buf.length]);
+        if (prev.avatar_path) await query(db, "delete from public.files where bucket = 'avatars' and path = $1", [prev.avatar_path]);
+        await query(db,
+          `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+           values ($1, 'admin.replace_avatar', 'profiles', $2, $3::jsonb)`,
+          [req.user!.id, id, JSON.stringify({ old_path: prev.avatar_path, new_path: newPath })]);
+        return prev.avatar_path;
+      });
+      if (old && old !== newPath) await removeFileFromDisk('avatars', old);
+    } catch (e) {
+      await removeFileFromDisk('avatars', newPath);
+      throw e;
+    }
+    return { ok: true, path: newPath };
   });
 
   // ------------------------------------------------------------ entregas

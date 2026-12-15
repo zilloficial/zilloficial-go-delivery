@@ -1,10 +1,10 @@
 import type { FormEvent } from 'react';
 import { useAdmin } from '@/hooks/useAdmin';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FileText, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, RefreshCcw, XCircle } from 'lucide-react';
 import { Avatar } from '@/components/layout';
 import { Alert, Badge, Button, Chips, Field, Input, Sheet, Skeleton, Textarea } from '@/components/ui';
-import { apiGet, apiPost } from '@/lib/api';
+import { api, apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, dateTime, maskCPF, maskPhone } from '@/lib/format';
@@ -96,6 +96,36 @@ const APPROVAL: Record<string, { label: string; tone: 'green' | 'yellow' | 'red'
   approved: { label: 'Aprovado', tone: 'green' }, in_review: { label: 'Em análise', tone: 'yellow' }, pending: { label: 'Cadastro incompleto', tone: 'gray' }, rejected: { label: 'Reprovado', tone: 'red' },
 };
 
+
+/** Botão "Substituir" — envia arquivo novo para o endpoint admin de troca. */
+function ReplaceFile({ endpoint, accept, label = 'Substituir', onDone }: {
+  endpoint: string; accept: string; label?: string; onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function pick(file: File | undefined) {
+    if (!file || busy) return;
+    setBusy(true); setErr('');
+    try {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      await api(endpoint, { method: 'POST', formData: form });
+      onDone();
+    } catch (e) { setErr(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-black/10 px-3 py-2 text-sm font-medium hover:bg-brand-bg ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+        <RefreshCcw className="h-4 w-4 text-brand-orange" />{busy ? 'Enviando…' : label}
+        <input type="file" accept={accept} className="hidden" disabled={busy}
+          onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+      </label>
+      {err && <span className="text-xs text-red-600">{err}</span>}
+    </span>
+  );
+}
+
 function DocLink({ path, label, bucket="courier-documents" }: { bucket?:string; path: string; label: string }) {
   const url = useSignedUrl(bucket, path);
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl bg-brand-bg p-3 text-sm font-medium hover:bg-orange-50"><FileText className="h-4 w-4 text-brand-orange" />{label}</a>
@@ -141,7 +171,25 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <Info k="Saldo pendente" v={brl(c.wallet?.pending_cents)} />
       </div>
       <h3 className="mb-2 mt-5 font-bold">Documentos (links temporários)</h3>
-      <div className="grid gap-2">{docs.length ? docs.map((d) => <DocLink key={d.storage_path} path={d.storage_path} label={`${label[d.doc_type] ?? d.doc_type} · ${dateTime(d.created_at)}`} />) : <p className="text-sm text-brand-muted">Nenhum documento enviado.</p>}</div>
+      <div className="grid gap-2">{docs.length ? docs.map((d) => (
+        <div key={d.storage_path} className="flex items-center gap-2">
+          <div className="min-w-0 flex-1"><DocLink path={d.storage_path} label={`${label[d.doc_type] ?? d.doc_type} · ${dateTime(d.created_at)}`} /></div>
+          <ReplaceFile endpoint={`/admin/couriers/${c.id}/documents/${d.doc_type}/replace`}
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            onDone={() => apiGet<{ documents: typeof docs }>(`/admin/couriers/${c.id}/documents`).then((r) => setDocs(r.documents ?? [])).catch(() => undefined)} />
+        </div>)) : <p className="text-sm text-brand-muted">Nenhum documento enviado.</p>}
+        {(['cnh', 'vehicle_document', 'selfie'] as const).filter((t) => !docs.some((d) => d.doc_type === t)).map((t) => (
+          <div key={t} className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 rounded-xl bg-brand-bg p-3 text-sm text-brand-muted">{label[t]} — não enviado</p>
+            <ReplaceFile endpoint={`/admin/couriers/${c.id}/documents/${t}/replace`} label="Enviar"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onDone={() => apiGet<{ documents: typeof docs }>(`/admin/couriers/${c.id}/documents`).then((r) => setDocs(r.documents ?? [])).catch(() => undefined)} />
+          </div>))}
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        <p className="text-sm font-medium">Foto do cadastro</p>
+        <ReplaceFile endpoint={`/admin/people/${c.profile.id}/avatar/replace`} accept="image/jpeg,image/png,image/webp" onDone={onDone} />
+      </div>
       {c.approval_notes && <div className="mt-4"><Alert tone="gray">Observação anterior: {c.approval_notes}</Alert></div>}
       <div className="mt-5 space-y-3">
           <Field label="Observação (obrigatória para reprovar)"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} /></Field>
@@ -201,6 +249,7 @@ export function AdminCouriers() {
 // ======================= LOJISTAS
 interface MerchantRow {
   document_status:string; document_notes:string|null; document_revision:string;
+  logo_path: string | null;
   id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; business_phone: string | null; created_at: string;
   profile: P; address: { street: string; number: string; district: string; city: string; state: string } | null;
   deliveries_done: number; deliveries_total_cents: number;
@@ -272,6 +321,19 @@ export function AdminMerchants() {
               <Info k="Total em entregas" v={brl(sel.deliveries_total_cents)} />
             </div>
             <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">{addr ? `${addr.street}, ${addr.number} - ${addr.district}, ${addr.city}/${addr.state}` : 'Sem endereço de coleta'}</p>
+            <h3 className="mb-2 mt-5 font-bold">Arquivos do cadastro</h3>
+            <div className="grid gap-2">
+              <div className="flex items-center gap-2">
+                <p className="min-w-0 flex-1 rounded-xl bg-brand-bg p-3 text-sm">{sel.logo_path ? 'Logo da loja enviada' : 'Logo da loja — não enviada'}</p>
+                <ReplaceFile endpoint={`/admin/merchants/${sel.id}/logo/replace`} label={sel.logo_path ? 'Substituir' : 'Enviar'}
+                  accept="image/jpeg,image/png,image/webp" onDone={load} />
+              </div>
+              <div className="flex items-center gap-2">
+                <p className="min-w-0 flex-1 rounded-xl bg-brand-bg p-3 text-sm">{sel.profile.avatar_path ? 'Foto do responsável enviada' : 'Foto do responsável — não enviada'}</p>
+                <ReplaceFile endpoint={`/admin/people/${sel.profile.id}/avatar/replace`} label={sel.profile.avatar_path ? 'Substituir' : 'Enviar'}
+                  accept="image/jpeg,image/png,image/webp" onDone={load} />
+              </div>
+            </div>
 
             {reviewStatus[sel.document_status] && <ReviewShop key={sel.id} shop={sel} done={()=>{load();setSel(null);}}/>}
             <div className="mt-4 flex justify-end"><Manage role="merchant" shop={sel} p={sel.profile} onDone={() => { load(); setSel(null); }} /></div>

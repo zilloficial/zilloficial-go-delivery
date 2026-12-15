@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { ArrowDownLeft, ArrowUpRight, Hourglass, Landmark } from 'lucide-react';
-import { BottomNav, courierNav, Page, PageHeader } from '@/components/layout';
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { ArrowDownLeft, ArrowUpRight, Clock, Hourglass, Landmark, Package, Star } from 'lucide-react';
+import { BottomNav, courierNav, Page } from '@/components/layout';
+import { CourierHero, fmtDuration } from './ui';
 import { EmptyState } from '@/components/brand';
 import { Badge, Chips, Skeleton, Stat } from '@/components/ui';
 import { apiGet } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
-import { useCourier } from '@/hooks/useCourier';
+import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, dateTime } from '@/lib/format';
 
@@ -27,6 +28,8 @@ export default function CourierEarnings() {
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<Range>('7d');
+  const [today, setToday] = useState<TodayStats | null>(null);
+  useEffect(() => { fetchTodayStats().then(setToday); }, []);
 
   useEffect(() => {
     if (!profile) return;
@@ -61,31 +64,47 @@ export default function CourierEarnings() {
     return buckets;
   }, [earnings, range]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const weekCount = earnings.filter((t) => new Date(t.created_at) >= startWeek).length;
   return (
     <div className="min-h-dvh bg-white">
-      <PageHeader title="Ganhos" subtitle={caps && !caps.payouts ? 'Repasses automáticos aguardando configuração' : 'Repasse semanal via Pix'} />
-      <Page>
-        <div className="rounded-[2rem] bg-brand-black p-6 text-white">
-          <p className="text-sm text-white/60">Saldo disponível</p>
-          <p className="font-display text-4xl font-extrabold">{brl(wallet?.available_cents)}</p>
-          <div className="mt-4 flex items-center gap-2 text-sm text-white/70"><Hourglass className="h-4 w-4 text-brand-yellow" />Pendente de liberação: <b className="text-white">{brl(wallet?.pending_cents)}</b></div>
+      <CourierHero title="Meus ganhos" subtitle={caps && !caps.payouts ? 'Repasses automáticos aguardando configuração' : 'Repasse semanal via Pix'}>
+        <p className="text-sm text-white/60">Total da semana</p>
+        <p className="font-display text-4xl font-extrabold text-brand-yellow">{brl(sumSince(startWeek))}</p>
+        <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+          <div className="rounded-2xl bg-white/10 p-3">
+            <p className="text-xs text-white/60">Saldo disponível</p>
+            <p className="font-display text-lg font-extrabold">{brl(wallet?.available_cents)}</p>
+          </div>
+          <div className="rounded-2xl bg-white/10 p-3">
+            <p className="flex items-center gap-1 text-xs text-white/60"><Hourglass className="h-3.5 w-3.5 text-brand-yellow" />Pendente</p>
+            <p className="font-display text-lg font-extrabold">{brl(wallet?.pending_cents)}</p>
+          </div>
         </div>
-        <div className="mt-4 grid grid-cols-3 gap-3">
+      </CourierHero>
+      <Page className="pt-4">
+        <div className="grid grid-cols-3 gap-3">
           <Stat label="Hoje" value={brl(sumSince(startDay))} />
           <Stat label="Semana" value={brl(sumSince(startWeek))} />
           <Stat label="Mês" value={brl(sumSince(startMonth))} />
         </div>
+        <div className="mt-3 grid grid-cols-3 gap-3">
+          <Stat label="Entregas na semana" value={weekCount} icon={<Package className="h-3.5 w-3.5 text-brand-orange" />} />
+          <Stat label="Online hoje" value={fmtDuration(today?.online_seconds ?? 0)} icon={<Clock className="h-3.5 w-3.5 text-brand-orange" />} />
+          <Stat label="Avaliação" value="Em breve" icon={<Star className="h-3.5 w-3.5 text-brand-orange" />} />
+        </div>
         <p className="mt-2 text-xs text-brand-muted">{earnings.filter((t) => new Date(t.created_at) >= startMonth).length} entregas realizadas no mês</p>
 
         <div className="card mt-5 p-4">
-          <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">Ganhos por período</h2>
+          <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">Ganhos por dia</h2>
             <Chips value={range} onChange={setRange} options={[{ value: '7d', label: '7 dias' }, { value: '30d', label: '30 dias' }, { value: '12w', label: '12 sem.' }]} /></div>
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart}>
                 <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" />
                 <Tooltip formatter={(v: number) => brl(Math.round(v * 100))} cursor={{ fill: 'rgba(255,96,0,0.06)' }} />
-                <Bar dataKey="value" fill="#FF6000" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                {chart.map((_, i) => <Cell key={i} fill={i === chart.length - 1 ? '#101010' : '#FF6000'} />)}
+              </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>

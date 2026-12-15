@@ -136,8 +136,11 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
   const left = items.slice(0, 2), right = items.slice(2);
   const link = (i: NavItem) => (
     <NavLink key={i.to} to={i.to} end={i.end}
-      className={({ isActive }) => cn('flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
-      {i.icon}{i.label}
+      className={({ isActive }) => cn('flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
+      {({ isActive }) => (<>
+        <span className={cn('grid h-8 w-14 place-items-center rounded-full transition', isActive && 'bg-orange-100')}>{i.icon}</span>
+        {i.label}
+      </>)}
     </NavLink>
   );
   return (

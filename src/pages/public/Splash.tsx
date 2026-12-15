@@ -6,6 +6,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import logoMark from '@/assets/logo-mark.webp';
 import { homeFor, useAuth } from '@/context/AuthProvider';
+import { Mascot } from '@/components/brand';
 
 /** Splash do app instalado (start_url): verifica a sessão e encaminha. */
 export default function Splash() {
@@ -47,6 +48,9 @@ export default function Splash() {
         <motion.img src={logoMark} alt="GO Delivery" className="h-28 w-auto"
           initial={{ opacity: 0, scale: 0.6, rotate: -12 }} animate={{ opacity: 1, scale: 1, rotate: 0 }}
           transition={{ type: 'spring', damping: 14, stiffness: 120 }} />
+        <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
+          <Mascot float className="mt-2 h-52" />
+        </motion.div>
         <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}
           className="mt-8 font-display text-lg font-semibold text-white">
           Você vende. <span className="text-gradient">A gente entrega.</span>

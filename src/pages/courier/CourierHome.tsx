@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertTriangle, ChevronRight, Clock, MapPin, Package, Power, Route, Signal, Store, Wallet } from 'lucide-react';
+import { AlertTriangle, Backpack, BadgeCheck, Bike, ChevronRight, Clock, Flame, KeyRound, MapPin, Package, Power, Radar, Route, Signal, Trophy, Wallet } from 'lucide-react';
 import { CenterButton, MapView, PanTo, type MapMarker } from '@/components/map/MapView';
 import { Avatar, BottomNav, courierNav, FullScreenLoader, NotificationBell } from '@/components/layout';
 import { Alert, Button } from '@/components/ui';
@@ -14,6 +14,7 @@ import { errorMessage } from '@/lib/errors';
 import { alertNewOffer } from '@/lib/push';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, km, minutes } from '@/lib/format';
+import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
 import { getCurrentPosition, type LatLng } from '@/lib/geo';
 
 interface Offer {
@@ -22,7 +23,6 @@ interface Offer {
   dropoff_district: string; dropoff_lat: number; dropoff_lng: number; package_category: string; route_polyline: string | null;
 }
 
-function fmtDuration(s: number) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`; }
 
 function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept: () => void; onReject: () => void; busy: boolean }) {
   const total = 20;
@@ -39,17 +39,24 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
       </div>
       <div className="mt-4 flex items-end justify-between">
         <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-brand-orange">Nova entrega</p>
           <p className="font-display text-5xl font-extrabold tracking-tight">{brl(offer.payout_cents)}</p>
           <p className="font-medium text-brand-muted">Você recebe</p>
         </div>
-        <div className="grid h-14 w-14 place-items-center rounded-full border-4 border-brand-orange font-display text-xl font-bold">{Math.ceil(left)}</div>
+        <div className="grid h-14 w-14 place-items-center rounded-full border-4 border-brand-orange font-display text-xl font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>{Math.ceil(left)}</div>
       </div>
-      <div className="mt-4 space-y-2.5 text-sm">
-        <p className="flex items-center gap-2"><Store className="h-4 w-4 text-brand-orange" /><b>{offer.merchant_name}</b></p>
-        <p className="flex items-center gap-2"><MapPin className="h-4 w-4 text-brand-orange" />Coleta a {km(offer.distance_to_pickup_m)}</p>
-        <p className="flex items-center gap-2"><Route className="h-4 w-4 text-brand-orange" />Percurso de {km(offer.trip_distance_m)} até {offer.dropoff_district}</p>
-        <p className="flex items-center gap-2"><Clock className="h-4 w-4 text-brand-orange" />Tempo estimado de {minutes(offer.trip_duration_s)}</p>
-        <p className="flex items-center gap-2"><Package className="h-4 w-4 text-brand-orange" />{CATEGORY_LABEL[offer.package_category]}</p>
+      <div className="mt-5">
+        <RouteTimeline
+          pickupTitle={offer.merchant_name}
+          pickupDetail={`${offer.pickup_address} · a ${km(offer.distance_to_pickup_m)} de você`}
+          dropTitle={offer.dropoff_district}
+          dropDetail={`Percurso de ${km(offer.trip_distance_m)} · ${minutes(offer.trip_duration_s)}`}
+        />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+        <span className="flex items-center gap-1.5 rounded-full bg-brand-bg px-3 py-1.5"><Route className="h-3.5 w-3.5 text-brand-orange" />Total {km(offer.distance_to_pickup_m + offer.trip_distance_m)}</span>
+        <span className="flex items-center gap-1.5 rounded-full bg-brand-bg px-3 py-1.5"><Clock className="h-3.5 w-3.5 text-brand-orange" />{minutes(offer.trip_duration_s)}</span>
+        <span className="flex items-center gap-1.5 rounded-full bg-brand-bg px-3 py-1.5"><Package className="h-3.5 w-3.5 text-brand-orange" />{CATEGORY_LABEL[offer.package_category] ?? offer.package_category}</span>
       </div>
       <div className="mt-5 grid grid-cols-[1fr_2fr] gap-3">
         <Button variant="outline" size="lg" onClick={onReject} disabled={busy}>Recusar</Button>
@@ -62,7 +69,7 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
 export default function CourierHome() {
   const { profile } = useAuth();
   const nav = useNavigate();
-  const { courier, activeId, loading, reload } = useCourier();
+  const { courier, vehicle, activeId, loading, reload } = useCourier();
   const net = useOnline();
   const online = !!courier?.is_online;
   const tracking = useCourierTracking(online || !!activeId, !!activeId);
@@ -144,7 +151,7 @@ export default function CourierHome() {
   return (
     <div className="relative h-dvh overflow-hidden bg-white">
         <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline}
-          fit={!!offer} padding={80} className="absolute inset-x-0 top-0 h-[75dvh]">
+          fit={!!offer} padding={80} className="absolute inset-0 h-full">
           <PanTo target={me} nonce={recenter} />
         </MapView>
 
@@ -153,8 +160,11 @@ export default function CourierHome() {
         <div className="glass flex flex-1 items-center gap-3 rounded-2xl p-2 pr-4 shadow-soft">
           <Avatar url={avatarUrl} name={profile?.full_name} size={42} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold">{profile?.full_name.split(' ')[0]}</p>
-            <p className="text-xs text-brand-muted">Hoje <b className="text-brand-black">{brl(stats?.earnings_cents)}</b></p>
+            <p className="truncate text-sm font-bold">Olá, {profile?.full_name.split(' ')[0]}</p>
+            <p className="flex items-center gap-1.5 text-xs text-brand-muted">
+              <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-black/25'}`} />
+              {online ? 'Online' : 'Offline'} · Hoje <b className="text-brand-black">{brl(stats?.earnings_cents)}</b>
+            </p>
           </div>
           <span className={`flex items-center gap-1 text-[11px] font-semibold ${connected ? 'text-emerald-600' : 'text-red-600'}`}>
             <Signal className="h-3.5 w-3.5" />{connected ? 'Conectado' : 'Sem conexão'}
@@ -163,31 +173,87 @@ export default function CourierHome() {
         <NotificationBell to="/entregador/notificacoes" />
       </div>
 
-      <div className="absolute right-4 top-[calc(75dvh-5.5rem)] z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
+      <div className="absolute right-4 top-24 z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
 
       {/* painel inferior */}
-      <div className="absolute inset-x-0 bottom-0 z-10 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-24 pt-4 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)]">
+      <div className="absolute inset-x-0 bottom-0 z-10 mx-auto max-h-[68dvh] max-w-xl overflow-y-auto rounded-t-[2rem] bg-white px-5 pb-24 pt-4 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)]">
         {activeId ? (
           <Link to={`/entregador/entrega/${activeId}`} className="flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
             <Package className="h-6 w-6 text-brand-yellow" /><span className="flex-1 font-semibold">Entrega em andamento</span><ChevronRight className="h-5 w-5" />
           </Link>
         ) : (
-          <Button size="lg" block variant={online ? 'dark' : 'primary'} loading={busy} onClick={toggle} className="h-14">
-            <Power className="h-5 w-5" />{online ? 'Você está online · Ficar offline' : 'Ficar online'}
-          </Button>
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-display text-lg font-extrabold leading-tight">{online ? 'Você está online' : 'Você está offline'}</p>
+                <p className="text-xs text-brand-muted">{online ? 'Recebendo ofertas perto de você' : 'Fique online para receber entregas'}</p>
+              </div>
+              <button type="button" role="switch" aria-checked={online} aria-label="Ficar online" disabled={busy} onClick={toggle}
+                className={`relative h-9 w-16 shrink-0 rounded-full transition disabled:opacity-50 ${online ? 'bg-brand-orange' : 'bg-black/15'}`}>
+                <span className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all ${online ? 'left-8' : 'left-1'}`} />
+              </button>
+            </div>
+            {online ? (
+              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-orange-50 p-4">
+                <span className="relative grid h-11 w-11 shrink-0 place-items-center">
+                  <span className="absolute inset-0 rounded-full bg-brand-orange/30 animate-radar" />
+                  <Radar className="relative h-6 w-6 text-brand-orange" />
+                </span>
+                <div className="flex-1">
+                  <p className="font-semibold">Buscando entregas…</p>
+                  <p className="text-xs text-brand-muted">Avisamos aqui e por notificação quando chegar uma oferta.</p>
+                </div>
+                <Button variant="outline" size="sm" loading={busy} onClick={toggle}><Power className="h-4 w-4" />Offline</Button>
+              </div>
+            ) : (
+              <Button size="lg" block loading={busy} onClick={toggle} className="mt-4 h-14">
+                <Radar className="h-5 w-5" />Buscar entregas
+              </Button>
+            )}
+          </>
         )}
         {(msg || tracking.error || (online && tracking.stale)) && (
-          <div className="mt-2"><Alert tone={msg ? 'red' : 'orange'} icon={<AlertTriangle className="h-4 w-4" />}>
+          <div className="mt-3"><Alert tone={msg ? 'red' : 'orange'} icon={<AlertTriangle className="h-4 w-4" />}>
             {msg ?? tracking.error ?? 'Localização desatualizada. Mantenha o app aberto e o GPS ligado.'}
           </Alert></div>
         )}
-        <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-          <Mini icon={<Wallet className="h-4 w-4" />} label="Ganhos" value={brl(stats?.earnings_cents)} />
+        <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+          <Mini icon={<Wallet className="h-4 w-4" />} label="Ganhos hoje" value={brl(stats?.earnings_cents)} />
           <Mini icon={<Package className="h-4 w-4" />} label="Entregas" value={String(stats?.deliveries ?? 0)} />
-          <Mini icon={<Clock className="h-4 w-4" />} label="Online" value={fmtDuration(stats?.online_seconds ?? 0)} />
+          <Mini icon={<Clock className="h-4 w-4" />} label="Tempo online" value={fmtDuration(stats?.online_seconds ?? 0)} />
           <Mini icon={<Route className="h-4 w-4" />} label="Rodados" value={km(stats?.distance_m ?? 0)} />
         </div>
-        {online && !offer && !activeId && <p className="mt-3 text-center text-xs text-brand-muted">Aguardando novas entregas perto de você…</p>}
+        {!activeId && !online && (
+          <section className="mt-5">
+            <h2 className="font-display text-base font-extrabold">Antes de começar</h2>
+            <ul className="mt-1 divide-y divide-black/5">
+              <CheckRow icon={<Bike className="h-5 w-5" />} label="Veículo" ok={!!vehicle}
+                detail={vehicle ? `${vehicle.brand} ${vehicle.model} · ${vehicle.plate}` : 'Nenhum veículo cadastrado'} />
+              <CheckRow icon={<BadgeCheck className="h-5 w-5" />} label="Documentos" ok={courier.approval_status === 'approved'}
+                detail={courier.approval_status === 'approved' ? 'Cadastro aprovado' : 'Cadastro em análise'} />
+              <CheckRow icon={<KeyRound className="h-5 w-5" />} label="Chave Pix" ok={!!courier.pix_key}
+                detail={courier.pix_key ? 'Cadastrada para repasses' : 'Cadastre no Perfil para receber'} />
+              <CheckRow icon={<MapPin className="h-5 w-5" />} label="Localização" ok={!!me}
+                detail={me ? 'GPS localizado' : 'Ative o GPS para ficar online'} />
+              <SoonRow icon={<Backpack className="h-5 w-5" />} label="Mochila térmica" />
+              <SoonRow icon={<Trophy className="h-5 w-5" />} label="Taxa de aceitação" />
+            </ul>
+          </section>
+        )}
+        {!activeId && online && (
+          <section className="mt-5 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-brand-bg p-4 opacity-70">
+              <Flame className="h-5 w-5 text-brand-orange" />
+              <p className="mt-2 text-sm font-bold">Alta demanda</p>
+              <p className="text-xs text-brand-muted">Mapa de calor em breve</p>
+            </div>
+            <div className="rounded-2xl bg-brand-bg p-4 opacity-70">
+              <Trophy className="h-5 w-5 text-brand-orange" />
+              <p className="mt-2 text-sm font-bold">Desafio do dia</p>
+              <p className="text-xs text-brand-muted">Em breve</p>
+            </div>
+          </section>
+        )}
       </div>
 
       <AnimatePresence>{offer && !activeId && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>

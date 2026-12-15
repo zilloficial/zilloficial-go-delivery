@@ -13,6 +13,8 @@ import { uploadFile } from '@/lib/storage';
 import { fetchTodayStats, type TodayStats } from '@/hooks/useCourier';
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
+import { RouteTimeline } from './ui';
+import { cn } from '@/lib/cn';
 import { openGoogleMaps, openWaze, whatsappLink, type LatLng } from '@/lib/geo';
 
 interface D {
@@ -88,12 +90,15 @@ export default function CourierDelivery() {
     const took = d.assigned_at && d.delivered_at ? (new Date(d.delivered_at).getTime() - new Date(d.assigned_at).getTime()) / 1000 : 0;
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-brand-black px-6 text-center text-white">
-        <motion.div initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }}>
+        <motion.div initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }} className="relative">
           <Mascot className="h-64" float />
+          <span className="absolute -right-2 top-6 grid h-14 w-14 place-items-center rounded-full bg-emerald-500 text-white shadow-lift">
+            <CheckCircle2 className="h-8 w-8" />
+          </span>
         </motion.div>
         <h1 className="mt-4 text-3xl font-extrabold">{d.status === 'delivered' ? 'Entrega concluída!' : 'Devolução concluída!'}</h1>
         <p className="mt-6 font-display text-5xl font-extrabold text-gradient">{brl(d.courier_payout_cents)}</p>
-        <p className="text-white/60">ganho líquido</p>
+        <p className="text-white/60">Você ganhou nesta entrega</p>
         <div className="mt-8 grid w-full max-w-sm grid-cols-3 gap-3">
           <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Distância</p><p className="font-bold">{km(d.distance_m)}</p></div>
           <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Tempo</p><p className="font-bold">{minutes(took)}</p></div>
@@ -118,10 +123,31 @@ export default function CourierDelivery() {
       <div className="relative">
         <MapView center={target} markers={markers} polyline={d.route_polyline} className="h-[42dvh]" padding={60} />
         <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
-        <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/5</Badge>
+        <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>
       </div>
       <main className="relative -mt-6 mx-auto max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6">
         {tracking.error && <div className="mb-3"><Alert tone="orange">{tracking.error}</Alert></div>}
+
+        <ol className="mb-5 flex items-center gap-1.5" aria-label={`Etapa ${stepIdx} de 4`}>
+          {['Coleta', 'Retirada', 'Destino', 'Confirmação'].map((label, i) => (
+            <li key={label} className="flex-1">
+              <span className={cn('block h-1.5 rounded-full', i < stepIdx ? 'bg-go-gradient' : 'bg-black/10')} />
+              <span className={cn('mt-1.5 block text-center text-[10px] font-semibold', i + 1 === stepIdx ? 'text-brand-orange' : 'text-brand-muted')}>{label}</span>
+            </li>
+          ))}
+        </ol>
+        <Card className="mb-5">
+          <RouteTimeline
+            pickupTitle={d.pickup_name} pickupDetail={d.pickup_address}
+            dropTitle={d.recipient_name}
+            dropDetail={`${d.dropoff_address}, ${d.dropoff_number} · ${d.dropoff_district}`}
+          />
+          <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+            <span className="rounded-full bg-brand-bg px-3 py-1.5">{km(d.distance_m)}</span>
+            <span className="rounded-full bg-brand-bg px-3 py-1.5">{minutes(d.duration_s)}</span>
+            <span className="rounded-full bg-orange-50 px-3 py-1.5 text-brand-orange">Você recebe {brl(d.courier_payout_cents)}</span>
+          </div>
+        </Card>
 
         {(d.status === 'courier_assigned' || d.status === 'returning') && (
           <>

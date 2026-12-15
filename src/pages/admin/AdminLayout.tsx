@@ -1,7 +1,7 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  Bike, Gauge, History, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet,
+  Bike, Gauge, PanelLeftClose, PanelLeftOpen, History, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet,
 } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { FullScreenLoader } from '@/components/layout';
@@ -25,6 +25,21 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
 ];
 
 export default function AdminLayout() {
+  const [sidebarHidden, setSidebarHidden] = useState(() => {
+    try { return localStorage.getItem('go-admin-sidebar-hidden') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('go-admin-sidebar-hidden', sidebarHidden ? '1' : '0'); } catch { /* sem storage */ }
+  }, [sidebarHidden]);
+  const toggleSidebar = (
+    <button type="button" onClick={() => setSidebarHidden((v) => !v)}
+      aria-label={sidebarHidden ? 'Exibir barra lateral' : 'Ocultar barra lateral'}
+      aria-expanded={!sidebarHidden}
+      title={sidebarHidden ? 'Exibir barra lateral' : 'Ocultar barra lateral'}
+      className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white">
+      {sidebarHidden ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+    </button>
+  );
   const { profile, signOut } = useAuth();
   const { info, loading, can } = useAdmin();
   if (loading) return <FullScreenLoader />;
@@ -43,8 +58,8 @@ export default function AdminLayout() {
   );
   return (
     <div className="min-h-dvh bg-brand-bg lg:flex">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col bg-brand-black p-4 text-white lg:flex">
-        <Logo dark size={30} />
+      {!sidebarHidden && <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col bg-brand-black p-4 text-white lg:flex">
+        <div className="flex items-center justify-between gap-2"><Logo dark size={30} />{toggleSidebar}</div>
         <Badge tone="orange" className="mt-3 w-fit">{info.is_superadmin ? 'Superadmin' : 'Equipe'}</Badge>
         <nav className="no-scrollbar mt-6 flex-1 space-y-1 overflow-y-auto">{items.map((n) => link(n))}</nav>
         <div className="border-t border-white/10 pt-3 text-sm">
@@ -52,15 +67,22 @@ export default function AdminLayout() {
           <p className="truncate text-xs text-white/50">{profile?.email}</p>
           <button onClick={signOut} className="mt-3 flex items-center gap-2 text-white/60 hover:text-white"><LogOut className="h-4 w-4" />Sair</button>
         </div>
-      </aside>
+      </aside>}
       <div className="sticky top-0 z-20 bg-brand-black px-4 pb-3 pt-3 text-white lg:hidden safe-top">
-        <div className="flex items-center justify-between">
-          <Logo dark size={26} />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">{toggleSidebar}<Logo dark size={26} /></div>
           <button onClick={signOut} aria-label="Sair"><LogOut className="h-5 w-5 text-white/70" /></button>
         </div>
-        <nav className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">{items.map((n) => link(n, true))}</nav>
+        {!sidebarHidden && <nav className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">{items.map((n) => link(n, true))}</nav>}
       </div>
-      <main className="min-w-0 flex-1 p-4 pb-16 md:p-8"><Outlet /></main>
+      <main className="min-w-0 flex-1 p-4 pb-16 md:p-8">
+        {sidebarHidden && (
+          <div className="mb-4 hidden items-center gap-3 rounded-2xl bg-brand-black px-3 py-2 text-white lg:flex">
+            {toggleSidebar}<span className="text-sm font-medium text-white/70">Barra lateral oculta</span>
+          </div>
+        )}
+        <Outlet />
+      </main>
     </div>
   );
 }

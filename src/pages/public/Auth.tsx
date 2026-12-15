@@ -16,12 +16,16 @@ export function AuthLayout({ title, subtitle, children, back = '/boas-vindas' }:
   return (
     <div className="min-h-dvh bg-white">
       <div className="mx-auto max-w-md px-6 pb-10 pt-5 safe-top">
-        <div className="flex items-center justify-between">
-          <Link to={back} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
-          <Logo size={28} />
-          <span className="w-11" />
+        <div className="relative overflow-hidden rounded-[2rem] bg-brand-black p-5 text-white">
+          <div aria-hidden className="absolute -right-8 -top-12 h-36 w-36 rounded-full bg-brand-orange/30 blur-2xl" />
+          <div className="relative flex items-center justify-between">
+            <Link to={back} className="grid h-11 w-11 place-items-center rounded-2xl bg-white/10" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
+            <Logo size={28} dark />
+            <span className="w-11" />
+          </div>
+          <Mascot float className="relative mx-auto mt-1 h-32" />
         </div>
-        <h1 className="mt-8 text-3xl font-extrabold">{title}</h1>
+        <h1 className="mt-6 text-3xl font-extrabold">{title}</h1>
         {subtitle && <p className="mt-1.5 text-brand-muted">{subtitle}</p>}
         <div className="mt-7">{children}</div>
       </div>
