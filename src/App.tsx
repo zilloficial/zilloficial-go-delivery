@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
-import { ConfigMissing, FullScreenLoader, OfflineBanner, RequireRole } from '@/components/layout';
+import { ConfigMissing, FullScreenLoader, InstallPrompt, OfflineBanner, RequireRole } from '@/components/layout';
 import { MapsProvider } from '@/components/map/MapView';
 import { UpdateToast } from '@/components/UpdateToast';
 import { isConfigured } from '@/lib/api';
@@ -112,6 +112,7 @@ export default function App() {
           <OfflineBanner />
           <AppRoutes />
 
+          <InstallPrompt legacy />
           <UpdateToast />
         </MapsProvider>
       </AuthProvider>

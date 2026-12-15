@@ -1,3 +1,4 @@
+import { useFeatureReleased } from '@/hooks/useAppVersion';
 import { apiGet } from '@/lib/api';
 import { publicUrl } from '@/lib/storage';
 import { useEffect, useState } from 'react';
@@ -11,8 +12,10 @@ export default function Splash() {
   const { loading, session, profile } = useAuth();
   const [params] = useSearchParams();
   const deliveryId = params.get('entrega');
+  const ready = useFeatureReleased('1.2.0');
   const [art, setArt] = useState<string | null>(null);
   useEffect(() => {
+    if (!ready) return;
     let active = true;
     apiGet<{ images: Record<string, string | null> }>('/public/splash', { auth: false })
       .then(({ images }) => {
@@ -24,7 +27,7 @@ export default function Splash() {
         img.src = url;
       }).catch(() => undefined);
     return () => { active = false; };
-  }, []);
+  }, [ready]);
   const [minTime, setMinTime] = useState(false);
   useEffect(() => { const t = setTimeout(() => setMinTime(true), 1400); return () => clearTimeout(t); }, []);
 

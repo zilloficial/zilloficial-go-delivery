@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { one, pool, query, tx } from '../db';
 import { ApiError } from '../errors';
-import { APP_VERSION, compareVersions, isValidVersion, nextPatchVersion } from '../version';
+import { APP_VERSION, compareVersions, highestVersion, isValidVersion } from '../version';
 import { parseBody } from './helpers';
 
 /**
@@ -17,10 +17,12 @@ import { parseBody } from './helpers';
  * - POST /admin/app-release/publish promove a preparação a publicada e registra
  *                                  quem publicou e quando (auditoria).
  * - POST /admin/app-release/publish-next
- *                                  botão "Atualizar" de um clique: calcula a
- *                                  próxima versão sozinho (patch+1 da maior
- *                                  entre publicada/preparação/app implantado)
- *                                  e publica na hora, sem notas nem preparação.
+ *                                  botão "Atualizar" de um clique: publica a
+ *                                  versão implantada (maior entre preparação,
+ *                                  servidor e app do painel) quando ela é
+ *                                  maior que a publicada; sem atualização
+ *                                  disponível, recusa com 409
+ *                                  no_update_available e não altera nada.
  *
  * O botão controla quando os usuários são avisados/liberados para atualizar;
  * o deploy do código em si continua sendo o push (front) e a aplicação do
@@ -153,7 +155,11 @@ export function releaseRoutes(app: FastifyInstance): void {
     const release = await adminTx(req, async (db) => {
       await query(db, 'select id from public.app_releases where id = 1 for update');
       const cur = await state(db);
-      const next = nextPatchVersion(cur.published_version, cur.preview_version, APP_VERSION, b.app_version);
+      const next = highestVersion(cur.preview_version, APP_VERSION, b.app_version);
+      if (!next || compareVersions(next, cur.published_version) <= 0) {
+        throw new ApiError(409, 'no_update_available',
+          `Nenhuma atualização disponível: os usuários já estão na versão ${cur.published_version}.`);
+      }
       await query(db,
         `update public.app_releases
             set published_version = $1,

@@ -107,16 +107,16 @@ r = await call('POST', '/admin/app-release/preview', { version: '1.1.0', notes: 
 ok(r.status === 200 && r.data.release.preview_version === '1.1.0' && r.data.release.published_version === '1.0.0', 'preparação salva sem publicar', r);
 r = await call('GET', '/app-version');
 ok(r.data.version === '1.0.0', 'usuário continua na versão antiga durante a preparação', r);
-r = await call('POST', '/admin/app-release/publish', {}, sa);
-ok(r.status === 200 && r.data.release.published_version === '1.1.0' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'publicar promove a preparação e registra quem publicou', r);
-r = await call('GET', '/app-version');
-ok(r.data.version === '1.1.0' && r.data.notes === 'Novidades do painel.' && !!r.data.published_at, 'versão publicada passa a ser a nova', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.1.0' }, ops);
 ok(r.status === 403, 'operador sem a área de versão não atualiza em um clique', r);
-r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.1.0' }, sa);
-ok(r.status === 200 && r.data.release.published_version === '1.1.1' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'botão Atualizar publica a próxima versão sozinho (1.1.0 -> 1.1.1)', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.2.0' }, sa);
+ok(r.status === 200 && r.data.release.published_version === '1.2.0' && r.data.release.preview_version === null && r.data.release.published_by_name === 'Super Admin', 'botão Atualizar publica exatamente a versão implantada (1.0.0 -> 1.2.0, sem inflar)', r);
 r = await call('GET', '/app-version');
-ok(r.data.version === '1.1.1', 'usuário recebe a versão do clique único', r);
+ok(r.data.version === '1.2.0' && !!r.data.published_at, 'usuário recebe a versão do clique único', r);
+r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.2.0' }, sa);
+ok(r.status === 409 && r.data.error === 'no_update_available', 'sem atualização disponível, o clique é recusado', r);
+r = await call('GET', '/app-version');
+ok(r.data.version === '1.2.0', 'recusa não altera a versão publicada', r);
 
 console.log(failures ? `\n${failures} falha(s)` : '\n✔ API do painel OK');
 process.exit(failures ? 1 : 0);

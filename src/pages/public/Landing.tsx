@@ -1,3 +1,4 @@
+import { useFeatureReleased } from '@/hooks/useAppVersion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -36,6 +37,7 @@ function StepItem({ n, title, text }: { n: number; title: string; text: string }
 }
 
 export default function Landing() {
+  const ready = useFeatureReleased('1.2.0');
   const [tariff, setTariff] = useState<Tariff | null>(null);
   useEffect(() => {
     if (!isConfigured) return;
@@ -57,8 +59,8 @@ export default function Landing() {
             <a href="#precos" className="hover:text-white">Preços</a>
           </nav>
           <div className="flex items-center gap-2">
-            <Link to="/app" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 sm:block">Entrar</Link>
-            <Link to="/app"><Button size="sm">Começar</Button></Link>
+            <Link to={ready ? '/app' : '/entrar'} className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 sm:block">Entrar</Link>
+            <Link to={ready ? '/app' : '/boas-vindas'}><Button size="sm">Começar</Button></Link>
           </div>
         </div>
       </header>
@@ -215,7 +217,7 @@ export default function Landing() {
           <div className="flex gap-5">
             <Link to="/termos" className="hover:text-brand-black">Termos de uso</Link>
             <Link to="/privacidade" className="hover:text-brand-black">Privacidade</Link>
-            <Link to="/app" className="hover:text-brand-black">Entrar</Link>
+            <Link to={ready ? '/app' : '/entrar'} className="hover:text-brand-black">Entrar</Link>
           </div>
           <p>© {new Date().getFullYear()} GO Delivery</p>
         </div>

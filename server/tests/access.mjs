@@ -38,3 +38,15 @@ for (const role of ['merchant','courier']) {
   await login();
 }
 console.log('Gestão de cadastros OK');
+
+const publicVersion = async () => (await (await fetch('http://127.0.0.1:3999/app-version')).json()).version;
+assert.equal(await publicVersion(),'1.0.0');
+await post('/admin/app-release/preview',{version:'1.1.1'},admin);
+await post('/admin/app-release/publish',{},admin);
+assert.equal(await publicVersion(),'1.1.1');
+const state=await fetch('http://127.0.0.1:3999/admin/app-release',{headers:{Authorization:'Bearer '+admin}});
+assert.equal((await state.json()).release.published_version,'1.1.1');
+assert.equal(await publicVersion(),'1.1.1');
+await post('/admin/app-release/publish-next',{app_version:'1.2.0'},admin);
+assert.equal(await publicVersion(),'1.2.0');
+await post('/admin/app-release/publish-next',{app_version:'1.2.0'},admin,undefined,'',409);

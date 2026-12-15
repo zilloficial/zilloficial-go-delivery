@@ -36,15 +36,14 @@ export const isNewerVersion = (candidate: string, current: string): boolean =>
   compareVersions(candidate, current) > 0;
 
 /**
- * Próxima versão automática do botão "Atualizar": pega a maior entre as
- * candidatas (publicada, em preparação, app implantado) e sobe o patch.
- * Ex.: maior 1.1.0 -> 1.1.1. Candidatas inválidas/nulas são ignoradas.
+ * Maior versão válida entre as candidatas (preparação, app implantado),
+ * ou null se nenhuma for válida. É a versão que o botão "Atualizar"
+ * publica — exatamente a implantada, sem inflar o número.
  */
-export function nextPatchVersion(...candidates: Array<string | null | undefined>): string {
-  let best: [number, number, number] = [1, 0, 0];
+export function highestVersion(...candidates: Array<string | null | undefined>): string | null {
+  let best: string | null = null;
   for (const c of candidates) {
-    const p = c ? parseVersion(c) : null;
-    if (p && compareVersions(c!, `${best[0]}.${best[1]}.${best[2]}`) > 0) best = p;
+    if (c && isValidVersion(c) && (best === null || compareVersions(c, best) > 0)) best = c.trim();
   }
-  return `${best[0]}.${best[1]}.${best[2] + 1}`;
+  return best;
 }
