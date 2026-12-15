@@ -210,7 +210,7 @@ export function UpdateBadge({ count, className }: { count: number; className?: s
 }
 
 interface NavItem { to: string; label: string; icon: ReactNode; end?: boolean; badge?: number }
-export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: string; label: string } }) {
+export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: string; label: string; icon?: ReactNode } }) {
   const updates = usePendingUpdateCount();
   const withBadge = items.map((i) => (i.to.endsWith('/perfil') ? { ...i, badge: updates } : i));
   const left = withBadge.slice(0, 2), right = withBadge.slice(2);
@@ -232,8 +232,8 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
       <div className="mx-auto flex max-w-xl items-end px-2 md:max-w-3xl">
         {left.map(link)}
         {action && (
-          <Link to={action.to} className="-mt-6 flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold text-brand-black" aria-label={action.label}>
-            <span className="grid h-14 w-14 place-items-center rounded-2xl bg-go-gradient text-white shadow-lift"><Plus className="h-7 w-7" /></span>
+          <Link to={action.to} className="-mt-7 flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold text-brand-black" aria-label={action.label} title={action.label}>
+            <span className="grid h-14 w-14 place-items-center rounded-full bg-go-gradient text-white shadow-lift ring-4 ring-white">{action.icon ?? <Plus className="h-7 w-7" />}</span>
           </Link>
         )}
         {right.map(link)}
@@ -254,6 +254,8 @@ export const courierNav: NavItem[] = [
   { to: '/entregador/ganhos', label: 'Ganhos', icon: <Wallet className="h-5 w-5" /> },
   { to: '/entregador/perfil', label: 'Perfil', icon: <User className="h-5 w-5" /> },
 ];
+/** Botão central destacado da navegação do motoboy: buscar entregas / ficar online. */
+export const courierAction = { to: '/entregador', label: 'Buscar entregas', icon: <Bike className="h-7 w-7" /> };
 
 export function PageHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   return (

@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Backpack, BadgeCheck, Bike, ChevronRight, Clock, Flame, KeyRound, MapPin, Package, Power, Radar, Route, Signal, Trophy, Wallet } from 'lucide-react';
 import { CenterButton, MapView, PanTo, type MapMarker } from '@/components/map/MapView';
-import { Avatar, BottomNav, courierNav, FullScreenLoader, NotificationBell } from '@/components/layout';
+import { Avatar, BottomNav, courierAction, courierNav, FullScreenLoader, NotificationBell } from '@/components/layout';
 import { Alert, Button } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
@@ -304,7 +304,7 @@ export default function CourierHome() {
       </div>
 
       <AnimatePresence>{offer && !activeId && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>
-      {!offer && <BottomNav items={courierNav} />}
+      {!offer && <BottomNav items={courierNav} action={courierAction} />}
     </div>
   );
 }

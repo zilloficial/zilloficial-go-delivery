@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BottomNav, courierNav, Page } from '@/components/layout';
+import { BottomNav, courierAction, courierNav, Page } from '@/components/layout';
 import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
 import { Chips, Skeleton } from '@/components/ui';
@@ -63,7 +63,7 @@ export default function CourierDeliveries() {
             )}
         </div>
       </Page>
-      <BottomNav items={courierNav} />
+      <BottomNav items={courierNav} action={courierAction} />
     </div>
   );
 }

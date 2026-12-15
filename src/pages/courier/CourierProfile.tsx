@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BadgeCheck, Bell, Bike, ChevronRight, FileCheck2, KeyRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Avatar, BottomNav, courierNav, Page } from '@/components/layout';
+import { Avatar, BottomNav, courierAction, courierNav, Page } from '@/components/layout';
 import { useNotifications } from '@/hooks/useNotifications';
 import { CourierHero } from './ui';
 import { Alert, Button, Card, Field, Input, Textarea } from '@/components/ui';
@@ -112,7 +112,7 @@ export default function CourierProfile() {
         </Card>
         <AccountSettings />
       </Page>
-      <BottomNav items={courierNav} />
+      <BottomNav items={courierNav} action={courierAction} />
     </div>
   );
 }

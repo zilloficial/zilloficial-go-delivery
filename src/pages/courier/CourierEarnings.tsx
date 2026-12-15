@@ -1,17 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
-import { ArrowDownLeft, ArrowUpRight, Clock, Landmark, Package, Star } from 'lucide-react';
-import { BottomNav, courierNav, Page } from '@/components/layout';
-import { CourierHero, fmtDuration } from './ui';
+import {
+  ArrowDownLeft, ArrowUpRight, Bike, Clock, Eye, EyeOff, Landmark, Package, QrCode, ReceiptText, Star,
+} from 'lucide-react';
+import { Avatar, BottomNav, courierAction, courierNav, NotificationBell, Page } from '@/components/layout';
+import { fmtDuration } from './ui';
 import { EmptyState } from '@/components/brand';
-import { Badge, Chips, Skeleton, Stat } from '@/components/ui';
+import { Badge, Skeleton } from '@/components/ui';
 import { apiGet } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
 import { useCapabilities } from '@/hooks/useCapabilities';
-import { brl, dateTime } from '@/lib/format';
+import { useSignedUrl } from '@/lib/storage';
+import { brl, dateTime, onlyDigits } from '@/lib/format';
+import { cn } from '@/lib/cn';
 
-interface Tx { id: string; kind: string; amount_cents: number; created_at: string; description: string | null }
+interface Tx {
+  id: string; kind: string; amount_cents: number; created_at: string; description: string | null;
+  delivery_code?: string | null; store_name?: string | null; dropoff_district?: string | null; dropoff_city?: string | null;
+}
 interface Payout { id: string; period_start: string; period_end: string; amount_cents: number; status: string; created_at: string; error: string | null }
 type Range = '7d' | '30d' | '12w';
 
@@ -20,17 +28,39 @@ const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   payout: { label: 'Repasse via Pix', sign: -1 }, payout_reversal: { label: 'Repasse devolvido', sign: 1 },
 };
 
+const HIDE_KEY = 'go-earnings-hidden';
+const RECENT = 6;
+
+/** Chave Pix (CPF) parcialmente oculta: •••.982.247-•• */
+function maskPixCpf(key: string) {
+  const d = onlyDigits(key);
+  if (d.length !== 11) return '•••';
+  return `•••.${d.slice(3, 6)}.${d.slice(6, 9)}-••`;
+}
+
 export default function CourierEarnings() {
   const { profile } = useAuth();
-  const { wallet } = useCourier();
+  const { courier, wallet } = useCourier();
   const { caps } = useCapabilities();
+  const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [txs, setTxs] = useState<Tx[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<Range>('7d');
   const [today, setToday] = useState<TodayStats | null>(null);
-  useEffect(() => { fetchTodayStats().then(setToday); }, []);
+  const [panel, setPanel] = useState<'saque' | 'pix' | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } });
+  const extratoRef = useRef<HTMLDivElement>(null);
 
+  const toggleHidden = () => setHidden((h) => {
+    try { localStorage.setItem(HIDE_KEY, h ? '0' : '1'); } catch { /* sem storage */ }
+    return !h;
+  });
+  /** Valor em R$ ou •••• quando o olhinho está fechado. */
+  const money = (cents: number | null | undefined) => (hidden ? 'R$ ••••' : brl(cents));
+
+  useEffect(() => { fetchTodayStats().then(setToday); }, []);
   useEffect(() => {
     if (!profile) return;
     apiGet<{ transactions: Tx[]; payouts: Payout[] }>('/courier/me/earnings')
@@ -65,82 +95,212 @@ export default function CourierEarnings() {
   }, [earnings, range]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const weekCount = earnings.filter((t) => new Date(t.created_at) >= startWeek).length;
+  const monthCount = earnings.filter((t) => new Date(t.created_at) >= startMonth).length;
+  const visibleTxs = showAll ? txs : txs.slice(0, RECENT);
+  const firstName = (profile?.full_name ?? '').trim().split(/\s+/)[0] || 'Entregador';
+
+  const quickAction = (label: string, icon: ReactNode, onClick?: () => void, to?: string) => {
+    const inner = (<>
+      <span className="grid h-14 w-14 place-items-center rounded-full bg-brand-black text-white shadow-lift transition group-active:scale-95">{icon}</span>
+      <span className="text-xs font-bold text-brand-black">{label}</span>
+    </>);
+    const cls = 'group flex flex-col items-center gap-1.5';
+    return to
+      ? <Link key={label} to={to} className={cls}>{inner}</Link>
+      : <button key={label} type="button" onClick={onClick} className={cls}>{inner}</button>;
+  };
+
+  const darkStat = (label: string, value: ReactNode, icon: ReactNode) => (
+    <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-4">
+      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-white/50">{icon}{label}</p>
+      <p className="mt-1 truncate font-display text-lg font-extrabold text-white">{value}</p>
+    </div>
+  );
+
   return (
-    <div className="min-h-dvh bg-white">
-      <CourierHero title="Meus ganhos" subtitle={caps && !caps.payouts ? 'Repasses automáticos aguardando configuração' : 'Repasse semanal via Pix'}>
-        <p className="text-sm text-white/60">Total da semana</p>
-        <p className="font-display text-4xl font-extrabold text-brand-yellow">{brl(sumSince(startWeek))}</p>
-        <div className="mt-4 rounded-2xl bg-white/10 p-3 text-sm">
-          <p className="text-xs text-white/60">Saldo</p>
-          <p className="font-display text-lg font-extrabold">{brl(wallet?.available_cents)}</p>
-          <p className="text-xs text-white/60">O ganho entra no saldo assim que você finaliza a entrega.</p>
-        </div>
-      </CourierHero>
-      <Page className="pt-4">
-        <div className="grid grid-cols-3 gap-3">
-          <Stat label="Hoje" value={brl(sumSince(startDay))} />
-          <Stat label="Semana" value={brl(sumSince(startWeek))} />
-          <Stat label="Mês" value={brl(sumSince(startMonth))} />
-        </div>
-        <div className="mt-3 grid grid-cols-3 gap-3">
-          <Stat label="Entregas na semana" value={weekCount} icon={<Package className="h-3.5 w-3.5 text-brand-orange" />} />
-          <Stat label="Online hoje" value={fmtDuration(today?.online_seconds ?? 0)} icon={<Clock className="h-3.5 w-3.5 text-brand-orange" />} />
-          <Stat label="Avaliação" value="Em breve" icon={<Star className="h-3.5 w-3.5 text-brand-orange" />} />
-        </div>
-        <p className="mt-2 text-xs text-brand-muted">{earnings.filter((t) => new Date(t.created_at) >= startMonth).length} entregas realizadas no mês</p>
-
-        <div className="card mt-5 p-4">
-          <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">Ganhos por dia</h2>
-            <Chips value={range} onChange={setRange} options={[{ value: '7d', label: '7 dias' }, { value: '30d', label: '30 dias' }, { value: '12w', label: '12 sem.' }]} /></div>
-          <div className="h-48 md:h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chart}>
-                <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" />
-                <Tooltip formatter={(v: number) => brl(Math.round(v * 100))} cursor={{ fill: 'rgba(255,96,0,0.06)' }} />
-                <Bar dataKey="value" radius={[8, 8, 0, 0]}>
-                {chart.map((_, i) => <Cell key={i} fill={i === chart.length - 1 ? '#101010' : '#FF6000'} />)}
-              </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+    <div className="min-h-dvh bg-brand-black text-white">
+      <Page className="pt-5 safe-top">
+        {/* Card de saldo — estilo bancário, identidade GO */}
+        <section className="relative overflow-hidden rounded-[2rem] bg-go-gradient p-5 text-brand-black shadow-lift md:p-7">
+          <div aria-hidden className="absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/25 blur-2xl" />
+          <div aria-hidden className="absolute -bottom-20 -left-10 h-44 w-44 rounded-full bg-black/10 blur-2xl" />
+          <div className="relative flex items-center gap-3">
+            <Avatar url={avatar} name={profile?.full_name} size={46} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-display text-base font-extrabold leading-tight">{profile?.full_name ?? firstName}</p>
+              <p className="text-xs font-semibold text-black/60">Conta do entregador GO</p>
+            </div>
+            <NotificationBell to="/entregador/notificacoes" />
           </div>
-        </div>
 
-        <h2 className="mb-2 mt-6 text-lg font-bold">Repasses</h2>
-        {payouts.length === 0 ? <p className="text-sm text-brand-muted">Nenhum repasse realizado ainda.</p> : (
-          <div className="card divide-y divide-black/5 p-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
-            {payouts.map((p) => (
-              <div key={p.id} className="flex items-center gap-3 p-3">
-                <Landmark className="h-5 w-5 text-brand-muted" />
-                <div className="flex-1"><p className="font-semibold">{new Date(p.period_start + 'T12:00').toLocaleDateString('pt-BR')} a {new Date(p.period_end + 'T12:00').toLocaleDateString('pt-BR')}</p>
-                  <Badge tone={p.status === 'done' ? 'green' : p.status === 'failed' ? 'red' : 'yellow'}>{{ done: 'Pago', failed: 'Falhou', processing: 'Processando', scheduled: 'Agendado' }[p.status]}</Badge></div>
-                <p className="font-display font-bold">{brl(p.amount_cents)}</p>
+          <div className="relative mt-6 flex items-end justify-between gap-3">
+            <div>
+              <p className="flex items-center gap-2 text-sm font-semibold text-black/60">
+                Saldo disponível
+                <button type="button" onClick={toggleHidden} aria-label={hidden ? 'Mostrar valores' : 'Ocultar valores'}
+                  className="grid h-8 w-8 place-items-center rounded-full bg-black/10 text-brand-black transition active:scale-95">
+                  {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </p>
+              <p className="font-display text-[2.6rem] font-extrabold leading-none tracking-tight md:text-6xl">{money(wallet?.available_cents)}</p>
+              <p className="mt-2 text-xs font-semibold text-black/60">O ganho entra no saldo assim que você finaliza a entrega.</p>
+            </div>
+            <Bike aria-hidden className="mb-1 hidden h-16 w-16 shrink-0 text-black/20 sm:block" />
+          </div>
+
+          <div className="relative mt-5 grid grid-cols-3 gap-2">
+            {([['Hoje', sumSince(startDay)], ['Semana', sumSince(startWeek)], ['Mês', sumSince(startMonth)]] as const).map(([label, cents]) => (
+              <div key={label} className="rounded-2xl bg-black/10 px-3 py-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-black/55">{label}</p>
+                <p className="truncate font-display text-base font-extrabold">{money(cents)}</p>
               </div>
             ))}
           </div>
-        )}
 
-        <h2 className="mb-2 mt-6 text-lg font-bold">Extrato</h2>
-        {loading ? <Skeleton className="h-40" /> : txs.length === 0 ? <EmptyState art="estrela" title="Sem movimentações" text="Seus ganhos aparecem aqui após cada entrega." /> : (
-          <div className="card divide-y divide-black/5 p-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
-            {txs.map((t) => {
-              const k = KIND[t.kind] ?? { label: t.kind, sign: 0 };
-              return (
-                <div key={t.id} className="flex items-center gap-3 p-3">
-                  <div className={`grid h-10 w-10 place-items-center rounded-xl ${k.sign >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-orange-50 text-brand-orange'}`}>
-                    {k.sign >= 0 ? <ArrowDownLeft className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{k.label}</p>
-                    <p className="text-xs text-brand-muted">{t.description} · {dateTime(t.created_at)}</p>
-                  </div>
-                  <p className={`font-display font-bold ${k.sign < 0 ? 'text-brand-orange' : ''}`}>{k.sign < 0 ? '−' : k.sign > 0 ? '+' : ''}{brl(t.amount_cents)}</p>
-                </div>
-              );
-            })}
+          {/* Ações rápidas */}
+          <div className="relative mt-6 flex items-start justify-between px-1 sm:justify-around">
+            {quickAction('Sacar', <ArrowUpRight className="h-6 w-6" />, () => setPanel(panel === 'saque' ? null : 'saque'))}
+            {quickAction('Extrato', <ReceiptText className="h-6 w-6" />, () => { setShowAll(true); extratoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); })}
+            {quickAction('Entregas', <Package className="h-6 w-6" />, undefined, '/entregador/entregas')}
+            {quickAction('Pix', <QrCode className="h-6 w-6" />, () => setPanel(panel === 'pix' ? null : 'pix'))}
           </div>
-        )}
+
+          {panel === 'saque' && (
+            <div className="relative mt-5 rounded-2xl bg-brand-black p-4 text-white">
+              {caps && !caps.payouts ? (<>
+                <p className="font-display font-extrabold">Repasses aguardando configuração</p>
+                <p className="mt-1 text-sm text-white/70">
+                  Seu saldo de <b className="text-brand-yellow">{money(wallet?.available_cents)}</b> fica guardado aqui e cai na sua chave Pix
+                  assim que a equipe GO ativar os repasses. Nada se perde.
+                </p>
+              </>) : (<>
+                <p className="font-display font-extrabold">Repasse semanal via Pix</p>
+                <p className="mt-1 text-sm text-white/70">
+                  O saldo de <b className="text-brand-yellow">{money(wallet?.available_cents)}</b> é transferido automaticamente
+                  para a sua chave Pix no ciclo semanal. Acompanhe em Repasses, abaixo.
+                </p>
+              </>)}
+            </div>
+          )}
+          {panel === 'pix' && (
+            <div className="relative mt-5 rounded-2xl bg-brand-black p-4 text-white">
+              <p className="font-display font-extrabold">Sua chave Pix</p>
+              <p className="mt-1 text-sm text-white/70">
+                {courier?.pix_key
+                  ? <>CPF <b className="text-brand-yellow">{maskPixCpf(courier.pix_key)}</b>{courier.pix_holder_name ? <> · {courier.pix_holder_name}</> : null}. É para ela que seus repasses são enviados.</>
+                  : 'Ainda não cadastrada. Complete seu cadastro para receber os repasses.'}
+              </p>
+              <Link to="/entregador/perfil" className="mt-3 inline-block rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-white">
+                Ver no perfil / solicitar alteração
+              </Link>
+            </div>
+          )}
+        </section>
+
+        {/* Resumo rápido */}
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {darkStat('Entregas na semana', weekCount, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
+          {darkStat('Entregas no mês', monthCount, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
+          {darkStat('Online hoje', fmtDuration(today?.online_seconds ?? 0), <Clock className="h-3.5 w-3.5 text-brand-orange" />)}
+          {darkStat('Avaliação', 'Em breve', <Star className="h-3.5 w-3.5 text-brand-orange" />)}
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-5">
+          {/* Gráfico */}
+          <section className="rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-extrabold">Ganhos por dia</h2>
+              <div className="flex gap-1 rounded-full bg-white/10 p-1">
+                {([['7d', '7 dias'], ['30d', '30 dias'], ['12w', '12 sem.']] as [Range, string][]).map(([v, label]) => (
+                  <button key={v} type="button" onClick={() => setRange(v)}
+                    className={cn('rounded-full px-3 py-1.5 text-xs font-bold transition', range === v ? 'bg-go-gradient text-white' : 'text-white/60')}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="h-48 md:h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chart}>
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" tick={{ fill: 'rgba(255,255,255,0.55)' }} />
+                  <Tooltip formatter={(v: number) => (hidden ? 'R$ ••••' : brl(Math.round(v * 100)))} cursor={{ fill: 'rgba(255,96,0,0.10)' }}
+                    contentStyle={{ background: '#1c1c1c', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 14, color: '#fff' }} />
+                  <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                    {chart.map((_, i) => <Cell key={i} fill={i === chart.length - 1 ? '#FFC000' : '#FF5A00'} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          {/* Transações recentes / extrato */}
+          <section ref={extratoRef} className="scroll-mt-5 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-2">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-extrabold">{showAll ? 'Extrato' : 'Transações recentes'}</h2>
+              {txs.length > RECENT && (
+                <button type="button" onClick={() => setShowAll(!showAll)} className="text-sm font-bold text-brand-orange">
+                  {showAll ? 'Ver menos' : 'Ver todas'}
+                </button>
+              )}
+            </div>
+            {loading ? <Skeleton className="h-40" /> : txs.length === 0 ? (
+              <EmptyState art="estrela" title="Sem movimentações" text="Seus ganhos aparecem aqui após cada entrega." />
+            ) : (
+              <ul className="divide-y divide-white/[0.06]">
+                {visibleTxs.map((t) => {
+                  const k = KIND[t.kind] ?? { label: t.kind, sign: 0 as const };
+                  const place = [t.store_name, t.dropoff_district].filter(Boolean).join(' → ');
+                  return (
+                    <li key={t.id} className="flex items-center gap-3 py-3">
+                      <span className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-full',
+                        k.sign >= 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-brand-orange/15 text-brand-orange')}>
+                        {k.sign >= 0 ? <ArrowDownLeft className="h-5 w-5" /> : <ArrowUpRight className="h-5 w-5" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-bold">{place || k.label}</span>
+                        <span className="block truncate text-xs text-white/50">
+                          {[place ? k.label : t.description, t.delivery_code, dateTime(t.created_at)].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                      <span className={cn('shrink-0 font-display font-extrabold', k.sign > 0 ? 'text-emerald-400' : k.sign < 0 ? 'text-brand-orange' : 'text-white')}>
+                        {hidden ? '••••' : `${k.sign < 0 ? '−' : k.sign > 0 ? '+' : ''}${brl(t.amount_cents)}`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        {/* Repasses */}
+        <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+          <h2 className="mb-2 font-display text-lg font-extrabold">Repasses</h2>
+          {payouts.length === 0 ? (
+            <p className="text-sm text-white/50">
+              Nenhum repasse realizado ainda.{caps && !caps.payouts ? ' Os repasses automáticos estão aguardando configuração da equipe GO.' : ''}
+            </p>
+          ) : (
+            <ul className="divide-y divide-white/[0.06] lg:grid lg:grid-cols-2 lg:gap-x-8">
+              {payouts.map((p) => (
+                <li key={p.id} className="flex items-center gap-3 py-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-brand-yellow"><Landmark className="h-5 w-5" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold">
+                      {new Date(p.period_start + 'T12:00').toLocaleDateString('pt-BR')} a {new Date(p.period_end + 'T12:00').toLocaleDateString('pt-BR')}
+                    </span>
+                    <Badge tone={p.status === 'done' ? 'green' : p.status === 'failed' ? 'red' : 'yellow'}>
+                      {{ done: 'Pago', failed: 'Falhou', processing: 'Processando', scheduled: 'Agendado' }[p.status] ?? p.status}
+                    </Badge>
+                  </span>
+                  <span className="shrink-0 font-display font-extrabold">{hidden ? '••••' : brl(p.amount_cents)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </Page>
-      <BottomNav items={courierNav} />
+      <BottomNav items={courierNav} action={courierAction} />
     </div>
   );
 }

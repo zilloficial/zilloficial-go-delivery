@@ -198,10 +198,12 @@ export function courierRoutes(app: FastifyInstance): void {
     return tx(req.user!.id, async (db) => {
       const wallet = await one(db, 'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1', [req.user!.id]);
       const transactions = await query(db,
-        `select id, kind, amount_cents, created_at, description, available_at, released_at, delivery_id
-         from public.financial_transactions
-         where courier_id = $1 and kind in ('courier_earning','earning_release','payout','payout_reversal')
-         order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]);
+        `select t.id, t.kind, t.amount_cents, t.created_at, t.description, t.available_at, t.released_at, t.delivery_id,
+                d.code as delivery_code, d.pickup_name as store_name, d.dropoff_district, d.dropoff_city
+         from public.financial_transactions t
+         left join public.deliveries d on d.id = t.delivery_id
+         where t.courier_id = $1 and t.kind in ('courier_earning','earning_release','payout','payout_reversal')
+         order by t.created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]);
       const payouts = await query(db,
         'select * from public.payouts where courier_id = $1 order by created_at desc limit 50', [req.user!.id]);
       return { wallet, transactions, payouts };
