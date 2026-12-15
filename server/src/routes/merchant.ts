@@ -119,9 +119,11 @@ export function merchantRoutes(app: FastifyInstance): void {
     return { count: row?.count ?? 0 };
   });
 
-  // Entregadores próximos para a tela do lojista: só online com localização
-  // recente, posição APROXIMADA (grade de ~100 m), primeiro nome e status.
-  // Offline entra só na contagem, sem posição.
+  // Entregadores próximos para a tela do lojista: online com localização
+  // recente e OFFLINE na última localização conhecida (marcador vermelho),
+  // sempre posição APROXIMADA (grade de ~100 m), primeiro nome, status e
+  // horário da última posição. Offline não recebe chamados (dispatch exige
+  // is_online + localização recente + assinatura elegível).
   app.get('/merchant/couriers-near', { preHandler: requireAuth('merchant') }, async (req) => {
     const q = req.query as Record<string, string | undefined>;
     const lat = Number(q.lat);
@@ -135,15 +137,22 @@ export function merchantRoutes(app: FastifyInstance): void {
         `select c.id, split_part(p.full_name, ' ', 1) as first_name, p.avatar_path,
            round(l.lat::numeric, 3)::float8 as lat, round(l.lng::numeric, 3)::float8 as lng,
            public.haversine_m(l.lat, l.lng, $1, $2)::int as distance_m,
-           exists (select 1 from public.deliveries d where d.courier_id = c.id
-             and public.is_active_status(d.status)) as busy
+           c.is_online,
+           case when c.is_online then 'online' else 'offline' end as status,
+           l.recorded_at as last_location_at,
+           l.recorded_at as last_seen_at,
+           l.recorded_at,
+           case when c.is_online then exists (
+             select 1 from public.deliveries d where d.courier_id = c.id
+               and public.is_active_status(d.status)) else false end as busy
          from public.couriers c
          join public.profiles p on p.id = c.id
          join public.courier_locations l on l.courier_id = c.id
-         where c.approval_status = 'approved' and c.is_online
-           and l.recorded_at > now() - make_interval(secs => public.setting_int('courier_location_max_age_s', 120))
+         where c.approval_status = 'approved' and p.deleted_at is null
            and public.haversine_m(l.lat, l.lng, $1, $2) <= 10000
-         order by distance_m limit 50`, [lat, lng]);
+           and (not c.is_online
+             or l.recorded_at > now() - make_interval(secs => public.setting_int('courier_location_max_age_s', 120)))
+         order by c.is_online desc, distance_m limit 100`, [lat, lng]);
       const off = await one<{ count: number }>(db,
         `select count(*)::int as count from public.couriers
          where approval_status = 'approved' and not is_online`);
@@ -155,15 +164,17 @@ export function merchantRoutes(app: FastifyInstance): void {
   app.get('/merchant/credits', { preHandler: requireAuth('merchant') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     return tx(req.user!.id, async (db) => {
-      const wallet = await one<{ balance_cents: number }>(db,
-        'select balance_cents from public.merchant_credit_wallets where merchant_id = $1', [req.user!.id]);
+      const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+        'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1', [req.user!.id]);
       const transactions = await query(db,
         `select t.id, t.kind, t.amount_cents, t.balance_after_cents, t.description, t.delivery_id, d.code as delivery_code, t.created_at
            from public.merchant_credit_transactions t
            left join public.deliveries d on d.id = t.delivery_id
           where t.merchant_id = $1 order by t.created_at desc limit $2 offset $3`,
         [req.user!.id, limit, offset]);
-      return { balance_cents: Number(wallet?.balance_cents ?? 0), transactions };
+      const balance = Number(wallet?.balance_cents ?? 0);
+      const reserved = Number(wallet?.reserved_cents ?? 0);
+      return { balance_cents: balance, reserved_cents: reserved, available_cents: balance - reserved, transactions };
     });
   });
 

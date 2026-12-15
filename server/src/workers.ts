@@ -2,6 +2,7 @@ import { asaas, centsToValue } from './asaas';
 import { asaasConfigured, env } from './config';
 import { one, query, tx } from './db';
 import { processRefunds } from './refunds';
+import { runAutoRenewals, sweepSubscriptionNotifications } from './subscription';
 
 /**
  * Workers internos (substituem pg_cron + Edge Function cron-jobs):
@@ -92,5 +93,11 @@ export function startWorkers(log: (msg: string) => void): void {
   job('payouts', 60 * 60_000, async () => {
     await runPayouts(log);
   });
-  log('workers internos ativos (dispatch 5s, limpeza 10min, estornos 5min, repasses 1h)');
+  // Assinatura do entregador: avisos 7/3/1 dias, vencimento/vencida
+  // (sem duplicar), bloqueio de vencida e renovação automática.
+  job('subscriptions', 10 * 60_000, async () => {
+    await tx(null, (db) => sweepSubscriptionNotifications(db));
+    await runAutoRenewals(log);
+  });
+  log('workers internos ativos (dispatch 5s, limpeza 10min, estornos 5min, repasses 1h, assinaturas 10min)');
 }

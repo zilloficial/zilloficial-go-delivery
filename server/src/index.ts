@@ -15,6 +15,7 @@ import { deliveryRoutes } from './routes/deliveries';
 import { eventRoutes } from './routes/events';
 import { fileRoutes } from './routes/files';
 import { merchantRoutes } from './routes/merchant';
+import { monetizationRoutes } from './routes/monetization';
 import { publicRoutes } from './routes/public';
 import { releaseRoutes } from './routes/releases';
 import { webhookRoutes } from './routes/webhooks';
@@ -77,6 +78,7 @@ async function main(): Promise<void> {
   authRoutes(app);
   accountRoutes(app);
   merchantRoutes(app);
+  monetizationRoutes(app);
   courierRoutes(app);
   deliveryRoutes(app);
   webhookRoutes(app);

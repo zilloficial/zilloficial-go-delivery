@@ -22,7 +22,7 @@ export function Terms() {
       </Section>
       <Section title="3. Preços e pagamentos">
         <p>O valor de cada entrega é calculado pela distância real da rota e exibido antes da confirmação. A busca por entregador começa somente após a confirmação do pagamento pelo provedor.</p>
-        <p>A plataforma retém uma comissão sobre cada entrega; o entregador vê o valor líquido antes de aceitar. Os repasses são feitos via Pix conforme as regras de liquidação.</p>
+        <p>O cadastro do entregador é gratuito; para receber chamados de corridas é necessária assinatura ativa (ou período gratuito vigente), paga via Pix ou cartão conforme o valor vigente exibido no app. Não há comissão por corrida: o entregador recebe o valor integral (100%) de cada entrega. O lojista não paga mensalidade e pode usar créditos do app, com taxa de serviço de recarga exibida antes do pagamento quando aplicável. Os repasses são feitos via Pix conforme as regras de liquidação.</p>
       </Section>
       <Section title="4. Cancelamentos">
         <p>O lojista pode cancelar antes da coleta; pagamentos já confirmados são estornados. Após a coleta, ocorrências seguem o fluxo de devolução ao estabelecimento.</p>

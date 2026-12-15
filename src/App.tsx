@@ -37,6 +37,7 @@ const CourierDelivery = lazyRetry(() => import('@/pages/courier/CourierDelivery'
 const CourierDeliveries = lazyRetry(() => import('@/pages/courier/CourierDeliveries'));
 const CourierEarnings = lazyRetry(() => import('@/pages/courier/CourierEarnings'));
 const CourierProfile = lazyRetry(() => import('@/pages/courier/CourierProfile'));
+const CourierSubscription = lazyRetry(() => import('@/pages/courier/CourierSubscription'));
 const Notifications = lazyRetry(() => import('@/pages/shared/Notifications'));
 const AdminLayout = lazyRetry(() => import('@/pages/admin/AdminLayout'));
 const AdminDashboard = lazyRetry(() => import('@/pages/admin/AdminDashboard'));
@@ -52,6 +53,7 @@ const AdminPricing = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m
 const AdminSettings = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
 const AdminDynamics = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminDynamics })));
 const AdminChallenges = lazyRetry(() => import('@/pages/admin/AdminChallenges').then((m) => ({ default: m.AdminChallenges })));
+const AdminMonetization = lazyRetry(() => import('@/pages/admin/AdminMonetization'));
 const AdminTeam = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
 const AdminAudit = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
 const RequirePerm = lazyRetry(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
@@ -100,6 +102,7 @@ function AppRoutes() {
           <Route path="/entregador/entregas" element={<CourierDeliveries />} />
           <Route path="/entregador/ganhos" element={<CourierEarnings />} />
           <Route path="/entregador/perfil" element={<CourierProfile />} />
+          <Route path="/entregador/assinatura" element={<CourierSubscription />} />
           <Route path="/entregador/notificacoes" element={<Notifications />} />
         </Route>
         <Route path="/admin/primeiro-acesso" element={<AdminFirstAccess />} />
@@ -120,6 +123,7 @@ function AppRoutes() {
             <Route path="/admin/versao" element={<RequireSuperAdmin><AdminRelease /></RequireSuperAdmin>} />
             <Route path="/admin/dinamica" element={<RequireSuperAdmin><AdminDynamics /></RequireSuperAdmin>} />
             <Route path="/admin/desafios" element={<RequireSuperAdmin><AdminChallenges /></RequireSuperAdmin>} />
+            <Route path="/admin/monetizacao" element={<RequireSuperAdmin><AdminMonetization /></RequireSuperAdmin>} />
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />

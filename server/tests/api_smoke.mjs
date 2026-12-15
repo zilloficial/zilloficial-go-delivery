@@ -13,6 +13,18 @@ async function call(method, path, body, token, form) {
   const data = await res.json().catch(() => ({}));
   return { status: res.status, data };
 }
+const WEBHOOK_TOKEN = process.env.WEBHOOK_TOKEN ?? 'teste-webhook';
+// Webhook do gateway simulado (ambiente de teste: GO_TEST_PAYMENTS=1 +
+// ASAAS_WEBHOOK_TOKEN no servidor). Evento único por chamada.
+let webhookSeq = 0;
+async function webhook(event, payment) {
+  const res = await fetch(API + '/webhooks/asaas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'asaas-access-token': WEBHOOK_TOKEN },
+    body: JSON.stringify({ id: `evt-teste-${++webhookSeq}`, event, payment }),
+  });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+}
 function ok(cond, msg, extra) {
   if (cond) console.log(`ok - ${msg}`);
   else { failures++; console.log(`FALHOU - ${msg}`, extra ? JSON.stringify(extra) : ''); }
@@ -370,6 +382,581 @@ r = await call('POST', `/deliveries/${busyDeliveryId}/cancel`, { reason: 'Fim do
 ok(r.status === 200, 'chamada do teste cancelada com estorno', r);
 
 
+// ---- monetização etapa 1: assinatura, bloqueio e notificações
+// Padrão: modelo atual (comissão) preservado, novo modelo pronto p/ ativar.
+r = await call('GET', '/monetization/public');
+ok(r.data.model === 'commission' && r.data.subscription?.enabled === false
+  && r.data.subscription?.price_cents === 9990 && r.data.subscription?.trial_enabled === true
+  && r.data.subscription?.trial_days === 30,
+  'público: modelo comissão vigente, mensalidade R$ 99,90 pronta (desligada), grátis padrão 30 dias', r.data);
+r = await call('GET', '/pricing');
+ok(r.data.pricing?.platform_fee_bps === 1500 && r.data.courier_subscription?.enabled === false,
+  '/pricing preserva a comissão atual de 15% (sem zeramento forçado)', r.data.pricing);
+r = await call('GET', '/admin/monetization/config', undefined, ops);
+ok(r.status === 403, 'equipe (não superadmin) não vê a configuração de monetização', r);
+r = await call('GET', '/admin/monetization/config', undefined, sa);
+ok(r.data.model === 'commission' && r.data.toggles?.commission === true
+  && r.data.toggles?.subscriptions === false && r.data.commission_bps === 1500
+  && r.data.has_previous === false,
+  'config admin: comissão ligada, mensalidade desligada, sem versão anterior', r.data);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 } }, shop2);
+ok(r.data.quote.platform_fee_cents === Math.floor((r.data.quote.total_cents * 1500 + 5000) / 10000)
+  && r.data.quote.courier_payout_cents === r.data.quote.total_cents - r.data.quote.platform_fee_cents,
+  'modelo comissão: cotação retém 15% e o entregador recebe 85%', r.data.quote);
+r = await call('GET', '/courier/me/subscription', undefined, moto2);
+ok(r.data.required === false && r.data.blocked === false && r.data.price_cents === 9990
+  && Array.isArray(r.data.payments),
+  'antes da ativação, assinatura não é exigida de ninguém', r.data);
+r = await call('POST', '/courier/me/subscription/pay', { method: 'pix' }, moto2);
+ok(r.status === 409 && r.data.error === 'subscription_not_required',
+  'pagar mensalidade com modelo comissão é recusado (nada cobrado)', r);
+
+// Ativação deliberada do modelo GO pelo Super Admin.
+r = await call('PUT', '/admin/monetization/config', { model: 'go', reason: 'Ativação do modelo GO (teste)' }, sa);
+ok(r.status === 200 && r.data.model === 'go' && r.data.toggles?.subscriptions === true
+  && r.data.toggles?.commission === false && r.data.toggles?.recharge_fee === true
+  && r.data.activated_couriers >= 2,
+  'ativar GO: mensalidade + taxa de recarga, zero comissão; já aprovados ganham o grátis', r.data);
+r = await call('GET', '/monetization/public');
+ok(r.data.model === 'go' && r.data.subscription?.enabled === true && r.data.commission_bps === 0,
+  'público reflete o modelo GO ativo', r.data);
+r = await call('GET', '/courier/me/subscription', undefined, moto2);
+const subTrial = r.data;
+ok(subTrial.status === 'trial' && subTrial.trial === true && subTrial.blocked === false
+  && subTrial.days_remaining >= 29 && subTrial.days_remaining <= 30
+  && new Date(subTrial.trial_ends_at) > new Date(Date.now() + 29 * 86400e3),
+  'já aprovado ganha o período grátis na ativação, sem retroativo', subTrial);
+r = await call('GET', '/notifications', undefined, moto2);
+ok((r.data.notifications ?? []).filter((n) => n.type === 'subscription_trial_started').length === 1,
+  'notificação de início do período grátis (uma vez)', r.data.notifications?.map((n) => n.type));
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 } }, shop2);
+ok(r.data.quote.platform_fee_cents === 0 && r.data.quote.courier_payout_cents === r.data.quote.total_cents,
+  'modelo GO: cotação com 100% do frete para o entregador', r.data.quote);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto3);
+ok(r.status === 200, 'no período grátis o entregador fica online', r);
+await call('POST', '/courier/me/online', { online: false }, moto3);
+
+// Período grátis configurável: 7 dias para o próximo aprovado.
+r = await call('PUT', '/admin/monetization/config', { trial_days: 7, reason: 'Grátis de 7 dias (teste)' }, sa);
+ok(r.status === 200 && r.data.trial_days === 7, 'admin configura o período grátis (7 dias)', r.data);
+r = await call('PUT', '/admin/monetization/config', { trial_days: 0 }, sa);
+ok(r.status === 400, 'período grátis de 0 dias é recusado (mínimo 1)', r);
+r = await call('POST', '/auth/signup', { email: 'moto5@teste.dev', password: 'moto12345',
+  metadata: { role: 'courier', full_name: 'Rui Entregador', cpf: '12345678909' } });
+ok(r.status === 201, 'novo entregador se cadastra (grátis)', r);
+const moto5 = r.data.access_token; const moto5Id = r.data.user.id;
+r = await call('GET', '/courier/me/subscription', undefined, moto5);
+ok(r.data.status === 'pending_approval' && r.data.blocked === false,
+  'antes da aprovação não cria assinatura nem consome o grátis', r.data);
+await call('PUT', '/courier/me/payout-info', { key_type: 'cpf', key: '12345678909', holder: 'Rui Entregador' }, moto5);
+await call('POST', `/admin/couriers/${moto5Id}/documents/cnh/replace`, undefined, sa, docForm());
+await call('POST', `/admin/couriers/${moto5Id}/decision`, { status: 'approved' }, sa);
+r = await call('GET', '/courier/me/subscription', undefined, moto5);
+ok(r.data.status === 'trial' && r.data.days_remaining >= 6 && r.data.days_remaining <= 7,
+  'aprovado ganha exatamente os 7 dias configurados', r.data);
+await call('PUT', '/admin/monetization/config', { trial_days: 30, reason: 'Volta ao padrão de 30 dias' }, sa);
+
+// Pagamento da mensalidade via Pix (gateway de teste) + webhook.
+r = await call('POST', '/courier/me/subscription/pay', { method: 'pix' }, moto2);
+ok(r.status === 200 && r.data.status === 'pending' && r.data.amount_cents === 9990
+  && r.data.pix_copy_paste && r.data.provider_payment_id,
+  'cobrança Pix da mensalidade criada pendente (sem creditar antes da confirmação)', r.data);
+const subPay = r.data;
+r = await webhook('PAYMENT_CONFIRMED', { id: subPay.provider_payment_id, value: 99.90, netValue: 98.91, transactionReceiptUrl: 'https://teste.local/recibo' });
+ok(r.status === 200 && r.data.ok === true, 'webhook confirma o pagamento da mensalidade', r);
+r = await call('GET', '/courier/me/subscription', undefined, moto2);
+ok(r.data.status === 'active' && r.data.blocked === false
+  && new Date(r.data.next_due_at) > new Date(subTrial.trial_ends_at)
+  && r.data.payments?.filter((p) => p.status === 'confirmed').length === 1
+  && r.data.payments?.[0]?.receipt_url === 'https://teste.local/recibo',
+  'pagamento confirmado estende o período sem perder o grátis', r.data);
+r = await webhook('PAYMENT_CONFIRMED', { id: subPay.provider_payment_id, value: 99.90, netValue: 98.91 });
+ok(r.status === 200, 'webhook duplicado é aceito sem duplicar', r);
+r = await call('GET', '/courier/me/subscription', undefined, moto2);
+ok(r.data.payments?.filter((p) => p.status === 'confirmed').length === 1,
+  'webhook duplicado não estende o período duas vezes', r.data.payments);
+r = await call('GET', '/notifications', undefined, moto2);
+ok((r.data.notifications ?? []).filter((n) => n.type.startsWith('subscription_')
+  && n.type.includes('payment') || n.type === 'subscription_renewed').length === 1,
+  'notificação de pagamento aprovado/renovação sem duplicar',
+  r.data.notifications?.map((n) => n.type));
+r = await call('POST', '/courier/me/subscription/cancel-auto-renew', {}, moto2);
+ok(r.status === 200 && r.data.auto_renew === false && r.data.blocked === false,
+  'cancelar renovação automática mantém o período vigente', r.data);
+
+// Sem período grátis: aprovado nasce aguardando pagamento e bloqueado.
+await call('PUT', '/admin/monetization/config', { trial_enabled: false, reason: 'Sem grátis (teste)' }, sa);
+r = await call('POST', '/auth/signup', { email: 'moto4@teste.dev', password: 'moto12345',
+  metadata: { role: 'courier', full_name: 'Paulo Entregador', cpf: '39053344705' } });
+ok(r.status === 201, 'entregador se cadastra com grátis desligado', r);
+const moto4 = r.data.access_token; const moto4Id = r.data.user.id;
+await call('PUT', '/courier/me/payout-info', { key_type: 'cpf', key: '39053344705', holder: 'Paulo Entregador' }, moto4);
+await call('POST', `/admin/couriers/${moto4Id}/documents/cnh/replace`, undefined, sa, docForm());
+await call('POST', `/admin/couriers/${moto4Id}/decision`, { status: 'approved' }, sa);
+r = await call('GET', '/courier/me/subscription', undefined, moto4);
+ok(r.data.status === 'awaiting_payment' && r.data.blocked === true && !!r.data.block_message,
+  'sem grátis: aprovado aguarda pagamento e está bloqueado para chamados', r.data);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto4);
+ok(r.status === 402 && r.data.error === 'subscription_expired',
+  'bloqueado não fica online (402)', r);
+r = await call('POST', '/courier/me/online', { online: false }, moto4);
+ok(r.status === 200, 'ficar offline é sempre permitido', r);
+r = await call('GET', '/courier/me/earnings', undefined, moto4);
+ok(r.status === 200, 'bloqueado mantém acesso ao saldo/histórico', r);
+// Pagamento recusado não desbloqueia; aprovado desbloqueia sozinho.
+r = await call('POST', '/courier/me/subscription/pay', { method: 'credit_card' }, moto4);
+const refusedPay = r.data;
+ok(r.status === 200 && refusedPay.status === 'pending' && refusedPay.invoice_url,
+  'cobrança de cartão criada pendente', refusedPay);
+await webhook('PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', { id: refusedPay.provider_payment_id, value: 99.90 });
+r = await call('GET', '/courier/me/subscription', undefined, moto4);
+ok(r.data.blocked === true && r.data.payments?.some((p) => p.status === 'failed'),
+  'pagamento recusado mantém o bloqueio', r.data);
+r = await call('POST', '/courier/me/subscription/pay', { method: 'pix' }, moto4);
+const okPay = r.data;
+await webhook('PAYMENT_RECEIVED', { id: okPay.provider_payment_id, value: 99.90, netValue: 98.91 });
+r = await call('GET', '/courier/me/subscription', undefined, moto4);
+ok(r.data.status === 'active' && r.data.blocked === false && r.data.days_remaining >= 27,
+  'pagamento aprovado desbloqueia automaticamente', r.data);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto4);
+ok(r.status === 200, 'regularizado volta a ficar online', r);
+await call('POST', '/courier/me/online', { online: false }, moto4);
+await call('PUT', '/admin/monetization/config', { trial_enabled: true, reason: 'Grátis religado (teste)' }, sa);
+
+
+// ---- monetização etapa 2: pacotes, recarga, reserva e processamento
+r = await call('GET', '/monetization/public');
+const pkgs = r.data.recharge?.packages ?? [];
+const pkgBy = (name) => pkgs.find((p) => p.name === name);
+ok(pkgs.length === 6 && pkgBy('GO START')?.credits_cents === 5000 && pkgBy('GO START')?.fee_cents === 500
+  && pkgBy('GO START')?.total_cents === 5500
+  && pkgBy('GO PRO')?.total_cents === 53500 && pkgBy('GO PRO')?.badge === 'Mais recomendado'
+  && pkgBy('GO ENTERPRISE')?.total_cents === 210000 && pkgBy('GO ENTERPRISE')?.badge === 'Menor taxa',
+  'pacotes GO: 50/55, 500/535 (Mais recomendado), 2000/2100 (Menor taxa)', pkgs);
+ok((r.data.recharge?.tiers ?? []).length === 6
+  && r.data.recharge.tiers[0].min_cents === 2000 && r.data.recharge.tiers[0].fee_bps === 1000
+  && r.data.recharge.tiers[5].min_cents === 200000 && r.data.recharge.tiers[5].max_cents === null
+  && r.data.recharge.tiers[5].fee_bps === 500,
+  'faixas personalizadas: 20-99,99 a 10% até 2000+ a 5%', r.data.recharge?.tiers);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+const opt0 = r.data;
+ok(opt0.balance_cents > 0 && opt0.reserved_cents > 0
+  && opt0.available_cents === opt0.balance_cents - opt0.reserved_cents && opt0.last_recharge === null,
+  'opções do lojista: saldo, reservado (corrida em andamento) e disponível', opt0);
+r = await call('POST', '/merchant/recharge', { credits_cents: 1999, method: 'pix' }, shop2);
+ok(r.status === 422 && r.data.error === 'recharge_below_minimum',
+  'personalizada abaixo do mínimo de R$ 20 é recusada', r);
+// Expirada não credita
+r = await call('POST', '/merchant/recharge', { credits_cents: 2000, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 1000 && r.data.fee_cents === 200 && r.data.total_cents === 2200 && r.data.status === 'pending',
+  'personalizada R$ 20: taxa 10%, total R$ 22, pendente', r.data);
+await webhook('PAYMENT_OVERDUE', { id: r.data.provider_payment_id, value: 22 });
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === opt0.balance_cents, 'recarga expirada não credita', r.data);
+// Pacote START 50/55: só credita após confirmação; duplicado não duplica
+r = await call('POST', '/merchant/recharge', { package_id: pkgBy('GO START').id, method: 'pix' }, shop2);
+const recStart = r.data;
+ok(recStart.credits_cents === 5000 && recStart.fee_cents === 500 && recStart.total_cents === 5500
+  && recStart.status === 'pending' && recStart.pix_copy_paste,
+  'recarga GO START pendente: R$ 50 de créditos + R$ 5 de taxa = R$ 55', recStart);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === opt0.balance_cents, 'antes da confirmação nenhum crédito entra', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: recStart.provider_payment_id, value: 55, netValue: 54.01, transactionReceiptUrl: 'https://teste.local/recarga' });
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === opt0.balance_cents + 5000 && r.data.last_recharge?.status === 'confirmed',
+  'confirmação credita R$ 50 (taxa não vira crédito)', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: recStart.provider_payment_id, value: 55, netValue: 54.01 });
+r = await call('GET', '/merchant/recharge/history', undefined, shop2);
+const histStart = (r.data.items ?? []).find((i) => i.id === recStart.recharge_id);
+ok(histStart?.status === 'confirmed' && histStart.gateway_fee_cents === 99
+  && histStart.net_revenue_cents === 401 && histStart.fee_bps === 1000,
+  'histórico separa total/créditos/taxa/tarifa do gateway/receita líquida', histStart);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === opt0.balance_cents + 5000, 'webhook duplicado não credita duas vezes', r.data);
+// Personalizada 500/535 (7%) e 2000/2100 (5%)
+for (const [credits, fee, total] of [[50000, 3500, 53500], [200000, 10000, 210000]]) {
+  r = await call('POST', '/merchant/recharge', { credits_cents: credits, method: 'pix' }, shop2);
+  ok(r.data.fee_cents === fee && r.data.total_cents === total,
+    `personalizada ${credits / 100}: taxa ${fee / 100}, total ${total / 100}`, r.data);
+  await webhook('PAYMENT_RECEIVED', { id: r.data.provider_payment_id, value: total / 100, netValue: total / 100 });
+}
+// Limites de faixa
+r = await call('POST', '/merchant/recharge', { credits_cents: 9999, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 1000 && r.data.fee_cents === 1000, 'faixa: R$ 99,99 paga 10%', r.data);
+r = await call('POST', '/merchant/recharge', { credits_cents: 10000, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 900 && r.data.fee_cents === 900, 'faixa: R$ 100 paga 9%', r.data);
+r = await call('POST', '/merchant/recharge', { credits_cents: 24999, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 900, 'faixa: R$ 249,99 paga 9%', r.data);
+r = await call('POST', '/merchant/recharge', { credits_cents: 25000, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 800, 'faixa: R$ 250 paga 8%', r.data);
+// Recusada não credita
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+const balBeforeRefused = r.data.balance_cents;
+r = await call('POST', '/merchant/recharge', { package_id: pkgBy('GO BASIC').id, method: 'credit_card' }, shop2);
+await webhook('PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', { id: r.data.provider_payment_id, value: 109 });
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === balBeforeRefused && r.data.last_recharge?.status === 'failed',
+  'recarga recusada não credita', r.data.last_recharge);
+// Estorno e chargeback retiram os créditos
+for (const [event, status] of [['PAYMENT_REFUNDED', 'refunded'], ['PAYMENT_CHARGEBACK_REQUESTED', 'chargeback']]) {
+  r = await call('POST', '/merchant/recharge', { credits_cents: 2000, method: 'pix' }, shop2);
+  const rec = r.data;
+  await webhook('PAYMENT_CONFIRMED', { id: rec.provider_payment_id, value: 22, netValue: 22 });
+  r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+  const balCredited = r.data.balance_cents;
+  await webhook(event, { id: rec.provider_payment_id, value: 22 });
+  r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+  ok(r.data.balance_cents === balCredited - 2000 && r.data.last_recharge?.status === status,
+    `${status}: créditos retirados do saldo`, r.data.last_recharge);
+}
+// Taxa especial por lojista
+r = await call('PUT', `/admin/monetization/merchants/${shopId}/fee`, { fee_bps: 300, reason: 'Taxa especial (teste)' }, sa);
+ok(r.status === 200, 'admin define taxa especial do lojista', r);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.special_fee_bps === 300 && r.data.packages.every((p) => p.fee_bps === 300),
+  'taxa especial vale nos pacotes do lojista', r.data.special_fee_bps);
+r = await call('POST', '/merchant/recharge', { credits_cents: 10000, method: 'pix' }, shop2);
+ok(r.data.fee_bps === 300 && r.data.fee_cents === 300, 'taxa especial vale na personalizada', r.data);
+await call('PUT', `/admin/monetization/merchants/${shopId}/fee`, { fee_bps: null }, sa);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.special_fee_bps === null, 'taxa especial removida volta ao padrão', r.data.special_fee_bps);
+// Cupom sobre a taxa (toggle)
+await call('PUT', '/admin/monetization/config', { coupons_enabled: true, reason: 'Cupons (teste)' }, sa);
+r = await call('POST', '/admin/monetization/coupons', { code: 'GO10', discount_bps: 1000, max_uses: 5 }, sa);
+ok(r.status === 201, 'admin cria cupom de 10% sobre a taxa', r.data);
+r = await call('POST', '/merchant/recharge', { credits_cents: 10000, method: 'pix', coupon_code: 'GO10' }, shop2);
+ok(r.data.fee_cents === 810 && r.data.discount_cents === 90 && r.data.total_cents === 10810,
+  'cupom desconta a taxa (900 - 90 = 810)', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: r.data.provider_payment_id, value: 108.10, netValue: 108.10 });
+await call('PUT', '/admin/monetization/config', { coupons_enabled: false, reason: 'Cupons desligados' }, sa);
+r = await call('POST', '/merchant/recharge', { credits_cents: 10000, method: 'pix', coupon_code: 'GO10' }, shop2);
+ok(r.status === 422 && r.data.error === 'coupons_disabled', 'cupom com toggle desligado é recusado', r);
+// CRUD de pacotes e faixas
+r = await call('POST', '/admin/monetization/packages',
+  { name: 'GO TESTE', credits_cents: 30000, fee_bps: 750, badge: 'Novo', sort: 7 }, sa);
+ok(r.status === 201 && r.data.id, 'admin cria pacote', r.data);
+const tempPkgId = r.data.id;
+r = await call('PUT', `/admin/monetization/packages/${tempPkgId}`,
+  { name: 'GO TESTE', credits_cents: 30000, fee_bps: 700, badge: null, sort: 7 }, sa);
+ok(r.status === 200 && r.data.fee_bps === 700, 'admin edita a taxa do pacote', r.data);
+r = await call('DELETE', `/admin/monetization/packages/${tempPkgId}`, undefined, sa);
+ok(r.status === 200 && r.data.archived === true, 'admin arquiva o pacote', r.data);
+r = await call('GET', '/monetization/public');
+ok(!(r.data.recharge?.packages ?? []).some((p) => p.id === tempPkgId),
+  'pacote arquivado some da vitrine', r.data.recharge?.packages?.length);
+r = await call('PUT', '/admin/monetization/tiers',
+  { tiers: [{ min_cents: 2000, max_cents: 10000, fee_bps: 1000 }, { min_cents: 5000, max_cents: null, fee_bps: 500 }] }, sa);
+ok(r.status === 400, 'faixas sobrepostas são recusadas', r);
+r = await call('GET', '/admin/monetization/tiers', undefined, sa);
+ok((r.data.tiers ?? []).length === 6, 'faixas originais preservadas após recusa', r.data.tiers);
+
+// Reserva: criar reserva, cancelar libera, concluir debita (100% entregador)
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+const optBefore = r.data;
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const reserveQuote = r.data.quote;
+r = await call('POST', '/deliveries', deliveryBody(reserveQuote.id, 'app_credits'), shop2);
+ok(r.status === 201 && r.data.reserved_cents === optBefore.reserved_cents + reserveQuote.total_cents
+  && r.data.total_balance_cents === optBefore.balance_cents
+  && r.data.available_cents === optBefore.available_cents - reserveQuote.total_cents,
+  'chamada com créditos RESERVA o valor (saldo total igual, disponível cai)', r.data);
+const reserveDeliveryId = r.data.delivery_id;
+r = await call('POST', `/deliveries/${reserveDeliveryId}/cancel`, { reason: 'Teste de liberação' }, shop2);
+ok(r.status === 200 && r.data.refund === 'credits', 'cancelar sem cobrança libera a reserva', r);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === optBefore.balance_cents && r.data.reserved_cents === optBefore.reserved_cents,
+  'reserva liberada: saldo e reservado voltam ao anterior', r.data);
+// Conclusão debita definitivo e paga 100% ao entregador (modelo GO)
+await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto3);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const doneQuote = r.data.quote;
+r = await call('POST', '/deliveries', deliveryBody(doneQuote.id, 'app_credits'), shop2);
+const doneDeliveryId = r.data.delivery_id;
+let doneOffer = null;
+for (let i = 0; i < 15 && !doneOffer; i++) {
+  r = await call('GET', '/courier/offers', undefined, moto3);
+  doneOffer = r.data.offers?.find((o) => o.delivery_id === doneDeliveryId);
+  if (!doneOffer) await new Promise((res) => setTimeout(res, 1000));
+}
+ok(!!doneOffer && doneOffer.payout_cents === doneQuote.total_cents,
+  'oferta no modelo GO paga 100% do frete', doneOffer);
+await call('POST', `/courier/offers/${doneOffer.offer_id}/accept`, undefined, moto3);
+await call('POST', `/deliveries/${doneDeliveryId}/advance`, { to: 'arrived_pickup' }, moto3);
+await call('POST', `/deliveries/${doneDeliveryId}/advance`, { to: 'picked_up' }, moto3);
+await call('POST', `/deliveries/${doneDeliveryId}/advance`, { to: 'arrived_dropoff' }, moto3);
+r = await call('POST', `/deliveries/${doneDeliveryId}/confirm`, undefined, moto3);
+ok(r.status === 200 && r.data.confirmed === true, 'entrega concluída pelo entregador', r);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === optBefore.balance_cents - doneQuote.total_cents
+  && r.data.reserved_cents === optBefore.reserved_cents,
+  'conclusão debita definitivo da reserva', r.data);
+r = await call('GET', '/courier/me/earnings', undefined, moto3);
+ok((r.data.transactions ?? []).some((t) => t.kind === 'courier_earning' && t.amount_cents === doneQuote.total_cents),
+  'entregador recebeu 100% do frete', r.data.transactions);
+await call('POST', '/courier/me/online', { online: false }, moto3);
+// Simultâneas: mesmo saldo não paga duas corridas
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const simQuoteA = r.data.quote;
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const simQuoteB = r.data.quote;
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+const simOpt = r.data;
+const simDebit = simOpt.available_cents - simQuoteA.total_cents;
+if (simDebit > 0) await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: -simDebit }, sa);
+const [sim1, sim2] = await Promise.all([
+  call('POST', '/deliveries', deliveryBody(simQuoteA.id, 'app_credits'), shop2),
+  call('POST', '/deliveries', deliveryBody(simQuoteB.id, 'app_credits'), shop2),
+]);
+const simOk = [sim1, sim2].filter((x) => x.status === 201);
+const simFail = [sim1, sim2].filter((x) => x.status === 422 && x.data.error === 'insufficient_credits');
+ok(simOk.length === 1 && simFail.length === 1,
+  'duas chamadas simultâneas com saldo para uma: só uma reserva', { sim1: sim1.status, sim2: sim2.status });
+if (simOk[0]) await call('POST', `/deliveries/${simOk[0].data.delivery_id}/cancel`, { reason: 'Fim do teste simultâneo' }, shop2);
+if (simDebit > 0) await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: simDebit }, sa);
+
+
+
+// ---- monetização etapa 3: painel, dashboard e ações nas assinaturas
+r = await call('GET', '/admin/monetization/dashboard', undefined, ops);
+ok(r.status === 403, 'dashboard é só do Super Admin', r.status);
+r = await call('GET', '/admin/monetization/subscriptions', undefined, ops);
+ok(r.status === 403, 'assinaturas do painel são só do Super Admin', r.status);
+r = await call('GET', '/admin/monetization/dashboard', undefined, sa);
+const dash = r.data;
+ok(dash.revenue_total_cents === dash.subscription_revenue_cents
+    + dash.recharge_fee_revenue_cents + dash.commission_revenue_cents,
+  'dashboard: receita total = mensalidades + taxas de recarga + comissão', dash);
+ok(dash.subscription_revenue_cents >= 19980 && dash.recharge_fee_revenue_cents >= 14000
+  && dash.credits_sold_cents >= 261000 && dash.merchant_balance_cents > 0
+  && dash.mrr_cents >= 19980 && dash.active_subscriptions >= 2
+  && dash.trial_subscriptions >= 2 && dash.deliveries >= 1
+  && dash.average_ticket_cents > 0 && dash.recharges_count >= 4,
+  'dashboard: indicadores das etapas anteriores aparecem', dash);
+ok(Array.isArray(dash.series) && dash.series.length === 30
+  && dash.series.some((d) => d.revenue_cents > 0)
+  && (dash.revenue_by_source ?? []).length === 3
+  && (dash.recharges_by_package ?? []).some((p) => p.package_name === 'GO START'),
+  'dashboard: séries diárias, receita por fonte e pacotes vendidos',
+  { series: dash.series?.length, byPackage: dash.recharges_by_package });
+r = await call('GET', `/admin/monetization/dashboard?courier_id=${moto5Id}`, undefined, sa);
+ok(r.data.subscription_revenue_cents === 0 && r.data.recharge_fee_revenue_cents === 0,
+  'dashboard filtrado por entregador sem pagamentos zera as receitas dele', r.data);
+r = await call('GET', '/admin/monetization/subscriptions', undefined, sa);
+const subRows = r.data.items ?? [];
+const rowOf = (id) => subRows.find((x) => x.courier_id === id);
+ok(subRows.length >= 4 && ['active', 'near_due'].includes(rowOf(moto4Id)?.status)
+  && rowOf(moto5Id)?.status === 'trial' && rowOf(moto5Id)?.price_cents === 9990,
+  'painel lista assinaturas com status derivado', subRows.map((x) => [x.courier_name, x.status]));
+// Desconto, dias grátis, isenção, suspensão, cancelamento e reativação
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'discount', discount_bps: 1000, reason: 'Desconto de teste' }, sa);
+ok(r.status === 200 && r.data.subscription.amount_due_cents === 8991,
+  'admin aplica 10% de desconto na mensalidade', r.data.subscription?.amount_due_cents);
+await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'discount', discount_bps: 0, reason: 'Remove desconto de teste' }, sa);
+const moto5TrialEndBefore = rowOf(moto5Id).trial_ends_at;
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'grant_days', days: 10, reason: 'Dias grátis de teste' }, sa);
+ok(r.status === 200 && r.data.item.trial_ends_at > moto5TrialEndBefore,
+  'admin concede dias grátis e o período estende', r.data.item);
+r = await call('POST', `/admin/monetization/subscriptions/${moto3Id}/action`,
+  { action: 'exempt_temporary', days: 15, reason: 'Isenção de teste' }, sa);
+ok(r.status === 200 && r.data.subscription.status === 'exempt',
+  'admin isenta temporariamente', r.data.subscription?.status);
+r = await call('POST', `/admin/monetization/subscriptions/${moto3Id}/action`,
+  { action: 'reactivate', reason: 'Fim da isenção de teste' }, sa);
+ok(r.status === 200 && r.data.subscription.status === 'trial',
+  'reativar volta ao período gratuito vigente', r.data.subscription?.status);
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'suspend', reason: 'Suspensão de teste' }, sa);
+ok(r.status === 200 && r.data.subscription.status === 'suspended' && r.data.subscription.blocked,
+  'admin suspende e bloqueia chamados', r.data.subscription?.status);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto5);
+ok(r.status === 402, 'suspenso não fica online', r);
+await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'reactivate', reason: 'Fim da suspensão de teste' }, sa);
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'cancel', reason: 'Cancelamento de teste' }, sa);
+ok(r.status === 200 && r.data.subscription.status === 'cancelled',
+  'admin cancela a assinatura', r.data.subscription?.status);
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'reactivate', reason: 'Reativação de teste' }, sa);
+ok(r.status === 200 && r.data.subscription.status === 'trial',
+  'reativar após cancelar volta ao grátis vigente', r.data.subscription?.status);
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'grant_days', days: 5 }, sa);
+ok(r.status === 400, 'ação sem motivo é recusada', r.status);
+// Cobrança pelo admin confirma pelo webhook e estende o período
+r = await call('POST', `/admin/monetization/subscriptions/${moto5Id}/action`,
+  { action: 'charge', method: 'pix', reason: 'Cobrança de teste' }, sa);
+ok(r.status === 200 && r.data.status === 'pending' && r.data.amount_cents === 9990,
+  'admin gera cobrança da mensalidade', r.data);
+await webhook('PAYMENT_CONFIRMED', { id: r.data.provider_payment_id, value: 99.90, netValue: 99.90 });
+r = await call('GET', '/courier/me/subscription', undefined, moto5);
+ok(r.data.paid_until && r.data.paid_until > r.data.trial_ends_at,
+  'pagamento da cobrança estende além do grátis (sem perder o grátis)', r.data);
+// Vencida: ajuste negativo, mensagem exata, bloqueio e inadimplência
+r = await call('POST', `/admin/monetization/subscriptions/${moto4Id}/action`,
+  { action: 'grant_days', days: -40, reason: 'Ajuste para teste de vencimento' }, sa);
+ok(r.status === 200 && r.data.subscription.status === 'expired' && r.data.subscription.blocked
+  && r.data.subscription.block_message
+    === 'Sua assinatura está vencida. Regularize sua mensalidade para voltar a receber entregas.',
+  'vencida bloqueia com a mensagem exata', r.data.subscription);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto4);
+ok(r.status === 402
+  && r.data.message === 'Sua assinatura está vencida. Regularize sua mensalidade para voltar a receber entregas.',
+  'vencida não fica online (backend)', r);
+r = await call('GET', '/admin/monetization/delinquency', undefined, sa);
+ok((r.data.items ?? []).some((i) => i.courier_id === moto4Id && i.amount_cents === 9990
+    && i.days_overdue >= 5) && r.data.total_cents >= 9990,
+  'inadimplência lista a vencida com valor e dias de atraso', r.data.items);
+r = await call('POST', `/admin/monetization/subscriptions/${moto4Id}/action`,
+  { action: 'grant_days', days: 40, reason: 'Regularização de teste' }, sa);
+ok(r.status === 200 && ['active', 'near_due'].includes(r.data.subscription.status)
+  && !r.data.subscription.blocked,
+  'regularizar desbloqueia automaticamente', r.data.subscription?.status);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto4);
+ok(r.status === 200, 'desbloqueado volta a ficar online', r.status);
+await call('POST', '/courier/me/online', { online: false }, moto4);
+// Transações, receitas, auditoria e exportação
+r = await call('GET', '/admin/monetization/transactions', undefined, sa);
+ok((r.data.items ?? []).some((i) => i.kind === 'subscription')
+  && (r.data.items ?? []).some((i) => i.kind === 'recharge'),
+  'transações unem mensalidades e recargas', (r.data.items ?? []).length);
+r = await call('GET', '/admin/monetization/revenues', undefined, sa);
+ok(r.data.total_cents > 0
+  && r.data.total_cents === (r.data.items ?? []).reduce((a, i) => a + i.amount_cents, 0),
+  'receitas somam mensalidade + taxa de recarga + comissão', r.data.total_cents);
+r = await call('GET', '/admin/monetization/audit', undefined, sa);
+ok((r.data.items ?? []).some((i) => i.action === 'monetization.subscription_action' && i.reason)
+  && (r.data.items ?? []).some((i) => i.changes && (i.changes.before || i.changes.after)),
+  'auditoria registra ação, motivo e antes/depois', (r.data.items ?? []).length);
+{
+  const res = await fetch(`${API}/admin/monetization/export.csv`,
+    { headers: { Authorization: `Bearer ${sa}` } });
+  const text = await res.text();
+  ok(res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/csv')
+    && text.includes('valor_centavos') && text.includes('recharge'),
+    'exportação CSV das transações filtradas', res.headers.get('content-type'));
+}
+
+
+
+// ---- monetização etapa 4: seletor de modelo e restaurar anterior
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+const balBeforeModels = { balance: r.data.balance_cents, reserved: r.data.reserved_cents };
+r = await call('GET', '/courier/me/subscription', undefined, moto4);
+const moto4PaidUntil = r.data.paid_until;
+r = await call('GET', '/admin/monetization/config', undefined, sa);
+ok(r.data.model === 'go' && r.data.has_previous === true && r.data.previous,
+  'config atual é o modelo GO e há modelo anterior guardado', r.data.model);
+r = await call('POST', '/admin/monetization/restore-previous', { reason: 'Teste' }, ops);
+ok(r.status === 403, 'restaurar é só do Super Admin', r.status);
+r = await call('POST', '/admin/monetization/restore-previous', {}, sa);
+ok(r.status === 400, 'restaurar sem motivo é recusado', r.status);
+// Modelo 1: comissão (funcionamento anterior, sem mensalidade)
+r = await call('PUT', '/admin/monetization/config',
+  { model: 'commission', reason: 'Voltar à comissão (teste)' }, sa);
+ok(r.status === 200 && r.data.model === 'commission'
+  && r.data.toggles.subscriptions === false && r.data.toggles.commission === true
+  && r.data.toggles.recharge_fee === false,
+  'seletor: modelo comissão aplica o preset', r.data.toggles);
+r = await call('GET', '/monetization/public');
+ok(r.data.model === 'commission' && r.data.subscription.enabled === false,
+  'público reflete o modelo comissão', r.data.model);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+ok(r.data.quote.platform_fee_cents > 0
+  && r.data.quote.courier_payout_cents === r.data.quote.total_cents - r.data.quote.platform_fee_cents,
+  'comissão volta a sair do frete na cotação', r.data.quote);
+r = await call('GET', '/courier/me/subscription', undefined, moto4);
+ok(r.data.blocked === false && r.data.eligible === true,
+  'sem mensalidade ninguém fica bloqueado', r.data.status);
+// Modelo 3: híbrido (assinatura + comissão + taxa de recarga)
+r = await call('PUT', '/admin/monetization/config',
+  { model: 'hybrid', reason: 'Modelo híbrido (teste)' }, sa);
+ok(r.data.model === 'hybrid' && r.data.toggles.subscriptions === true
+  && r.data.toggles.commission === true && r.data.toggles.recharge_fee === true,
+  'seletor: modelo híbrido liga tudo', r.data.toggles);
+// Modelo 2: só assinatura (zero comissão, sem taxa de recarga)
+r = await call('PUT', '/admin/monetization/config',
+  { model: 'subscription', reason: 'Modelo assinatura (teste)' }, sa);
+ok(r.data.model === 'subscription' && r.data.toggles.commission === false
+  && r.data.toggles.recharge_fee === false,
+  'seletor: modelo assinatura desliga comissão e taxa', r.data.toggles);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+ok(r.data.quote.platform_fee_cents === 0
+  && r.data.quote.courier_payout_cents === r.data.quote.total_cents,
+  'modelo assinatura: 100% do frete ao entregador', r.data.quote);
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.fee_enabled === false && r.data.packages.every((p) => p.fee_cents === 0),
+  'sem taxa de recarga os pacotes vão sem taxa', r.data.fee_enabled);
+// Restaurar anterior volta ao híbrido; restaurar de novo desfaz
+r = await call('POST', '/admin/monetization/restore-previous',
+  { reason: 'Restaurar híbrido (teste)' }, sa);
+ok(r.status === 200 && r.data.model === 'hybrid' && r.data.restored === true,
+  'restaurar anterior volta ao modelo híbrido', r.data.model);
+r = await call('POST', '/admin/monetization/restore-previous',
+  { reason: 'Desfazer restauração (teste)' }, sa);
+ok(r.status === 200 && r.data.model === 'subscription',
+  'restaurar de novo desfaz a restauração', r.data.model);
+// Volta ao modelo GO para o restante do smoke
+r = await call('PUT', '/admin/monetization/config',
+  { model: 'go', reason: 'Modelo GO (teste)' }, sa);
+ok(r.data.model === 'go' && r.data.toggles.subscriptions === true
+  && r.data.toggles.commission === false && r.data.toggles.recharge_fee === true,
+  'seletor: modelo GO (mensalidade + taxa, zero comissão)', r.data.toggles);
+// Toggles individuais vencem o preset
+r = await call('PUT', '/admin/monetization/config',
+  { toggles: { bonuses: false }, reason: 'Bonificações desligadas (teste)' }, sa);
+ok(r.data.model === 'go' && r.data.toggles.bonuses === false,
+  'toggle individual sem trocar o modelo', r.data.toggles);
+await call('PUT', '/admin/monetization/config',
+  { toggles: { bonuses: true }, reason: 'Bonificações religadas' }, sa);
+// Saldos e assinaturas pagas intactos nas trocas/restaurações
+r = await call('GET', '/merchant/recharge/options', undefined, shop2);
+ok(r.data.balance_cents === balBeforeModels.balance
+  && r.data.reserved_cents === balBeforeModels.reserved,
+  'trocas de modelo não tocam saldo nem reserva do lojista', r.data);
+r = await call('GET', '/courier/me/subscription', undefined, moto4);
+ok(r.data.paid_until === moto4PaidUntil,
+  'trocas de modelo não tocam assinatura paga', r.data.paid_until);
+r = await call('GET', '/admin/monetization/audit', undefined, sa);
+ok((r.data.items ?? []).some((i) => i.action === 'monetization.config_restore'
+    && i.reason === 'Restaurar híbrido (teste)'),
+  'auditoria registra a restauração com motivo', (r.data.items ?? []).length);
+
+
+
+// ---- etapa 5: motoboy offline na última posição (marcador vermelho)
+await call('POST', '/courier/me/online', { online: true, lat: -12.5461, lng: -55.7123, accuracy: 10 }, moto3);
+await call('POST', '/courier/me/online', { online: false }, moto3);
+r = await call('GET', '/merchant/couriers-near?lat=-12.545&lng=-55.711', undefined, shop2);
+const nearMoto3 = (r.data.couriers ?? []).find((c) => c.id === moto3Id);
+ok(!!nearMoto3 && nearMoto3.status === 'offline' && nearMoto3.is_online === false
+  && nearMoto3.busy === false && nearMoto3.lat === -12.546 && nearMoto3.lng === -55.712
+  && !!nearMoto3.last_location_at && r.data.offline_count >= 1,
+  'lojista vê offline na última posição aproximada (~100 m) com horário', nearMoto3);
+ok(!!nearMoto3 && !('email' in nearMoto3) && !('phone' in nearMoto3) && !('cpf' in nearMoto3),
+  'mapa do lojista não expõe dados além de nome/avatar/status/posição', nearMoto3);
+r = await call('GET', '/admin/online-couriers', undefined, sa);
+const adminMoto3 = (r.data.couriers ?? []).find((c) => c.courier_id === moto3Id);
+ok(!!adminMoto3 && adminMoto3.status === 'offline' && adminMoto3.is_online === false
+  && adminMoto3.lat === -12.546 && adminMoto3.lng === -55.712
+  && !!adminMoto3.last_location_at
+  && (r.data.offline_couriers ?? []).some((c) => c.courier_id === moto3Id),
+  'admin vê offline na última posição aproximada com horário', adminMoto3);
+// Offline não recebe chamado
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const offlineQuote = r.data.quote;
+r = await call('POST', '/deliveries', deliveryBody(offlineQuote.id, 'app_credits'), shop2);
+const offlineDeliveryId = r.data.delivery_id;
+await new Promise((res) => setTimeout(res, 2500));
+r = await call('GET', '/courier/offers', undefined, moto3);
+ok(!(r.data.offers ?? []).some((o) => o.delivery_id === offlineDeliveryId),
+  'offline não recebe chamado', r.data.offers);
+await call('POST', `/deliveries/${offlineDeliveryId}/cancel`, { reason: 'Fim do teste offline' }, shop2);
+
+
 // ---- publicação de versão
 r = await call('GET', '/app-version');
 ok(r.status === 200 && r.data.version === '1.0.0' && r.data.seq === 0, 'versão publicada inicial é 1.0.0, sequência 0', r);
@@ -455,6 +1042,7 @@ ok(!!r.data.challenges?.find((c) => c.id === manualId)?.completed_at, 'desafio m
 r = await call('GET', '/courier/me/earnings', undefined, moto2);
 ok((r.data.transactions ?? []).filter((t) => t.kind === 'challenge_bonus').length === 1,
   'benefício manual não credita dinheiro', r.data.transactions?.filter((t) => t.kind === 'challenge_bonus'));
+
 
 // ---- assinatura de push (web-push/VAPID): grava, atualiza e remove
 // Sem VAPID no ambiente, o servidor gera o par uma vez e guarda no banco:

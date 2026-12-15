@@ -39,12 +39,34 @@ function StepItem({ n, title, text }: { n: number; title: string; text: string }
 export default function Landing() {
   const ready = useFeatureReleased('1.2.0');
   const [tariff, setTariff] = useState<Tariff | null>(null);
+  // Mensalidade e dias grátis do entregador vêm de /monetization/public
+  // (configuráveis pelo admin: período grátis de 1 dia até quantos ele
+  // decidir). Antes da resposta, não promete dias grátis.
+  const [courierSub, setCourierSub] = useState({ cents: 9990, trial_enabled: false, trial_days: 0, recharge_fee: false });
   useEffect(() => {
     if (!isConfigured) return;
-    apiGet<Tariff | { pricing: Tariff }>('/pricing', { auth: false })
-      .then((data) => setTariff((data as { pricing?: Tariff }).pricing ?? (data as Tariff)))
+    apiGet<{ pricing: Tariff }>('/pricing', { auth: false })
+      .then((data) => setTariff(data.pricing ?? null))
+      .catch(() => undefined);
+    apiGet<{
+      subscription: { enabled: boolean; price_cents: number; trial_enabled: boolean; trial_days: number };
+      recharge: { fee_enabled: boolean };
+    }>('/monetization/public', { auth: false })
+      .then((data) => {
+        if (data.subscription) {
+          setCourierSub({
+            cents: data.subscription.price_cents,
+            trial_enabled: data.subscription.trial_enabled,
+            trial_days: data.subscription.trial_days,
+            recharge_fee: !!data.recharge?.fee_enabled,
+          });
+        }
+      })
       .catch(() => undefined);
   }, []);
+  const monthly = brl(courierSub.cents);
+  const trialText = courierSub.trial_enabled && courierSub.trial_days > 0
+    ? ` Experimente ${courierSub.trial_days} dias grátis!` : '';
 
   return (
     <div id="top" className="min-h-dvh bg-white">
@@ -80,7 +102,7 @@ export default function Landing() {
               Você vende.<br /><span className="text-gradient">A gente entrega.</span>
             </h1>
             <p className="mt-5 max-w-md text-lg text-white/70">
-              A GO Delivery conecta seu estabelecimento a motoboys disponíveis na região em segundos. Sem mensalidade, sem complicação: chamou, chegou.
+              A GO Delivery conecta seu estabelecimento a motoboys disponíveis na região em segundos. Lojista sem mensalidade, sem complicação: chamou, chegou.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link to="/cadastro/lojista"><Button size="lg" block className="sm:w-auto"><Store className="h-5 w-5" />Sou lojista</Button></Link>
@@ -151,7 +173,9 @@ export default function Landing() {
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Sua loja com entrega própria, sem frota própria</h2>
             <p className="mt-4 text-brand-muted">Restaurantes, farmácias, lojas, escritórios: qualquer estabelecimento pode chamar um motoboy quando precisar e pagar só pelo que usar.</p>
             <ul className="mt-6 space-y-3 text-sm">
-              {['Endereço da loja salvo como ponto de coleta', 'Várias entregas acontecendo ao mesmo tempo', 'Pagamento por Pix, cartão ou créditos do app', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
+              {['Endereço da loja salvo como ponto de coleta', 'Várias entregas acontecendo ao mesmo tempo', courierSub.recharge_fee
+                ? 'Pagamento por Pix, cartão ou créditos — recarga com taxa de serviço transparente, menor quanto maior o valor'
+                : 'Pagamento por Pix, cartão ou créditos do app', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
                 <li key={t} className="flex items-center gap-2.5"><BadgeCheck className="h-5 w-5 text-brand-orange" />{t}</li>
               ))}
             </ul>
@@ -180,15 +204,20 @@ export default function Landing() {
         <div className="mx-auto grid max-w-6xl gap-12 px-5 md:grid-cols-2">
           <motion.div {...fade}>
             <p className="text-sm font-bold uppercase tracking-wider text-brand-yellow">Para entregadores</p>
-            <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Fique online quando quiser e ganhe por entrega</h2>
-            <p className="mt-4 text-white/65">Você vê quanto vai receber antes de aceitar. O ganho fica disponível no seu saldo assim que você finaliza a entrega.</p>
+            <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você entrega. Você ganha. 100% é seu!</h2>
+            <p className="mt-4 text-lg text-white/80">
+              No GO Delivery, você recebe o valor integral de cada entrega. O cadastro é gratuito;
+              para receber chamados de corridas, a assinatura é de apenas {monthly} por mês — faça
+              quantas entregas quiser, sem pagar comissão por corrida.{trialText}
+            </p>
+            <p className="mt-3 text-white/65">Você vê quanto vai receber antes de aceitar. O ganho fica disponível no seu saldo assim que você finaliza a entrega.</p>
             <Link to="/cadastro/entregador"><Button size="lg" className="mt-8">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
             <motion.div {...fade} className="mt-10 hidden md:block"><Mascot art="corrida" className="h-64" /></motion.div>
           </motion.div>
           <div className="space-y-6">
             <StepItem n={1} title="Cadastre-se e envie seus documentos" text="CNH, documento da moto e uma selfie. Seus dados ficam em ambiente privado." />
-            <StepItem n={2} title="Aguarde a verificação" text="Após a aprovação você já pode ficar online." />
-            <StepItem n={3} title="Aceite entregas perto de você" text="Valor líquido, distância e rota aparecem antes do aceite." />
+            <StepItem n={2} title="Aguarde a verificação" text="Cadastro gratuito. Após a aprovação, com a assinatura ativa (ou no período grátis), você já pode ficar online e receber chamados." />
+            <StepItem n={3} title="Aceite entregas perto de você" text="Valor integral do frete, distância e rota aparecem antes do aceite — sem comissão por corrida." />
             <StepItem n={4} title="Ganho no saldo na hora" text="Finalizou, o valor já aparece no seu saldo, com extrato detalhado de cada entrega." />
           </div>
         </div>
@@ -209,7 +238,7 @@ export default function Landing() {
             <>
               <Price label="Tarifa mínima" value={brl(tariff.base_fare_cents)} note={`até ${(tariff.included_distance_m / 1000).toLocaleString('pt-BR')} km`} />
               <Price label="Km adicional" value={brl(tariff.per_km_cents)} note="por quilômetro" />
-              <Price label="Mensalidade" value="R$ 0" note="sem fidelidade" />
+              <Price label="Mensalidade do lojista" value="R$ 0" note="sem fidelidade" />
             </>
           ) : (
             <p className="col-span-3 text-center text-sm text-brand-muted">A tabela de preços aparece aqui assim que o sistema estiver conectado.</p>
@@ -229,8 +258,10 @@ export default function Landing() {
           </motion.div>
           <Feature icon={<Clock className="h-6 w-6" />} title="Rápido" text="Busca por proximidade com raio progressivo: a chamada só toca para quem está disponível." />
           <Feature icon={<ShieldCheck className="h-6 w-6" />} title="Seguro" text="Foto do rosto legível, documentos verificados e dados protegidos." />
-          <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix, cartão ou créditos" text="Pague do jeito que preferir, inclusive com saldo de créditos do app." />
-          <Feature icon={<Wallet className="h-6 w-6" />} title="Sem mensalidade" text="Pague apenas pelas entregas feitas, pelo preço da rota real." />
+          <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix, cartão ou créditos" text={courierSub.recharge_fee
+            ? 'Pague do jeito que preferir. Nos créditos, a taxa de recarga é transparente e menor nas recargas maiores.'
+            : 'Pague do jeito que preferir, inclusive com saldo de créditos do app.'} />
+          <Feature icon={<Wallet className="h-6 w-6" />} title="Lojista sem mensalidade" text="Pague apenas pelas entregas feitas, pelo preço da rota real." />
           <motion.div {...fade} className="card flex h-full min-h-[13rem] flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:col-span-2">
             <Mascot art="estrela" className="h-36 shrink-0 sm:h-44" />
             <div className="min-w-0 flex-1">
@@ -259,10 +290,11 @@ export default function Landing() {
         </motion.div>
         <div className="mt-10 space-y-3">
           {[
-            ['Quanto custa chamar um motoboy?', 'O valor é calculado pela rota real das ruas: tarifa mínima até a distância incluída e um valor por quilômetro adicional. Você vê o preço exato antes de confirmar a chamada, sem mensalidade.'],
-            ['Como pago a entrega?', 'Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.'],
+            ['Quanto custa chamar um motoboy?', 'O valor é calculado pela rota real das ruas: tarifa mínima até a distância incluída e um valor por quilômetro adicional. Você vê o preço exato antes de confirmar a chamada, sem mensalidade para o lojista.'],
+            ['Como pago a entrega?', `Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.${courierSub.recharge_fee ? ' Na recarga de créditos há uma taxa de serviço transparente, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
             ['Posso mandar várias entregas na mesma rota?', 'Sim. Monte a rota com paradas 01, 02, 03 na ordem que o motoboy deve seguir, desenhando no mapa ou pelos endereços. O preço considera o trajeto completo.'],
             ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
+            ['Sou entregador. Quanto eu ganho por entrega?', `100% do frete é seu: você recebe o valor integral de cada entrega, sem comissão por corrida. O cadastro é gratuito; para receber chamados, a assinatura é de apenas ${monthly} por mês.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Experimente ${courierSub.trial_days} dias grátis!` : ''}`],
             ['Sou entregador. Quando recebo?', 'Assim que você finaliza a entrega, o ganho fica disponível no seu saldo, com extrato detalhado. Antes de aceitar, você vê valor, destino e paradas.'],
             ['Preciso instalar algum aplicativo?', 'Não precisa baixar de loja de aplicativos: a GO Delivery roda no navegador e pode ser instalada na tela inicial do celular, com notificações de chamados.'],
           ].map(([q, a]) => (

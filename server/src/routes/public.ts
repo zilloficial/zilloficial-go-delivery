@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { capabilities } from '../config';
 import { one, pool, query } from '../db';
 import { vapidPublicKey } from '../push';
+import { effectiveCommissionBps, getMonetizationConfig, modelName } from '../monetization';
 
 export function publicRoutes(app: FastifyInstance): void {
   app.get('/health', async (_req, reply) => {
@@ -31,7 +32,20 @@ export function publicRoutes(app: FastifyInstance): void {
       `select base_fare_cents, included_distance_m, per_km_cents, platform_fee_bps
        from public.pricing_settings where active`,
     );
-    return { pricing };
+    // Monetização vigente para a landing: comissão efetiva do modelo
+    // (preservada no modelo atual; 0 no assinatura/GO) e mensalidade
+    // com período grátis configurável pelo admin.
+    const cfg = await getMonetizationConfig(pool);
+    return {
+      pricing: pricing ? { ...pricing, platform_fee_bps: effectiveCommissionBps(cfg) } : pricing,
+      monetization_model: modelName(cfg.model),
+      courier_subscription: {
+        enabled: cfg.subscriptions_enabled,
+        cents: cfg.subscription_price_cents,
+        trial_enabled: cfg.trial_enabled,
+        trial_days: cfg.trial_days,
+      },
+    };
   });
 
 }

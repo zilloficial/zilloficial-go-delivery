@@ -9,25 +9,21 @@ import { useAuth } from '@/context/AuthProvider';
 import { useMerchant, useMerchantDeliveries } from '@/hooks/useMerchant';
 import { apiGet } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { brl, km } from '@/lib/format';
+import { brl, dateTime, km } from '@/lib/format';
+import { normalizeCourierMap, type CourierMapPoint } from '@/lib/courierMap';
 import { useSignedUrl } from '@/lib/storage';
 import RequestDeliverySheet from './RequestDeliverySheet';
 
-interface NearCourier {
-  id: string; first_name: string; avatar_path: string | null;
-  lat: number; lng: number; distance_m: number; busy: boolean;
-}
-
-function CourierAvatar({ c }: { c: NearCourier }) {
-  const url = useSignedUrl('avatars', c.avatar_path);
-  return <Avatar url={url} name={c.first_name} size={44} />;
+function CourierAvatar({ c }: { c: CourierMapPoint }) {
+  const url = useSignedUrl('avatars', c.avatarPath);
+  return <Avatar url={url} name={c.name} size={44} />;
 }
 
 export default function MerchantCouriers() {
   const { profile } = useAuth();
   const { merchant, address, loading } = useMerchant();
   const { rows: recent } = useMerchantDeliveries(undefined, 20);
-  const [couriers, setCouriers] = useState<NearCourier[]>([]);
+  const [couriers, setCouriers] = useState<CourierMapPoint[]>([]);
   const [offline, setOffline] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
@@ -56,29 +52,38 @@ export default function MerchantCouriers() {
   useEffect(() => {
     if (!address) return;
     let alive = true;
-    const tick = () => apiGet<{ couriers: NearCourier[]; offline_count: number }>(
+    const tick = () => apiGet<unknown>(
       `/merchant/couriers-near?lat=${address.lat}&lng=${address.lng}`)
-      .then((r) => { if (alive) { setCouriers(r.couriers); setOffline(r.offline_count); setErr(null); } })
+      .then((r) => {
+        if (!alive) return;
+        const data = normalizeCourierMap(r);
+        setCouriers(data.points); setOffline(data.offlineCount); setErr(null);
+      })
       .catch((e) => alive && setErr(errorMessage(e)));
     tick();
     const t = setInterval(tick, 10000);
     return () => { alive = false; clearInterval(t); };
   }, [address]);
 
-  const available = couriers.filter((c) => !c.busy);
-  const busy = couriers.filter((c) => c.busy);
+  const available = couriers.filter((c) => c.status === 'available');
+  const busy = couriers.filter((c) => c.status === 'busy');
+  const offlinePoints = couriers.filter((c) => c.status === 'offline');
   const ready = recent.find((d) => ['searching', 'no_courier'].includes(d.status));
   const markers: MapMarker[] = address ? [
     { id: 'store', kind: 'store', position: { lat: address.lat, lng: address.lng } },
     ...couriers.map((c) => ({
-      id: c.id, kind: c.busy ? 'courier-busy' as const : 'courier-available' as const,
+      id: c.id,
+      kind: c.status === 'offline' ? 'courier-offline' as const
+        : c.status === 'busy' ? 'courier-busy' as const : 'courier-available' as const,
       position: { lat: c.lat, lng: c.lng },
-      title: `${c.first_name} · ${c.busy ? 'Ocupado' : 'Disponível'} · a ${km(c.distance_m)} da loja`,
+      title: c.status === 'offline'
+        ? `${c.name} · Offline · última posição conhecida${c.lastSeenAt ? ` · atualizado ${dateTime(c.lastSeenAt)}` : ''}`
+        : `${c.name} · ${c.status === 'busy' ? 'Ocupado' : 'Disponível'}${c.distanceM != null ? ` · a ${km(c.distanceM)} da loja` : ''}`,
     })),
   ] : [];
 
   const callAll = () => { setPreferred(null); setPicking(false); setSheet(true); };
-  const callOne = (c: NearCourier) => { setPreferred({ id: c.id, name: c.first_name }); setPicking(false); setSheet(true); };
+  const callOne = (c: CourierMapPoint) => { setPreferred({ id: c.id, name: c.name }); setPicking(false); setSheet(true); };
 
   return (
     <div className="min-h-dvh bg-white">
@@ -106,6 +111,9 @@ export default function MerchantCouriers() {
           )}
           <div className="glass absolute left-3 top-3 space-y-1 rounded-2xl px-3 py-2 shadow-soft">
             <CourierLegend counts={{ available: available.length, busy: busy.length, offline }} />
+            {offline > offlinePoints.length && (
+              <p className="pl-9 text-[11px] text-brand-muted">{offlinePoints.length} com última posição no mapa</p>
+            )}
             <p className="flex items-center gap-2 text-xs font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-go-gradient text-white"><MapPin className="h-4 w-4" /></span> Sua loja</p>
           </div>
           <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Sair da tela cheia' : 'Ver entregadores em tela cheia'}
@@ -116,7 +124,7 @@ export default function MerchantCouriers() {
           {fullscreen && (
             <div className="absolute inset-x-3 bottom-3 safe-bottom mx-auto flex max-w-2xl items-center gap-3 rounded-[1.75rem] bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
               <div className="min-w-0 flex-1 px-2">
-                <p className="truncate font-display font-extrabold">{available.length} disponível{available.length === 1 ? '' : 'is'} · {busy.length} ocupado{busy.length === 1 ? '' : 's'}</p>
+                <p className="truncate font-display font-extrabold">{available.length} disponível{available.length === 1 ? '' : 'is'} · {busy.length} ocupado{busy.length === 1 ? '' : 's'} · {offline} offline</p>
                 <p className="truncate text-xs text-white/60">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza em tempo real</p>
               </div>
               <Button size="lg" className="h-12 shrink-0 rounded-2xl px-5" disabled={!address}
@@ -171,8 +179,8 @@ export default function MerchantCouriers() {
                   <button type="button" onClick={() => callOne(c)} className="flex w-full items-center gap-3 py-3 text-left">
                     <CourierAvatar c={c} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{c.first_name}</span>
-                      <span className="flex items-center gap-1 text-xs text-brand-muted"><MapPin className="h-3 w-3" /> a {km(c.distance_m)} da loja</span>
+                      <span className="block truncate font-semibold">{c.name}</span>
+                      <span className="flex items-center gap-1 text-xs text-brand-muted"><MapPin className="h-3 w-3" /> a {km(c.distanceM)} da loja</span>
                     </span>
                     <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600">Disponível</span>
                   </button>

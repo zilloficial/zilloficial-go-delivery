@@ -7,6 +7,7 @@ import { ApiError } from '../errors';
 import { fileUrl } from '../uploads';
 import { pagination, parseBody, uuidParam } from './helpers';
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
+import { assertCourierCanReceive, renewSubscriptionFromBalance, subscriptionView } from '../subscription';
 
 /** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
 async function assertEditable(db: Parameters<Parameters<typeof tx>[1]>[0], uid: string): Promise<void> {
@@ -29,7 +30,8 @@ export function courierRoutes(app: FastifyInstance): void {
       const active = await one(db,
         `select * from public.deliveries where courier_id = $1 and public.is_active_status(status)
          order by created_at desc limit 1`, [uid]);
-      return { profile, courier, vehicle, wallet, active_delivery: active };
+      const subscription = await subscriptionView(db, uid);
+      return { profile, courier, vehicle, wallet, active_delivery: active, subscription };
     });
   });
 
@@ -224,11 +226,24 @@ export function courierRoutes(app: FastifyInstance): void {
                 d.code as delivery_code, d.pickup_name as store_name, d.dropoff_district, d.dropoff_city
          from public.financial_transactions t
          left join public.deliveries d on d.id = t.delivery_id
-         where t.courier_id = $1 and t.kind in ('courier_earning','earning_release','payout','payout_reversal','challenge_bonus')
+         where t.courier_id = $1 and t.kind in ('courier_earning','earning_release','payout','payout_reversal','challenge_bonus','subscription_charge')
+           and (t.kind <> 'subscription_charge' or t.amount_cents < 0)
          order by t.created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]);
       const payouts = await query(db,
         'select * from public.payouts where courier_id = $1 order by created_at desc limit 50', [req.user!.id]);
       return { wallet, transactions, payouts };
+    });
+  });
+
+  // Mensalidade: GET/pay/cancel-auto-renew vivem em routes/monetization.ts
+  // (contrato). Renovação debitando do saldo da carteira (botão legado):
+  app.post('/courier/me/subscription/renew', { preHandler: requireAuth('courier') }, async (req) => {
+    return tx(req.user!.id, async (db) => {
+      const subscription = await renewSubscriptionFromBalance(db, req.user!.id);
+      const wallet = await one(db,
+        'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1',
+        [req.user!.id]);
+      return { subscription, wallet };
     });
   });
 
@@ -239,9 +254,15 @@ export function courierRoutes(app: FastifyInstance): void {
       lng: z.number().min(-180).max(180).optional(),
       accuracy: z.number().min(0).optional(),
     }), req);
-    const row = await tx(req.user!.id, (db) =>
-      one<{ result: { online: boolean } }>(db, 'select public.courier_set_online($1, $2, $3, $4) as result',
-        [b.online, b.lat ?? null, b.lng ?? null, b.accuracy ?? null]));
+    const row = await tx(req.user!.id, async (db) => {
+      if (b.online) {
+        // Cadastro grátis; receber chamados exige assinatura válida
+        // (quando o modelo exige). Vencida: mensagem exata do dono.
+        await assertCourierCanReceive(db, req.user!.id);
+      }
+      return one<{ result: { online: boolean } }>(db, 'select public.courier_set_online($1, $2, $3, $4) as result',
+        [b.online, b.lat ?? null, b.lng ?? null, b.accuracy ?? null]);
+    });
     return row?.result ?? { online: b.online };
   });
 
@@ -267,6 +288,7 @@ export function courierRoutes(app: FastifyInstance): void {
   app.post('/courier/offers/:id/accept', { preHandler: requireAuth('courier') }, async (req) => {
     const offerId = uuidParam(req);
     const row = await tx(req.user!.id, async db => {
+      await assertCourierCanReceive(db, req.user!.id);
       if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
         throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');
       return one<{ delivery_id: string }>(db, 'select public.accept_delivery_offer($1) as delivery_id', [offerId]);

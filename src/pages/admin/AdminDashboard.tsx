@@ -9,7 +9,8 @@ import { useZones } from '@/hooks/useZones';
 import { Skeleton } from '@/components/ui';
 import { apiGet } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { brl, STATUS_LABEL } from '@/lib/format';
+import { brl, dateTime, STATUS_LABEL } from '@/lib/format';
+import { normalizeCourierMap, type CourierMapData } from '@/lib/courierMap';
 import { useAuth } from '@/context/AuthProvider';
 import { useAdmin } from '@/hooks/useAdmin';
 
@@ -18,7 +19,6 @@ interface Dash {
   revenue_month: number; couriers_online: number; couriers_pending: number; couriers_total: number;
   merchants_total: number; refunds_pending: number; series: { day: string; deliveries: number; revenue: number }[];
 }
-interface Online { courier_id: string; full_name: string; lat: number; lng: number; recorded_at: string; busy: boolean }
 interface Recent { id: string; code: string; status: string; created_at: string; pickup_name: string; recipient_name: string; price_total_cents: number; courier_name: string | null }
 
 function Kpi({ icon, label, value, hint, to }: { icon: React.ReactNode; label: string; value: React.ReactNode; hint?: string; to?: string }) {
@@ -39,7 +39,7 @@ export default function AdminDashboard() {
   const { profile } = useAuth();
   const { can, info } = useAdmin();
   const [d, setD] = useState<Dash | null>(null);
-  const [online, setOnline] = useState<Online[]>([]);
+  const [mapData, setMapData] = useState<CourierMapData>({ points: [], available: [], busy: [], offline: [], offlineCount: 0 });
   const [recent, setRecent] = useState<Recent[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -49,23 +49,28 @@ export default function AdminDashboard() {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Cuiaba';
     const load = () => {
       apiGet<Dash>(`/admin/dashboard?tz=${encodeURIComponent(tz)}`).then(setD).catch((e) => setErr(errorMessage(e)));
-      if (can('couriers')) apiGet<{ couriers: Online[] }>('/admin/online-couriers').then((r) => setOnline(r.couriers)).catch(() => undefined);
+      if (can('couriers')) apiGet<unknown>('/admin/online-couriers').then((r) => setMapData(normalizeCourierMap(r))).catch(() => undefined);
       if (can('deliveries')) apiGet<{ deliveries: Recent[] }>('/admin/deliveries?limit=8').then((r) => setRecent(r.deliveries)).catch(() => undefined);
     };
     load();
     const t = setInterval(load, 30000);
-    // Mapa de motoboys online em tempo real, sem recarregar a página.
+    // Mapa de motoboys em tempo real (offline em vermelho, última posição), sem recarregar a página.
     const onlineTick = () => {
-      if (can('couriers')) apiGet<{ couriers: Online[] }>('/admin/online-couriers').then((r) => setOnline(r.couriers)).catch(() => undefined);
+      if (can('couriers')) apiGet<unknown>('/admin/online-couriers').then((r) => setMapData(normalizeCourierMap(r))).catch(() => undefined);
     };
     const tOnline = setInterval(onlineTick, 10000);
     return () => { clearInterval(t); clearInterval(tOnline); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const center = online[0] ? { lat: online[0].lat, lng: online[0].lng } : { lat: -12.545, lng: -55.711 };
-  const markers: MapMarker[] = online.map((o) => ({
-    id: o.courier_id, kind: o.busy ? 'courier-busy' : 'courier-available', position: { lat: o.lat, lng: o.lng },
-    title: `${o.full_name} · ${o.busy ? 'Ocupado' : 'Disponível'}`,
+  const online = [...mapData.available, ...mapData.busy];
+  const center = mapData.points[0] ? { lat: mapData.points[0].lat, lng: mapData.points[0].lng } : { lat: -12.545, lng: -55.711 };
+  const markers: MapMarker[] = mapData.points.map((o) => ({
+    id: o.id,
+    kind: o.status === 'offline' ? 'courier-offline' : o.status === 'busy' ? 'courier-busy' : 'courier-available',
+    position: { lat: o.lat, lng: o.lng },
+    title: o.status === 'offline'
+      ? `${o.name} · Offline · última posição conhecida${o.lastSeenAt ? ` · atualizado ${dateTime(o.lastSeenAt)}` : ''}`
+      : `${o.name} · ${o.status === 'busy' ? 'Ocupado' : 'Disponível'}`,
   }));
   const series = useMemo(() => (d?.series ?? []).map((s) => ({
     ...s, label: new Date(s.day + 'T12:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
@@ -177,13 +182,13 @@ export default function AdminDashboard() {
             {can('couriers') && (
               <section className="mt-4 overflow-hidden rounded-[1.75rem] bg-white shadow-soft ring-1 ring-black/5">
                 <div className="flex items-center justify-between p-5 pb-3">
-                  <h2 className="font-bold">Motoboys online agora</h2>
+                  <h2 className="font-bold">Motoboys no mapa</h2>
                   <span className="flex items-center gap-3">
                     <CourierLegend counts={{
-                      available: online.filter((o) => !o.busy).length,
-                      busy: online.filter((o) => o.busy).length,
-                      offline: Math.max(0, d.couriers_total - online.length),
-                    }} className="flex gap-4 space-y-0" />
+                      available: mapData.available.length,
+                      busy: mapData.busy.length,
+                      offline: mapData.offline.length ? mapData.offlineCount : Math.max(0, d.couriers_total - online.length),
+                    }} className="flex flex-wrap gap-4 space-y-0" />
                     <b className="text-brand-black">{online.length}</b>
                   </span>
                 </div>

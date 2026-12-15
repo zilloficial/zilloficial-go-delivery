@@ -22,11 +22,15 @@ describe('cálculo de frete', () => {
     expect(calculatePrice(3400, DEFAULT_PRICING).total_cents).toBe(1080);
   });
 
-  it('divide R$ 20,00 em R$ 17,00 para o motoboy e R$ 3,00 para a plataforma', () => {
+  it('sem comissão: R$ 20,00 de frete são 100% do entregador', () => {
     const p = calculatePrice(8000, DEFAULT_PRICING);
     expect(p.total_cents).toBe(2000);
-    expect(p.platform_fee_cents).toBe(300);
-    expect(p.courier_payout_cents).toBe(1700);
+    expect(p.platform_fee_cents).toBe(0);
+    expect(p.courier_payout_cents).toBe(2000);
+    // Mesmo se uma tarifa antiga trouxer comissão, ela é ignorada.
+    const legacy = calculatePrice(8000, { ...DEFAULT_PRICING, platform_fee_bps: 1500 });
+    expect(legacy.platform_fee_cents).toBe(0);
+    expect(legacy.courier_payout_cents).toBe(legacy.total_cents);
   });
 
   it('a soma das partes é sempre igual ao total', () => {
@@ -36,14 +40,13 @@ describe('cálculo de frete', () => {
     }
   });
 
-  it('comissão usa arredondamento half-up', () => {
-    expect(platformFee(1010, 1500)).toBe(152); // 151,5 → 152
-    expect(platformFee(1003, 1500)).toBe(150); // 150,45 → 150
+  it('taxa da plataforma é sempre zero', () => {
+    expect(platformFee(1010, 1500)).toBe(0);
+    expect(platformFee(1003)).toBe(0);
   });
 
   it('rejeita distância e configuração inválidas', () => {
     expect(() => calculatePrice(-1, DEFAULT_PRICING)).toThrow();
-    expect(() => calculatePrice(1000, { ...DEFAULT_PRICING, platform_fee_bps: 20000 })).toThrow();
     expect(() => calculatePrice(1000, { ...DEFAULT_PRICING, base_fare_cents: 0 })).toThrow();
   });
 });

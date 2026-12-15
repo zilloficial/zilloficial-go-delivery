@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Avatar, BottomNav, courierAction, courierNav, NotificationBell, Page } from '@/components/layout';
 import { fmtDuration } from './ui';
+import { SubscriptionCard } from './SubscriptionCard';
 import { EmptyState } from '@/components/brand';
 import { Badge, Skeleton } from '@/components/ui';
 import { apiGet } from '@/lib/api';
@@ -27,6 +28,7 @@ const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   courier_earning: { label: 'Ganho de entrega', sign: 1 }, earning_release: { label: 'Saldo liberado', sign: 0 },
   payout: { label: 'Repasse via Pix', sign: -1 }, payout_reversal: { label: 'Repasse devolvido', sign: 1 },
   challenge_bonus: { label: 'Bônus de desafio', sign: 1 },
+  subscription_charge: { label: 'Mensalidade GO Delivery', sign: -1 },
 };
 
 const HIDE_KEY = 'go-earnings-hidden';
@@ -62,12 +64,13 @@ export default function CourierEarnings() {
   const money = (cents: number | null | undefined) => (hidden ? 'R$ ••••' : brl(cents));
 
   useEffect(() => { fetchTodayStats().then(setToday); }, []);
-  useEffect(() => {
-    if (!profile) return;
-    apiGet<{ transactions: Tx[]; payouts: Payout[] }>('/courier/me/earnings')
+  const loadEarnings = () => {
+    if (!profile) return Promise.resolve();
+    return apiGet<{ transactions: Tx[]; payouts: Payout[] }>('/courier/me/earnings')
       .then((data) => { setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []); setLoading(false); })
       .catch(() => setLoading(false));
-  }, [profile]);
+  };
+  useEffect(() => { loadEarnings(); }, [profile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const earnings = txs.filter((t) => t.kind === 'courier_earning');
   const sumSince = (d: Date) => earnings.filter((t) => new Date(t.created_at) >= d).reduce((s, t) => s + t.amount_cents, 0);
@@ -206,6 +209,8 @@ export default function CourierEarnings() {
           {darkStat('Avaliação', 'Em breve', <Star className="h-3.5 w-3.5 text-brand-orange" />)}
         </div>
 
+        <div className="mt-4"><SubscriptionCard dark /></div>
+
         <div className="mt-4 grid gap-4 lg:grid-cols-5">
           {/* Gráfico */}
           <section className="rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-3">
@@ -264,7 +269,7 @@ export default function CourierEarnings() {
                         </span>
                       </span>
                       <span className={cn('shrink-0 font-display font-extrabold', k.sign > 0 ? 'text-emerald-400' : k.sign < 0 ? 'text-brand-orange' : 'text-white')}>
-                        {hidden ? '••••' : `${k.sign < 0 ? '−' : k.sign > 0 ? '+' : ''}${brl(t.amount_cents)}`}
+                        {hidden ? '••••' : `${k.sign < 0 ? '−' : k.sign > 0 ? '+' : ''}${brl(Math.abs(t.amount_cents))}`}
                       </span>
                     </li>
                   );

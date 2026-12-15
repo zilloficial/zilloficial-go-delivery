@@ -1,0 +1,1287 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { asaas } from '../asaas';
+import { requireAuth } from '../auth';
+import { asaasConfigured } from '../config';
+import { hitRateLimit, one, pool, query, tx, type Db } from '../db';
+import { ApiError } from '../errors';
+import {
+  gatewayNotConfiguredError, gatewayReady, getMonetizationConfig,
+  modelName, parseModel, previousMonetizationConfig, publicConfigView,
+  restorePreviousMonetizationConfig, saveMonetizationConfig, type MonetizationConfig,
+} from '../monetization';
+import {
+  cancelAutoRenew, createGatewayCharge, deriveSubscription, failSubscriptionPayment,
+  formatBRL, prepareSubscriptionPayment, STATUS_LABELS, subscriptionView, toDate,
+  type SubscriptionRow,
+} from '../subscription';
+import {
+  createRechargeCharge, failRecharge, listPackages, listTiers,
+  prepareRecharge, rechargeOptionsView,
+} from '../recharge';
+import { pagination, parseBody, uuidParam } from './helpers';
+
+/**
+ * API de monetização (contrato com o frontend):
+ *  - público: modelo vigente, mensalidade e recarga;
+ *  - entregador: assinatura, pagamento e cancelar renovação;
+ *  - lojista: opções/recarga/histórico (etapa pacotes/recarga);
+ *  - Super Admin: configuração, pacotes, painel e auditoria.
+ */
+
+export async function requireSuperadmin(req: FastifyRequest): Promise<void> {
+  const ok = await tx(req.user!.id, (db) => one(db, 'select 1 where public.is_superadmin()'));
+  if (!ok) throw new ApiError(403, 'forbidden', 'Somente Super Admin.');
+}
+
+async function rateLimit(db: Parameters<Parameters<typeof tx>[1]>[0], key: string, max: number) {
+  if (!(await hitRateLimit(db, key, max))) {
+    throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+  }
+}
+
+/** Recarga pública: pacotes dinâmicos + faixas da personalizada. */
+export async function rechargePublicView(cfg: MonetizationConfig, db: Db = pool) {
+  return rechargeOptionsView(db);
+}
+
+async function auditMonetization(
+  db: Db, actorId: string, action: string, entity: string, entityId: string,
+  data: Record<string, unknown>,
+) {
+  await query(db,
+    `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+     values ($1, $2, $3, $4, $5::jsonb)`,
+    [actorId, action, entity, entityId, JSON.stringify(data)]);
+}
+
+
+// ------------------------------------------------------- painel (etapa 3)
+// Filtros do painel: período (dias em America/Cuiaba), cidade, lojista e
+// entregador. Cidade vale onde há cidade registrada (endereço do lojista /
+// destino da entrega); assinatura e repasse não têm cidade no cadastro,
+// então com filtro de cidade eles saem da conta (sem inventar dado).
+interface PanelFilters {
+  from: Date; to: Date; city: string | null;
+  merchantId: string | null; courierId: string | null;
+}
+const CUIABA_OFFSET_MS = 4 * 3600_000; // UTC-4, sem horário de verão
+function cuiabaDayStart(y: number, m: number, d: number): Date {
+  return new Date(Date.UTC(y, m - 1, d) + CUIABA_OFFSET_MS);
+}
+function parsePanelFilters(req: FastifyRequest): PanelFilters {
+  const q = (req.query ?? {}) as Record<string, string | undefined>;
+  const parseDay = (v?: string): Date | null => {
+    if (!v) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
+    if (m) return cuiabaDayStart(Number(m[1]), Number(m[2]), Number(m[3]));
+    const d = new Date(v);
+    return Number.isFinite(d.getTime()) ? d : null;
+  };
+  const nowCuiaba = new Date(Date.now() - CUIABA_OFFSET_MS);
+  const todayStart = cuiabaDayStart(nowCuiaba.getUTCFullYear(), nowCuiaba.getUTCMonth() + 1, nowCuiaba.getUTCDate());
+  let to = parseDay(q.to);
+  to = to ? new Date(to.getTime() + 86400_000) : new Date(todayStart.getTime() + 86400_000);
+  let from = parseDay(q.from) ?? new Date(to.getTime() - 30 * 86400_000);
+  if (from >= to) from = new Date(to.getTime() - 86400_000);
+  if (to.getTime() - from.getTime() > 366 * 86400_000) {
+    from = new Date(to.getTime() - 366 * 86400_000);
+  }
+  const clean = (v?: string) => (v && v.trim() ? v.trim().slice(0, 120) : null);
+  return { from, to, city: clean(q.city), merchantId: clean(q.merchant_id), courierId: clean(q.courier_id) };
+}
+function dayLabel(d: Date): string {
+  return new Date(d.getTime() - CUIABA_OFFSET_MS).toISOString().slice(0, 10);
+}
+const num = (v: unknown): number => Number(v ?? 0);
+
+interface RevenueDay {
+  day: string; kind: string; revenue_cents: number; credits_cents: number;
+  inflow_cents: number; cnt: number; gateway_cents: number;
+}
+/** Receita por dia/fonte: mensalidade + taxa de recarga + comissão,
+ *  líquida de estornos/chargebacks no dia em que eles acontecem. */
+async function revenueByDay(db: Db, f: PanelFilters, from: Date, to: Date): Promise<RevenueDay[]> {
+  return query<RevenueDay>(db, `
+    with ev as (
+      select (sp.paid_at at time zone 'America/Cuiaba')::date as day, 'subscription' as kind,
+             sp.amount_cents as revenue, 0::bigint as credits, sp.amount_cents as inflow,
+             1 as cnt, sp.gateway_fee_cents as gateway
+        from public.subscription_payments sp
+       where sp.status in ('confirmed','refunded','chargeback')
+         and sp.paid_at >= $1 and sp.paid_at < $2
+         and $3::text is null and $4::text is null
+         and ($5::text is null or sp.courier_id::text = $5)
+      union all
+      select (sp.refunded_at at time zone 'America/Cuiaba')::date, 'subscription',
+             -sp.amount_cents, 0, -sp.amount_cents, 0, 0
+        from public.subscription_payments sp
+       where sp.status in ('refunded','chargeback')
+         and sp.refunded_at >= $1 and sp.refunded_at < $2
+         and $3::text is null and $4::text is null
+         and ($5::text is null or sp.courier_id::text = $5)
+      union all
+      select (mr.credited_at at time zone 'America/Cuiaba')::date, 'recharge_fee',
+             mr.fee_cents, mr.credits_cents, mr.total_cents, 1, mr.gateway_fee_cents
+        from public.merchant_recharges mr
+       where mr.status in ('confirmed','refunded','chargeback')
+         and mr.credited_at >= $1 and mr.credited_at < $2
+         and $5::text is null
+         and ($4::text is null or mr.merchant_id::text = $4)
+         and ($3::text is null or exists (select 1 from public.merchant_addresses ma
+               where ma.merchant_id = mr.merchant_id and lower(ma.city) = lower($3)))
+      union all
+      select (mr.refunded_at at time zone 'America/Cuiaba')::date, 'recharge_fee',
+             -mr.fee_cents, -mr.credits_cents, -mr.total_cents, 0, 0
+        from public.merchant_recharges mr
+       where mr.status in ('refunded','chargeback')
+         and mr.refunded_at >= $1 and mr.refunded_at < $2
+         and $5::text is null
+         and ($4::text is null or mr.merchant_id::text = $4)
+         and ($3::text is null or exists (select 1 from public.merchant_addresses ma
+               where ma.merchant_id = mr.merchant_id and lower(ma.city) = lower($3)))
+      union all
+      select (pc.created_at at time zone 'America/Cuiaba')::date, 'commission',
+             pc.amount_cents, 0, 0, 1, 0
+        from public.platform_commissions pc
+        join public.deliveries d on d.id = pc.delivery_id
+       where pc.created_at >= $1 and pc.created_at < $2 and pc.amount_cents > 0
+         and ($4::text is null or d.merchant_id::text = $4)
+         and ($5::text is null or d.courier_id::text = $5)
+         and ($3::text is null or lower(coalesce(d.dropoff_city, '')) = lower($3)
+              or exists (select 1 from public.merchant_addresses ma
+                   where ma.merchant_id = d.merchant_id and lower(ma.city) = lower($3)))
+    )
+    select day::text as day, kind, sum(revenue)::bigint as revenue_cents,
+           sum(credits)::bigint as credits_cents, sum(inflow)::bigint as inflow_cents,
+           sum(cnt)::int as cnt, sum(gateway)::bigint as gateway_cents
+      from ev group by day, kind order by day`,
+    [from.toISOString(), to.toISOString(), f.city, f.merchantId, f.courierId]);
+}
+
+interface AdminSubRow extends SubscriptionRow {
+  courier_name: string; email: string | null; approval_status: string;
+  is_online: boolean; balance_cents: number;
+}
+async function loadAdminSubscriptions(db: Db): Promise<AdminSubRow[]> {
+  return query<AdminSubRow>(db, `
+    select c.id as courier_id, p.full_name as courier_name, p.email,
+           c.approval_status, c.is_online,
+           coalesce(w.available_cents, 0) + coalesce(w.pending_cents, 0) as balance_cents,
+           s.*
+      from public.couriers c
+      join public.profiles p on p.id = c.id
+      left join public.courier_subscriptions s on s.courier_id = c.id
+      left join public.wallets w on w.courier_id = c.id
+     where c.approval_status = 'approved' and p.deleted_at is null
+     order by p.full_name`);
+}
+function adminSubView(row: AdminSubRow, cfg: MonetizationConfig) {
+  const hasSub = row.plan_name != null;
+  const d = deriveSubscription(hasSub ? row : null, cfg);
+  const iso = (v: unknown) => toDate(v as Date | string | null)?.toISOString() ?? null;
+  return {
+    id: row.courier_id, courier_id: row.courier_id,
+    courier_name: row.courier_name, name: row.courier_name, email: row.email, city: null,
+    is_online: row.is_online, balance_cents: num(row.balance_cents),
+    plan_name: hasSub ? row.plan_name : cfg.plan_name,
+    price_cents: d.price_cents, amount_due_cents: d.amount_due_cents,
+    discount_bps: hasSub ? num(row.discount_bps) : 0,
+    status: d.status, status_label: STATUS_LABELS[d.status],
+    blocked: d.blocked, block_message: d.block_message, trial: d.trial,
+    eligible: d.eligible,
+    started_at: hasSub ? iso(row.started_at) : null,
+    current_period_start: hasSub ? iso(row.current_period_start) : null,
+    current_period_end: d.valid_until?.toISOString() ?? null,
+    trial_ends_at: hasSub ? iso(row.trial_ends_at) : null,
+    paid_until: hasSub ? iso(row.paid_until) : null,
+    exempt_until: hasSub ? iso(row.exempt_until) : null,
+    exempt_permanent: hasSub ? !!row.exempt_permanent : false,
+    next_due_at: d.next_due_at?.toISOString() ?? null,
+    days_remaining: d.days_remaining,
+    auto_renew: hasSub ? !!row.auto_renew : false,
+    cancelled_at: hasSub ? iso(row.cancelled_at) : null,
+    suspended_at: hasSub ? iso(row.suspended_at) : null,
+    last_payment_at: hasSub ? iso(row.last_payment_at) : null,
+  };
+}
+async function forceCourierOffline(db: Db, courierId: string): Promise<void> {
+  await query(db, 'update public.couriers set is_online = false where id = $1', [courierId]);
+  await query(db,
+    'update public.courier_sessions set ended_at = now() where courier_id = $1 and ended_at is null',
+    [courierId]);
+  await query(db,
+    `update public.delivery_offers set status = 'expired', responded_at = now()
+      where courier_id = $1 and status = 'pending'`, [courierId]);
+}
+
+export function monetizationRoutes(app: FastifyInstance): void {
+  const admin = { preHandler: requireAuth('admin') };
+
+  app.get('/monetization/public', async () => {
+    const cfg = await getMonetizationConfig(pool);
+    return {
+      model: modelName(cfg.model),
+      model_id: cfg.model,
+      subscription: {
+        enabled: cfg.subscriptions_enabled,
+        price_cents: cfg.subscription_price_cents,
+        plan_name: cfg.plan_name,
+        trial_enabled: cfg.trial_enabled,
+        trial_days: cfg.trial_days,
+      },
+      recharge: await rechargePublicView(cfg, pool),
+      commission_bps: cfg.commission_enabled ? cfg.commission_bps : 0,
+    };
+  });
+
+  // ---------------------------------------------------------- entregador
+  app.get('/courier/me/subscription', { preHandler: requireAuth('courier') }, async (req) => {
+    const subscription = await tx(req.user!.id, (db) => subscriptionView(db, req.user!.id));
+    return { ...subscription, subscription };
+  });
+
+  app.post('/courier/me/subscription/pay', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({
+      method: z.enum(['pix', 'credit_card']),
+      auto_renew: z.boolean().optional(),
+    }), req);
+    const uid = req.user!.id;
+    const idempotencyKey = (req.headers['idempotency-key'] as string | undefined)?.slice(0, 120) ?? null;
+    // Sem gateway e sem modo de teste: 503 honesto, nenhuma cobrança fingida.
+    const cfg = await tx(uid, (db) => getMonetizationConfig(db));
+    if (cfg.subscriptions_enabled && cfg.subscription_price_cents > 0 && !gatewayReady()) {
+      throw gatewayNotConfiguredError();
+    }
+    const prepared = await tx(uid, async (db) => {
+      await rateLimit(db, `subscription-pay:${uid}`, 5);
+      return prepareSubscriptionPayment(db, uid, b.method, {
+        idempotencyKey, autoRenew: b.auto_renew,
+      });
+    });
+    if (prepared.existing) {
+      const e = prepared.existing;
+      return {
+        payment_id: prepared.payment_id, status: e.status, amount_cents: prepared.amount_cents,
+        pix_qr_code: e.pix_qr_code ?? undefined, pix_copy_paste: e.pix_copy_paste ?? undefined,
+        invoice_url: e.invoice_url ?? undefined, provider_payment_id: e.provider_payment_id ?? undefined,
+      };
+    }
+    try {
+      const charge = await createGatewayCharge(uid, prepared);
+      const status = prepared.amount_cents === 0 ? 'confirmed' : 'pending';
+      return {
+        payment_id: prepared.payment_id, status, amount_cents: prepared.amount_cents,
+        pix_qr_code: charge.pix_qr_code, pix_copy_paste: charge.pix_copy_paste,
+        invoice_url: charge.invoice_url, provider_payment_id: charge.provider_payment_id,
+      };
+    } catch (e) {
+      await tx(null, (db) => failSubscriptionPayment(db, prepared.payment_id, 'failed', (e as Error).message))
+        .catch(() => undefined);
+      throw e;
+    }
+  });
+
+  app.post('/courier/me/subscription/cancel-auto-renew',
+    { preHandler: requireAuth('courier') }, async (req) => {
+      const uid = req.user!.id;
+      const providerSubId = await tx(uid, (db) => cancelAutoRenew(db, uid));
+      if (providerSubId && asaasConfigured()) {
+        await asaas(`/subscriptions/${providerSubId}`, { method: 'DELETE' }).catch(() => undefined);
+        await tx(null, (db) => query(db,
+          'update public.courier_subscriptions set provider_subscription_id = null where courier_id = $1',
+          [uid])).catch(() => undefined);
+      }
+      const subscription = await tx(uid, (db) => subscriptionView(db, uid));
+      return { ...subscription, subscription };
+    });
+
+  // ---------------------------------------------------------- Super Admin
+  app.get('/admin/monetization/config', admin, async (req) => {
+    await requireSuperadmin(req);
+    const out = await tx(req.user!.id, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      const prev = await previousMonetizationConfig(db);
+      return {
+        ...publicConfigView(cfg), has_previous: !!prev,
+        previous: prev ? publicConfigView(prev) : null,
+      };
+    });
+    return { config: out, ...out };
+  });
+
+  const ConfigBody = z.object({
+    model: z.union([z.number().int().min(1).max(4), z.enum(['commission', 'subscription', 'hybrid', 'go'])]).optional(),
+    toggles: z.object({
+      subscriptions: z.boolean().optional(), commission: z.boolean().optional(),
+      recharge_fee: z.boolean().optional(), trial: z.boolean().optional(),
+      coupons: z.boolean().optional(), bonuses: z.boolean().optional(),
+      auto_renew: z.boolean().optional(), delinquency_block: z.boolean().optional(),
+    }).optional(),
+    plan_name: z.string().trim().min(2).max(80).optional(),
+    subscriptions_enabled: z.boolean().optional(),
+    commission_enabled: z.boolean().optional(),
+    recharge_fee_enabled: z.boolean().optional(),
+    trial_enabled: z.boolean().optional(),
+    trial_days: z.number().int().min(1).max(3650).optional(),
+    coupons_enabled: z.boolean().optional(),
+    bonuses_enabled: z.boolean().optional(),
+    auto_renew_enabled: z.boolean().optional(),
+    delinquency_block_enabled: z.boolean().optional(),
+    subscription_price_cents: z.number().int().min(0).max(10_000_000).optional(),
+    grace_days: z.number().int().min(0).max(365).optional(),
+    commission_bps: z.number().int().min(0).max(10000).optional(),
+    custom_min_cents: z.number().int().min(0).max(100_000_000).optional(),
+    custom_max_cents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+    reason: z.string().trim().max(300).optional(),
+  });
+
+  app.put('/admin/monetization/config', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(ConfigBody, req);
+    const { reason, toggles, model, ...rest } = b;
+    const patch: Partial<MonetizationConfig> = { ...rest };
+    const parsedModel = parseModel(model);
+    if (model !== undefined && !parsedModel) {
+      throw new ApiError(400, 'invalid_model', 'Modelo inválido.');
+    }
+    if (parsedModel) patch.model = parsedModel;
+    if (toggles) {
+      if (toggles.subscriptions !== undefined) patch.subscriptions_enabled = toggles.subscriptions;
+      if (toggles.commission !== undefined) patch.commission_enabled = toggles.commission;
+      if (toggles.recharge_fee !== undefined) patch.recharge_fee_enabled = toggles.recharge_fee;
+      if (toggles.trial !== undefined) patch.trial_enabled = toggles.trial;
+      if (toggles.coupons !== undefined) patch.coupons_enabled = toggles.coupons;
+      if (toggles.bonuses !== undefined) patch.bonuses_enabled = toggles.bonuses;
+      if (toggles.auto_renew !== undefined) patch.auto_renew_enabled = toggles.auto_renew;
+      if (toggles.delinquency_block !== undefined) patch.delinquency_block_enabled = toggles.delinquency_block;
+    }
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `monetization-config:${req.user!.id}`, 30);
+      return saveMonetizationConfig(db, patch, {
+        actorId: req.user!.id, reason: reason ?? null,
+      });
+    });
+    const view = { ...publicConfigView(result.config), has_previous: true };
+    return {
+      ...view,
+      config: view,
+      previous: publicConfigView(result.before),
+      activated_couriers: result.activated_couriers,
+    };
+  });
+
+
+  app.post('/admin/monetization/restore-previous', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      reason: z.string().trim().min(3).max(300),
+    }), req);
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `monetization-config:${req.user!.id}`, 30);
+      return restorePreviousMonetizationConfig(db, {
+        actorId: req.user!.id, reason: b.reason,
+      });
+    });
+    const view = { ...publicConfigView(result.config), has_previous: true };
+    return {
+      ok: true, restored: true,
+      restored_from_version: result.restored_from_version,
+      ...view,
+      config: view,
+      previous: publicConfigView(result.before),
+      activated_couriers: result.activated_couriers,
+    };
+  });
+
+  // ---------------------------------------------------------- lojista
+  app.get('/merchant/recharge/options', { preHandler: requireAuth('merchant') }, async (req) => {
+    return tx(req.user!.id, async (db) => {
+      const options = await rechargeOptionsView(db, req.user!.id);
+      const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+        'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1',
+        [req.user!.id]);
+      const last = await one(db,
+        `select id, package_name, credits_cents, fee_cents, fee_bps, total_cents, method,
+                status, created_at, credited_at as paid_at
+           from public.merchant_recharges where merchant_id = $1
+          order by created_at desc limit 1`, [req.user!.id]);
+      const balance = Number(wallet?.balance_cents ?? 0);
+      const reserved = Number(wallet?.reserved_cents ?? 0);
+      return {
+        ...options,
+        balance_cents: balance,
+        reserved_cents: reserved,
+        available_cents: balance - reserved,
+        last_recharge: last,
+      };
+    });
+  });
+
+  app.post('/merchant/recharge', { preHandler: requireAuth('merchant') }, async (req) => {
+    const b = parseBody(z.object({
+      package_id: z.string().uuid().optional(),
+      credits_cents: z.number().int().positive().max(100_000_000).optional(),
+      coupon_code: z.string().trim().max(40).optional(),
+      method: z.enum(['pix', 'credit_card']),
+    }), req);
+    const uid = req.user!.id;
+    if (!gatewayReady()) throw gatewayNotConfiguredError();
+    const idempotencyKey = (req.headers['idempotency-key'] as string | undefined)?.slice(0, 120) ?? null;
+    const prepared = await tx(uid, async (db) => {
+      await rateLimit(db, `recharge:${uid}`, 30);
+      return prepareRecharge(db, uid, b.method, b, { idempotencyKey });
+    });
+    if (prepared.existing) {
+      const e = prepared.existing;
+      return {
+        recharge_id: prepared.recharge_id, credits_cents: prepared.quote.credits_cents,
+        fee_cents: prepared.quote.fee_cents, fee_bps: prepared.quote.fee_bps,
+        total_cents: prepared.quote.total_cents, status: e.status,
+        pix_qr_code: e.pix_qr_code ?? undefined, pix_copy_paste: e.pix_copy_paste ?? undefined,
+        invoice_url: e.invoice_url ?? undefined, provider_payment_id: e.provider_payment_id ?? undefined,
+      };
+    }
+    try {
+      const charge = await createRechargeCharge(uid, prepared);
+      return {
+        recharge_id: prepared.recharge_id, credits_cents: prepared.quote.credits_cents,
+        fee_cents: prepared.quote.fee_cents, fee_bps: prepared.quote.fee_bps,
+        discount_cents: prepared.quote.discount_cents,
+        total_cents: prepared.quote.total_cents, status: 'pending',
+        pix_qr_code: charge.pix_qr_code, pix_copy_paste: charge.pix_copy_paste,
+        invoice_url: charge.invoice_url, provider_payment_id: charge.provider_payment_id,
+      };
+    } catch (e) {
+      await tx(null, (db) => failRecharge(db, prepared.recharge_id, 'failed', (e as Error).message))
+        .catch(() => undefined);
+      throw e;
+    }
+  });
+
+  app.get('/merchant/recharge/history', { preHandler: requireAuth('merchant') }, async (req) => {
+    const { limit, offset } = pagination(req, 50);
+    const items = await tx(req.user!.id, (db) => query(db,
+      `select id, package_id, package_name, credits_cents, fee_cents, fee_bps, discount_cents,
+              coupon_code, total_cents, gateway_fee_cents, net_revenue_cents, method, status,
+              txid, receipt_url, invoice_url, created_at, credited_at as paid_at, refunded_at
+         from public.merchant_recharges where merchant_id = $1
+        order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]));
+    return { items };
+  });
+
+  // ------------------------------------------------- pacotes/faixas (admin)
+  const PackageBody = z.object({
+    name: z.string().trim().min(2).max(80),
+    credits_cents: z.number().int().positive().max(100_000_000),
+    fee_bps: z.number().int().min(0).max(10000),
+    badge: z.string().trim().max(60).nullable().optional(),
+    sort: z.number().int().min(-1000).max(1000).optional(),
+    active: z.boolean().optional(),
+    reason: z.string().trim().max(300).optional(),
+  });
+
+  app.get('/admin/monetization/packages', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      const items = await listPackages(db, cfg, { includeArchived: true });
+      return { items, packages: items };
+    });
+  });
+
+  app.post('/admin/monetization/packages', admin, async (req, reply) => {
+    await requireSuperadmin(req);
+    const b = parseBody(PackageBody, req);
+    const pkg = await tx(req.user!.id, async (db) => {
+      const row = await one<Record<string, unknown>>(db,
+        `insert into public.recharge_packages(name, credits_cents, fee_bps, badge, sort, active)
+         values ($1,$2,$3,$4,$5,$6) returning id, name, credits_cents, fee_bps, badge, sort, active`,
+        [b.name, b.credits_cents, b.fee_bps, b.badge ?? null, b.sort ?? 0, b.active ?? true]);
+      await auditMonetization(db, req.user!.id, 'monetization.package_create',
+        'recharge_packages', String(row!.id), { after: row, reason: b.reason ?? null });
+      return row;
+    });
+    return reply.code(201).send({ package: pkg, ...pkg });
+  });
+
+  app.put('/admin/monetization/packages/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(PackageBody, req);
+    const pkg = await tx(req.user!.id, async (db) => {
+      const before = await one(db, 'select * from public.recharge_packages where id = $1 for update', [id]);
+      if (!before) throw new ApiError(404, 'package_not_found', 'Pacote não encontrado.');
+      const row = await one<Record<string, unknown>>(db,
+        `update public.recharge_packages set name = $2, credits_cents = $3, fee_bps = $4,
+           badge = $5, sort = $6, active = $7, archived_at = case when $7 then null else archived_at end,
+           updated_at = now()
+         where id = $1 returning id, name, credits_cents, fee_bps, badge, sort, active`,
+        [id, b.name, b.credits_cents, b.fee_bps, b.badge ?? null, b.sort ?? 0, b.active ?? true]);
+      await auditMonetization(db, req.user!.id, 'monetization.package_update',
+        'recharge_packages', id, { before, after: row, reason: b.reason ?? null });
+      return row;
+    });
+    return { package: pkg, ...pkg };
+  });
+
+  app.delete('/admin/monetization/packages/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    await tx(req.user!.id, async (db) => {
+      const before = await one(db, 'select * from public.recharge_packages where id = $1 for update', [id]);
+      if (!before) throw new ApiError(404, 'package_not_found', 'Pacote não encontrado.');
+      // Arquiva (histórico de recargas preservado), não apaga.
+      await query(db,
+        `update public.recharge_packages set active = false, archived_at = now(), updated_at = now()
+          where id = $1`, [id]);
+      await auditMonetization(db, req.user!.id, 'monetization.package_archive',
+        'recharge_packages', id, { before, after: { active: false, archived: true } });
+    });
+    return { ok: true, archived: true };
+  });
+
+  app.get('/admin/monetization/tiers', admin, async (req) => {
+    await requireSuperadmin(req);
+    const tiers = await tx(req.user!.id, (db) => listTiers(db));
+    return { tiers, items: tiers };
+  });
+
+  app.put('/admin/monetization/tiers', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      tiers: z.array(z.object({
+        min_cents: z.number().int().min(0).max(100_000_000),
+        max_cents: z.number().int().min(0).max(100_000_000).nullable(),
+        fee_bps: z.number().int().min(0).max(10000),
+      })).min(1).max(50),
+      reason: z.string().trim().max(300).optional(),
+    }), req);
+    const sorted = [...b.tiers].sort((a, c) => a.min_cents - c.min_cents);
+    for (let i = 0; i < sorted.length; i++) {
+      const t = sorted[i];
+      if (t.max_cents != null && t.max_cents < t.min_cents) {
+        throw new ApiError(400, 'invalid_tier', 'Faixa com máximo menor que o mínimo.');
+      }
+      const next = sorted[i + 1];
+      if (next && (t.max_cents == null || next.min_cents <= t.max_cents)) {
+        throw new ApiError(400, 'invalid_tier', 'Faixas de taxa sobrepostas.');
+      }
+    }
+    const tiers = await tx(req.user!.id, async (db) => {
+      const before = await listTiers(db);
+      await query(db, 'delete from public.recharge_tiers');
+      for (const [i, t] of sorted.entries()) {
+        await query(db,
+          'insert into public.recharge_tiers(min_cents, max_cents, fee_bps, sort) values ($1,$2,$3,$4)',
+          [t.min_cents, t.max_cents, t.fee_bps, i + 1]);
+      }
+      const after = await listTiers(db);
+      await auditMonetization(db, req.user!.id, 'monetization.tiers_update',
+        'recharge_tiers', 'all', { before, after, reason: b.reason ?? null });
+      return after;
+    });
+    return { tiers, items: tiers };
+  });
+
+  // Taxa especial por lojista (null remove).
+  app.put('/admin/monetization/merchants/:id/fee', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      fee_bps: z.number().int().min(0).max(10000).nullable(),
+      reason: z.string().trim().max(300).optional(),
+    }), req);
+    await tx(req.user!.id, async (db) => {
+      const merchant = await one(db, 'select id from public.merchants where id = $1', [id]);
+      if (!merchant) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
+      const before = await one(db,
+        'select fee_bps, reason from public.merchant_fee_overrides where merchant_id = $1', [id]);
+      if (b.fee_bps == null) {
+        await query(db, 'delete from public.merchant_fee_overrides where merchant_id = $1', [id]);
+      } else {
+        await query(db,
+          `insert into public.merchant_fee_overrides(merchant_id, fee_bps, reason, updated_by)
+           values ($1,$2,$3,$4)
+           on conflict (merchant_id) do update set fee_bps = excluded.fee_bps,
+             reason = excluded.reason, updated_by = excluded.updated_by, updated_at = now()`,
+          [id, b.fee_bps, b.reason ?? null, req.user!.id]);
+      }
+      await auditMonetization(db, req.user!.id, 'monetization.merchant_fee_update',
+        'merchants', id, { before, after: { fee_bps: b.fee_bps }, reason: b.reason ?? null });
+    });
+    return { ok: true, merchant_id: id, fee_bps: b.fee_bps };
+  });
+
+  // Cupons de desconto sobre a taxa (toggle coupons_enabled).
+  const CouponBody = z.object({
+    code: z.string().trim().min(3).max(40),
+    discount_bps: z.number().int().min(1).max(10000),
+    max_uses: z.number().int().positive().nullable().optional(),
+    active: z.boolean().optional(),
+    expires_at: z.string().datetime().nullable().optional(),
+  });
+  app.get('/admin/monetization/coupons', admin, async (req) => {
+    await requireSuperadmin(req);
+    const items = await tx(req.user!.id, (db) => query(db,
+      'select * from public.monetization_coupons order by created_at desc limit 200'));
+    return { items, coupons: items };
+  });
+  app.post('/admin/monetization/coupons', admin, async (req, reply) => {
+    await requireSuperadmin(req);
+    const b = parseBody(CouponBody, req);
+    const coupon = await tx(req.user!.id, async (db) => {
+      const row = await one(db,
+        `insert into public.monetization_coupons(code, discount_bps, max_uses, active, expires_at, created_by)
+         values ($1,$2,$3,$4,$5,$6) returning *`,
+        [b.code.toUpperCase(), b.discount_bps, b.max_uses ?? null, b.active ?? true,
+         b.expires_at ?? null, req.user!.id]);
+      await auditMonetization(db, req.user!.id, 'monetization.coupon_create',
+        'monetization_coupons', String((row as { id: string }).id), { after: row });
+      return row;
+    });
+    return reply.code(201).send({ coupon });
+  });
+  app.put('/admin/monetization/coupons/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(CouponBody, req);
+    const coupon = await tx(req.user!.id, async (db) => {
+      const before = await one(db, 'select * from public.monetization_coupons where id = $1 for update', [id]);
+      if (!before) throw new ApiError(404, 'not_found', 'Cupom não encontrado.');
+      const row = await one(db,
+        `update public.monetization_coupons set code = $2, discount_bps = $3, max_uses = $4,
+           active = $5, expires_at = $6, updated_at = now() where id = $1 returning *`,
+        [id, b.code.toUpperCase(), b.discount_bps, b.max_uses ?? null, b.active ?? true, b.expires_at ?? null]);
+      await auditMonetization(db, req.user!.id, 'monetization.coupon_update',
+        'monetization_coupons', id, { before, after: row });
+      return row;
+    });
+    return { coupon };
+  });
+  app.delete('/admin/monetization/coupons/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    await tx(req.user!.id, async (db) => {
+      const before = await one(db, 'select * from public.monetization_coupons where id = $1 for update', [id]);
+      if (!before) throw new ApiError(404, 'not_found', 'Cupom não encontrado.');
+      await query(db, 'update public.monetization_coupons set active = false, updated_at = now() where id = $1', [id]);
+      await auditMonetization(db, req.user!.id, 'monetization.coupon_deactivate',
+        'monetization_coupons', id, { before, after: { active: false } });
+    });
+    return { ok: true };
+  });
+
+  // ------------------------------------------------- painel / dashboard
+  app.get('/admin/monetization/dashboard', admin, async (req) => {
+    await requireSuperadmin(req);
+    const f = parsePanelFilters(req);
+    return tx(req.user!.id, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      const spanMs = f.to.getTime() - f.from.getTime();
+      const [days, prevDays] = await Promise.all([
+        revenueByDay(db, f, f.from, f.to),
+        revenueByDay(db, f, new Date(f.from.getTime() - spanMs), f.from),
+      ]);
+      const sumKind = (rows: RevenueDay[], kind: string, key: keyof RevenueDay) =>
+        rows.filter((r) => r.kind === kind).reduce((a, r) => a + num(r[key]), 0);
+      const subscriptionRevenue = sumKind(days, 'subscription', 'revenue_cents');
+      const rechargeFeeRevenue = sumKind(days, 'recharge_fee', 'revenue_cents');
+      const commissionRevenue = sumKind(days, 'commission', 'revenue_cents');
+      const revenueTotal = subscriptionRevenue + rechargeFeeRevenue + commissionRevenue;
+      const gatewayFees = days.reduce((a, r) => a + num(r.gateway_cents), 0);
+      const creditsSold = sumKind(days, 'recharge_fee', 'credits_cents');
+      const rechargesCount = sumKind(days, 'recharge_fee', 'cnt');
+      const subPaymentsCount = sumKind(days, 'subscription', 'cnt');
+
+      const del = await one<{ deliveries: number; volume_cents: number; avg_fare_cents: number }>(db, `
+        select count(*)::int as deliveries,
+               coalesce(sum(price_total_cents), 0)::bigint as volume_cents,
+               coalesce(round(avg(price_total_cents)), 0)::bigint as avg_fare_cents
+          from public.deliveries d
+         where d.status = 'delivered' and d.delivered_at >= $1 and d.delivered_at < $2
+           and ($4::text is null or d.merchant_id::text = $4)
+           and ($5::text is null or d.courier_id::text = $5)
+           and ($3::text is null or lower(coalesce(d.dropoff_city, '')) = lower($3)
+                or exists (select 1 from public.merchant_addresses ma
+                     where ma.merchant_id = d.merchant_id and lower(ma.city) = lower($3)))`,
+        [f.from.toISOString(), f.to.toISOString(), f.city, f.merchantId, f.courierId]);
+      const merchantWallet = await one<{ balance_cents: number; reserved_cents: number }>(db, `
+        select coalesce(sum(w.balance_cents), 0)::bigint as balance_cents,
+               coalesce(sum(w.reserved_cents), 0)::bigint as reserved_cents
+          from public.merchant_credit_wallets w
+         where ($2::text is null or w.merchant_id::text = $2)
+           and ($1::text is null or exists (select 1 from public.merchant_addresses ma
+                 where ma.merchant_id = w.merchant_id and lower(ma.city) = lower($1)))`,
+        [f.city, f.merchantId]);
+      const courierWallet = await one<{ payable_cents: number }>(db, `
+        select coalesce(sum(available_cents + pending_cents), 0)::bigint as payable_cents
+          from public.wallets where ($1::text is null or courier_id::text = $1)`,
+        [f.courierId]);
+      const payouts = await one<{ done_cents: number; pending_cents: number; pending_count: number }>(db, `
+        select coalesce(sum(amount_cents) filter (where status = 'done'
+                 and updated_at >= $1 and updated_at < $2), 0)::bigint as done_cents,
+               coalesce(sum(amount_cents) filter (where status in ('scheduled','processing')), 0)::bigint as pending_cents,
+               count(*) filter (where status in ('scheduled','processing'))::int as pending_count
+          from public.payouts
+         where $3::text is null and $4::text is null
+           and ($5::text is null or courier_id::text = $5)`,
+        [f.from.toISOString(), f.to.toISOString(), f.city, f.merchantId, f.courierId]);
+      const payoutDays = await query<{ day: string; outflow_cents: number }>(db, `
+        select (updated_at at time zone 'America/Cuiaba')::date::text as day,
+               sum(amount_cents)::bigint as outflow_cents
+          from public.payouts
+         where status = 'done' and updated_at >= $1 and updated_at < $2
+           and $3::text is null and $4::text is null
+           and ($5::text is null or courier_id::text = $5)
+         group by 1`,
+        [f.from.toISOString(), f.to.toISOString(), f.city, f.merchantId, f.courierId]);
+      const byPackage = await query(db, `
+        select coalesce(mr.package_name, 'Personalizada') as package_name,
+               count(*)::int as count, sum(mr.credits_cents)::bigint as credits_cents,
+               sum(mr.fee_cents)::bigint as fee_cents, sum(mr.total_cents)::bigint as total_cents
+          from public.merchant_recharges mr
+         where mr.status in ('confirmed','refunded','chargeback')
+           and mr.credited_at >= $1 and mr.credited_at < $2 and $5::text is null
+           and ($4::text is null or mr.merchant_id::text = $4)
+           and ($3::text is null or exists (select 1 from public.merchant_addresses ma
+                 where ma.merchant_id = mr.merchant_id and lower(ma.city) = lower($3)))
+         group by 1 order by credits_cents desc`,
+        [f.from.toISOString(), f.to.toISOString(), f.city, f.merchantId, f.courierId]);
+
+      // Assinaturas (foto atual + movimentos do período)
+      const subs = (await loadAdminSubscriptions(db))
+        .filter((r) => !f.courierId || r.courier_id === f.courierId)
+        .filter(() => !f.merchantId && !f.city);
+      const views = subs.map((r) => adminSubView(r, cfg));
+      const countStatus = (...st: string[]) => views.filter((v) => st.includes(v.status)).length;
+      const mrr = views
+        .filter((v) => (v.status === 'active' || v.status === 'near_due') && v.paid_until
+          && new Date(v.paid_until) > new Date())
+        .reduce((a, v) => a + v.amount_due_cents, 0);
+      const inPeriod = (v: string | null) => !!v && new Date(v) >= f.from && new Date(v) < f.to;
+      const newSubs = views.filter((v) => inPeriod(v.started_at)).length;
+      const cancelledSubs = views.filter((v) => inPeriod(v.cancelled_at)).length;
+      const activeNow = countStatus('active', 'near_due', 'trial', 'exempt');
+      const churnPercent = activeNow + cancelledSubs > 0
+        ? Math.round((cancelledSubs / (activeNow + cancelledSubs)) * 10000) / 100 : 0;
+      const delinquencyCents = views
+        .filter((v) => v.status === 'expired' || v.status === 'awaiting_payment')
+        .reduce((a, v) => a + v.amount_due_cents, 0);
+
+      // Série diária completa (dias sem movimento entram zerados)
+      const byDay = new Map<string, RevenueDay[]>();
+      for (const r of days) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
+      const prevByOffset = new Map<number, number>();
+      for (const r of prevDays) {
+        const offset = Math.round(
+          (new Date(`${r.day}T12:00:00Z`).getTime()
+            - new Date(`${dayLabel(new Date(f.from.getTime() - spanMs))}T12:00:00Z`).getTime()) / 86400_000);
+        prevByOffset.set(offset, (prevByOffset.get(offset) ?? 0) + num(r.revenue_cents));
+      }
+      const outflowByDay = new Map(payoutDays.map((r) => [r.day, num(r.outflow_cents)]));
+      const newSubsByDay = new Map<string, number>();
+      for (const v of views) {
+        if (v.started_at && inPeriod(v.started_at)) {
+          const d = dayLabel(new Date(v.started_at));
+          newSubsByDay.set(d, (newSubsByDay.get(d) ?? 0) + 1);
+        }
+      }
+      const series = [];
+      const totalDays = Math.round(spanMs / 86400_000);
+      for (let i = 0; i < totalDays; i++) {
+        const dayDate = new Date(f.from.getTime() + i * 86400_000);
+        const label = dayLabel(dayDate);
+        const rows = byDay.get(label) ?? [];
+        const dayEnd = new Date(dayDate.getTime() + 86400_000);
+        const overdueThatDay = views
+          .filter((v) => (v.status === 'expired' || v.status === 'awaiting_payment')
+            && v.next_due_at && new Date(v.next_due_at) < dayEnd)
+          .reduce((a, v) => a + v.amount_due_cents, 0);
+        series.push({
+          date: label, label,
+          revenue_cents: rows.reduce((a, r) => a + num(r.revenue_cents), 0),
+          revenue_previous_cents: prevByOffset.get(i) ?? 0,
+          subscription_revenue_cents: rows.filter((r) => r.kind === 'subscription')
+            .reduce((a, r) => a + num(r.revenue_cents), 0),
+          recharge_fee_cents: rows.filter((r) => r.kind === 'recharge_fee')
+            .reduce((a, r) => a + num(r.revenue_cents), 0),
+          commission_cents: rows.filter((r) => r.kind === 'commission')
+            .reduce((a, r) => a + num(r.revenue_cents), 0),
+          new_subscriptions: newSubsByDay.get(label) ?? 0,
+          subscriptions: newSubsByDay.get(label) ?? 0,
+          recharges_cents: rows.filter((r) => r.kind === 'recharge_fee')
+            .reduce((a, r) => a + num(r.credits_cents), 0),
+          credits_sold_cents: rows.filter((r) => r.kind === 'recharge_fee')
+            .reduce((a, r) => a + num(r.credits_cents), 0),
+          delinquency_cents: overdueThatDay,
+          inflow_cents: rows.reduce((a, r) => a + num(r.inflow_cents), 0),
+          outflow_cents: outflowByDay.get(label) ?? 0,
+          payouts_cents: outflowByDay.get(label) ?? 0,
+        });
+      }
+
+      const txCount = subPaymentsCount + rechargesCount;
+      const indicators = {
+        revenue_total_cents: revenueTotal,
+        gross_revenue_cents: revenueTotal,
+        subscription_revenue_cents: subscriptionRevenue,
+        recharge_fee_revenue_cents: rechargeFeeRevenue,
+        commission_revenue_cents: commissionRevenue,
+        net_revenue_cents: revenueTotal - gatewayFees,
+        gateway_fees_cents: gatewayFees,
+        mrr_cents: mrr,
+        volume_cents: num(del?.volume_cents),
+        credits_sold_cents: creditsSold,
+        merchant_balance_cents: num(merchantWallet?.balance_cents),
+        reserved_cents: num(merchantWallet?.reserved_cents),
+        courier_payable_cents: num(courierWallet?.payable_cents),
+        payouts_cents: num(payouts?.done_cents),
+        payouts_pending_cents: num(payouts?.pending_cents),
+        payouts_pending_count: num(payouts?.pending_count),
+        active_subscriptions: countStatus('active', 'near_due'),
+        trial_subscriptions: countStatus('trial'),
+        exempt_subscriptions: countStatus('exempt'),
+        overdue_subscriptions: countStatus('expired', 'awaiting_payment'),
+        cancelled_subscriptions: cancelledSubs,
+        new_subscriptions: newSubs,
+        churn_percent: churnPercent,
+        average_ticket_cents: txCount > 0
+          ? Math.round((subscriptionRevenue
+              + days.filter((r) => r.kind === 'recharge_fee')
+                  .reduce((a, r) => a + num(r.inflow_cents), 0)) / txCount) : 0,
+        deliveries: num(del?.deliveries),
+        average_fare_cents: num(del?.avg_fare_cents),
+        delinquency_cents: delinquencyCents,
+        recharges_count: rechargesCount,
+        subscription_payments_count: subPaymentsCount,
+      };
+      return {
+        ...indicators,
+        indicators,
+        period: { from: dayLabel(f.from), to: dayLabel(new Date(f.to.getTime() - 86400_000)) },
+        filters: { city: f.city, merchant_id: f.merchantId, courier_id: f.courierId },
+        model: modelName(cfg.model), model_id: cfg.model,
+        series,
+        revenue_by_source: [
+          { source: 'Assinaturas', label: 'Assinaturas', amount_cents: subscriptionRevenue },
+          { source: 'Taxas de recarga', label: 'Taxas de recarga', amount_cents: rechargeFeeRevenue },
+          { source: 'Comissão por entrega', label: 'Comissão por entrega', amount_cents: commissionRevenue },
+        ],
+        recharges_by_package: byPackage,
+      };
+    });
+  });
+
+  // ------------------------------------------------- assinaturas (admin)
+  app.get('/admin/monetization/subscriptions', admin, async (req) => {
+    await requireSuperadmin(req);
+    const q = (req.query ?? {}) as Record<string, string | undefined>;
+    return tx(req.user!.id, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      let items = (await loadAdminSubscriptions(db)).map((r) => adminSubView(r, cfg));
+      if (q.status) items = items.filter((i) => i.status === q.status);
+      if (q.q) {
+        const needle = q.q.toLowerCase();
+        items = items.filter((i) => i.courier_name.toLowerCase().includes(needle)
+          || (i.email ?? '').toLowerCase().includes(needle));
+      }
+      return { items, subscriptions: items, total: items.length };
+    });
+  });
+
+  app.post('/admin/monetization/subscriptions/:courierId/action', admin, async (req) => {
+    await requireSuperadmin(req);
+    const courierId = (req.params as { courierId: string }).courierId;
+    if (!/^[0-9a-f-]{36}$/i.test(courierId)) {
+      throw new ApiError(404, 'not_found', 'Entregador não encontrado.');
+    }
+    const b = parseBody(z.object({
+      action: z.enum(['grant_days', 'exempt', 'exempt_temporary', 'exempt_permanent',
+        'cancel', 'discount', 'charge', 'suspend', 'reactivate']),
+      days: z.number().int().min(-3650).max(3650).optional(),
+      discount_bps: z.number().int().min(0).max(10000).optional(),
+      method: z.enum(['pix', 'credit_card']).optional(),
+      reason: z.string().trim().min(3).max(300),
+    }), req);
+
+    if (b.action === 'charge') {
+      if (!gatewayReady()) throw gatewayNotConfiguredError();
+      const prepared = await tx(req.user!.id, async (db) => {
+        const courier = await one(db,
+          `select c.id from public.couriers c where c.id = $1 and c.approval_status = 'approved'`,
+          [courierId]);
+        if (!courier) throw new ApiError(404, 'not_found', 'Entregador aprovado não encontrado.');
+        const cfg = await getMonetizationConfig(db);
+        await query(db, 'select public.ensure_courier_subscription($1)', [courierId]);
+        void cfg;
+        const p = await prepareSubscriptionPayment(db, courierId, b.method ?? 'pix',
+          { idempotencyKey: `admin-charge:${courierId}:${Date.now()}` });
+        await query(db,
+          `select public.notify_user($1, 'subscription_charge', 'Mensalidade GO Delivery',
+             $2, $3::jsonb)`,
+          [courierId,
+           `Foi gerada uma cobrança da sua mensalidade de ${formatBRL(p.amount_cents)}. Motivo: ${b.reason}`,
+           JSON.stringify({ payment_id: p.payment_id })]);
+        await auditMonetization(db, req.user!.id, 'monetization.subscription_action',
+          'courier_subscriptions', courierId,
+          { action: 'charge', after: { payment_id: p.payment_id, amount_cents: p.amount_cents }, reason: b.reason });
+        return p;
+      });
+      try {
+        const charge = await createGatewayCharge(courierId, prepared);
+        const view = await tx(req.user!.id, (db) => subscriptionView(db, courierId));
+        return { ok: true, action: 'charge', payment_id: prepared.payment_id,
+          amount_cents: prepared.amount_cents, status: 'pending',
+          pix_qr_code: charge.pix_qr_code, pix_copy_paste: charge.pix_copy_paste,
+          invoice_url: charge.invoice_url, provider_payment_id: charge.provider_payment_id,
+          subscription: view };
+      } catch (e) {
+        await tx(null, (db) => failSubscriptionPayment(db, prepared.payment_id, 'failed', (e as Error).message))
+          .catch(() => undefined);
+        throw e;
+      }
+    }
+
+    const result = await tx(req.user!.id, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      const courier = await one(db,
+        `select c.id from public.couriers c where c.id = $1 and c.approval_status = 'approved'`,
+        [courierId]);
+      if (!courier) throw new ApiError(404, 'not_found', 'Entregador aprovado não encontrado.');
+      await query(db, 'select public.ensure_courier_subscription($1)', [courierId]);
+      let sub = await one<SubscriptionRow>(db,
+        'select * from public.courier_subscriptions where courier_id = $1 for update', [courierId]);
+      if (!sub) {
+        // Modelo sem mensalidade: cria a linha para a ação valer quando ativar.
+        sub = await one<SubscriptionRow>(db,
+          `insert into public.courier_subscriptions(courier_id, plan_name, price_cents, status, started_at)
+           values ($1, $2, $3, 'awaiting_payment', now()) returning *`,
+          [courierId, cfg.plan_name, cfg.subscription_price_cents]);
+      }
+      const before = adminSubView(
+        { ...sub!, courier_name: '', email: null, approval_status: 'approved', is_online: false, balance_cents: 0 }, cfg);
+      const now = new Date();
+      const dayMs = 86400_000;
+      let notifyTitle = 'Assinatura GO Delivery';
+      let notifyBody: string | null = null;
+
+      if (b.action === 'grant_days') {
+        const days = b.days ?? 0;
+        if (days === 0) throw new ApiError(400, 'invalid_days', 'Informe quantos dias conceder.');
+        const ends = [toDate(sub!.trial_ends_at), toDate(sub!.paid_until), toDate(sub!.exempt_until)]
+          .filter((d): d is Date => !!d);
+        const latest = ends.length ? new Date(Math.max(...ends.map((d) => d.getTime()))) : null;
+        if (days > 0) {
+          const base = latest && latest > now ? latest : now;
+          const until = new Date(base.getTime() + days * dayMs);
+          const inTrial = !!toDate(sub!.trial_ends_at) && toDate(sub!.trial_ends_at)! >= (latest ?? now)
+            && !toDate(sub!.paid_until);
+          if (inTrial) {
+            await query(db,
+              `update public.courier_subscriptions set trial_ends_at = $2, current_period_end = $2,
+                 next_due_at = $2, status = 'trial', cancelled_at = null, updated_at = now()
+               where courier_id = $1`, [courierId, until.toISOString()]);
+          } else {
+            await query(db,
+              `update public.courier_subscriptions set paid_until = $2, current_period_end = $2,
+                 next_due_at = $2, status = 'active', cancelled_at = null, updated_at = now(),
+                 current_period_start = coalesce(current_period_start, now())
+               where courier_id = $1`, [courierId, until.toISOString()]);
+          }
+          notifyBody = `Você ganhou ${days} dia(s) de assinatura. Válido até ${until.toLocaleDateString('pt-BR')}.`;
+        } else {
+          // Ajuste negativo (correção/teste de vencimento): encurta o fim vigente.
+          if (!latest) throw new ApiError(400, 'no_period', 'Não há período vigente para ajustar.');
+          const until = new Date(latest.getTime() + days * dayMs);
+          await query(db,
+            `update public.courier_subscriptions set
+               trial_ends_at = case when trial_ends_at = $3 then $2 else trial_ends_at end,
+               paid_until = case when paid_until = $3 then $2 else paid_until end,
+               exempt_until = case when exempt_until = $3 then $2 else exempt_until end,
+               current_period_end = $2, next_due_at = $2, updated_at = now()
+             where courier_id = $1`,
+            [courierId, until.toISOString(), latest.toISOString()]);
+          notifyBody = 'Sua assinatura foi ajustada pelo suporte.';
+        }
+      } else if (b.action === 'exempt' || b.action === 'exempt_temporary' || b.action === 'exempt_permanent') {
+        const permanent = b.action === 'exempt_permanent' || (b.action === 'exempt' && !b.days);
+        if (permanent) {
+          await query(db,
+            `update public.courier_subscriptions set exempt_permanent = true, exempt_until = null,
+               status = 'exempt', cancelled_at = null, suspended_at = null, updated_at = now()
+             where courier_id = $1`, [courierId]);
+          notifyBody = 'Sua mensalidade foi isenta pela GO Delivery.';
+        } else {
+          const days = b.days ?? 30;
+          if (days <= 0) throw new ApiError(400, 'invalid_days', 'Informe os dias de isenção.');
+          const base = toDate(sub!.exempt_until);
+          const from = base && base > now ? base : now;
+          const until = new Date(from.getTime() + days * dayMs);
+          await query(db,
+            `update public.courier_subscriptions set exempt_permanent = false, exempt_until = $2,
+               status = 'exempt', cancelled_at = null, suspended_at = null, updated_at = now()
+             where courier_id = $1`, [courierId, until.toISOString()]);
+          notifyBody = `Sua mensalidade foi isenta por ${days} dia(s), até ${until.toLocaleDateString('pt-BR')}.`;
+        }
+      } else if (b.action === 'cancel') {
+        await query(db,
+          `update public.courier_subscriptions set status = 'cancelled', cancelled_at = now(),
+             auto_renew = false, updated_at = now() where courier_id = $1`, [courierId]);
+        await forceCourierOffline(db, courierId);
+        notifyTitle = 'Assinatura cancelada';
+        notifyBody = 'Sua assinatura foi cancelada. Você não receberá novos chamados.';
+      } else if (b.action === 'discount') {
+        if (b.discount_bps == null) throw new ApiError(400, 'invalid_discount', 'Informe o desconto.');
+        await query(db,
+          'update public.courier_subscriptions set discount_bps = $2, updated_at = now() where courier_id = $1',
+          [courierId, b.discount_bps]);
+        notifyBody = b.discount_bps > 0
+          ? `Você ganhou ${(b.discount_bps / 100).toLocaleString('pt-BR')}% de desconto na mensalidade.`
+          : 'O desconto da sua mensalidade foi removido.';
+      } else if (b.action === 'suspend') {
+        await query(db,
+          `update public.courier_subscriptions set status = 'suspended', suspended_at = now(),
+             updated_at = now() where courier_id = $1`, [courierId]);
+        await forceCourierOffline(db, courierId);
+        notifyTitle = 'Assinatura suspensa';
+        notifyBody = 'Sua assinatura foi suspensa. Fale com o suporte.';
+      } else if (b.action === 'reactivate') {
+        await query(db,
+          `update public.courier_subscriptions set suspended_at = null, cancelled_at = null,
+             exempt_permanent = false, exempt_until = null,
+             status = 'awaiting_payment', updated_at = now() where courier_id = $1`, [courierId]);
+        notifyBody = 'Sua assinatura foi reativada.';
+      }
+
+      const afterRow = await one<SubscriptionRow>(db,
+        'select * from public.courier_subscriptions where courier_id = $1', [courierId]);
+      const after = adminSubView(
+        { ...afterRow!, courier_name: '', email: null, approval_status: 'approved', is_online: false, balance_cents: 0 }, cfg);
+      // Persiste o status derivado (exceto estados explícitos já gravados).
+      if (!['cancelled', 'suspended', 'exempt'].includes(after.status)) {
+        await query(db,
+          'update public.courier_subscriptions set status = $2, updated_at = now() where courier_id = $1',
+          [courierId, after.status]);
+      }
+      if (notifyBody) {
+        await query(db, 'select public.notify_user($1, $2, $3, $4, $5::jsonb)',
+          [courierId, `subscription_admin_${b.action}`, notifyTitle, notifyBody,
+           JSON.stringify({ reason: b.reason })]);
+      }
+      await auditMonetization(db, req.user!.id, 'monetization.subscription_action',
+        'courier_subscriptions', courierId,
+        { action: b.action, days: b.days ?? null, discount_bps: b.discount_bps ?? null,
+          before, after, reason: b.reason });
+      const view = await subscriptionView(db, courierId);
+      return { ok: true, action: b.action, subscription: view, item: after };
+    });
+    return result;
+  });
+
+  // ------------------------------------------------- transações/receitas
+  async function panelTransactions(db: Db, f: PanelFilters) {
+    return query<Record<string, unknown>>(db, `
+      select * from (
+        select sp.id, sp.created_at, 'subscription' as kind, 'Assinatura' as source,
+               sp.method, sp.status, sp.amount_cents, null::bigint as credits_cents,
+               null::bigint as fee_cents, sp.courier_id, p.full_name as courier_name,
+               null::uuid as merchant_id, null::text as merchant_name,
+               null::text as package_name, sp.paid_at, sp.receipt_url,
+               'Mensalidade do entregador' as description
+          from public.subscription_payments sp
+          join public.profiles p on p.id = sp.courier_id
+         where sp.created_at >= $1 and sp.created_at < $2
+           and $3::text is null and $4::text is null
+           and ($5::text is null or sp.courier_id::text = $5)
+        union all
+        select mr.id, mr.created_at, 'recharge', 'Recarga', mr.method, mr.status,
+               mr.total_cents, mr.credits_cents, mr.fee_cents, null, null,
+               mr.merchant_id, coalesce(m.trade_name, p2.full_name), mr.package_name,
+               mr.credited_at, mr.receipt_url, 'Recarga de créditos do lojista'
+          from public.merchant_recharges mr
+          join public.merchants m on m.id = mr.merchant_id
+          join public.profiles p2 on p2.id = mr.merchant_id
+         where mr.created_at >= $1 and mr.created_at < $2 and $5::text is null
+           and ($4::text is null or mr.merchant_id::text = $4)
+           and ($3::text is null or exists (select 1 from public.merchant_addresses ma
+                 where ma.merchant_id = mr.merchant_id and lower(ma.city) = lower($3)))
+        union all
+        select pc.id, pc.created_at, 'commission', 'Comissão', null, 'confirmed',
+               pc.amount_cents, null, null, d.courier_id, pc2.full_name,
+               d.merchant_id, m2.trade_name, null, pc.created_at, null,
+               'Comissão da entrega ' || d.code
+          from public.platform_commissions pc
+          join public.deliveries d on d.id = pc.delivery_id
+          left join public.profiles pc2 on pc2.id = d.courier_id
+          left join public.merchants m2 on m2.id = d.merchant_id
+         where pc.created_at >= $1 and pc.created_at < $2 and pc.amount_cents > 0
+           and ($4::text is null or d.merchant_id::text = $4)
+           and ($5::text is null or d.courier_id::text = $5)
+           and ($3::text is null or lower(coalesce(d.dropoff_city, '')) = lower($3)
+                or exists (select 1 from public.merchant_addresses ma
+                     where ma.merchant_id = d.merchant_id and lower(ma.city) = lower($3)))
+        union all
+        select po.id, po.created_at, 'payout', 'Repasse', 'pix', po.status,
+               po.amount_cents, null, null, po.courier_id, p3.full_name,
+               null, null, null, case when po.status = 'done' then po.updated_at end, null,
+               'Repasse ao entregador'
+          from public.payouts po
+          join public.profiles p3 on p3.id = po.courier_id
+         where po.created_at >= $1 and po.created_at < $2
+           and $3::text is null and $4::text is null
+           and ($5::text is null or po.courier_id::text = $5)
+        union all
+        select rf.id, rf.created_at, 'refund', 'Estorno', null, rf.status,
+               -rf.amount_cents, null, null, null, null,
+               rf.merchant_id, m3.trade_name, null, null, null, rf.reason
+          from public.refunds rf
+          left join public.merchants m3 on m3.id = rf.merchant_id
+         where rf.created_at >= $1 and rf.created_at < $2 and $5::text is null
+           and ($4::text is null or rf.merchant_id::text = $4)
+           and ($3::text is null or exists (select 1 from public.merchant_addresses ma
+                 where ma.merchant_id = rf.merchant_id and lower(ma.city) = lower($3)))
+      ) t order by created_at desc limit 500`,
+      [f.from.toISOString(), f.to.toISOString(), f.city, f.merchantId, f.courierId]);
+  }
+
+  app.get('/admin/monetization/transactions', admin, async (req) => {
+    await requireSuperadmin(req);
+    const f = parsePanelFilters(req);
+    const items = await tx(req.user!.id, (db) => panelTransactions(db, f));
+    return { items, transactions: items, total: items.length };
+  });
+
+  app.get('/admin/monetization/revenues', admin, async (req) => {
+    await requireSuperadmin(req);
+    const f = parsePanelFilters(req);
+    const items = await tx(req.user!.id, async (db) => {
+      const rows = await query<Record<string, unknown>>(db, `
+        select * from (
+          select sp.id, coalesce(sp.paid_at, sp.created_at) as created_at,
+                 'subscription' as kind, 'Assinatura' as source, sp.status,
+                 case when sp.status in ('refunded','chargeback') then -sp.amount_cents
+                      else sp.amount_cents end as amount_cents,
+                 sp.courier_id, p.full_name as courier_name,
+                 null::uuid as merchant_id, null::text as merchant_name,
+                 'Mensalidade do entregador' as description
+            from public.subscription_payments sp
+            join public.profiles p on p.id = sp.courier_id
+           where sp.status in ('confirmed','refunded','chargeback')
+             and coalesce(sp.paid_at, sp.created_at) >= $1
+             and coalesce(sp.paid_at, sp.created_at) < $2
+             and $3::text is null and $4::text is null
+             and ($5::text is null or sp.courier_id::text = $5)
+          union all
+          select mr.id, coalesce(mr.credited_at, mr.created_at),
+                 'recharge_fee', 'Taxa de recarga', mr.status,
+                 case when mr.status in ('refunded','chargeback') then -mr.fee_cents
+                      else mr.fee_cents end,
+                 null, null, mr.merchant_id, m.trade_name,
+                 'Taxa da recarga' || coalesce(' ' || mr.package_name, ' personalizada')
+            from public.merchant_recharges mr
+            join public.merchants m on m.id = mr.merchant_id
+           where mr.status in ('confirmed','refunded','chargeback')
+             and coalesce(mr.credited_at, mr.created_at) >= $1
+             and coalesce(mr.credited_at, mr.created_at) < $2 and $5::text is null
+             and ($4::text is null or mr.merchant_id::text = $4)
+             and ($3::text is null or exists (select 1 from public.merchant_addresses ma
+                   where ma.merchant_id = mr.merchant_id and lower(ma.city) = lower($3)))
+          union all
+          select pc.id, pc.created_at, 'commission', 'Comissão', 'confirmed',
+                 pc.amount_cents, d.courier_id, p2.full_name,
+                 d.merchant_id, m2.trade_name, 'Comissão da entrega ' || d.code
+            from public.platform_commissions pc
+            join public.deliveries d on d.id = pc.delivery_id
+            left join public.profiles p2 on p2.id = d.courier_id
+            left join public.merchants m2 on m2.id = d.merchant_id
+           where pc.created_at >= $1 and pc.created_at < $2 and pc.amount_cents > 0
+             and ($4::text is null or d.merchant_id::text = $4)
+             and ($5::text is null or d.courier_id::text = $5)
+             and ($3::text is null or lower(coalesce(d.dropoff_city, '')) = lower($3)
+                  or exists (select 1 from public.merchant_addresses ma
+                       where ma.merchant_id = d.merchant_id and lower(ma.city) = lower($3)))
+        ) t order by created_at desc limit 500`,
+        [f.from.toISOString(), f.to.toISOString(), f.city, f.merchantId, f.courierId]);
+      return rows;
+    });
+    const total = items.reduce((a, r) => a + num(r.amount_cents), 0);
+    return { items, revenues: items, total_cents: total, total: items.length };
+  });
+
+  app.get('/admin/monetization/delinquency', admin, async (req) => {
+    await requireSuperadmin(req);
+    const f = parsePanelFilters(req);
+    return tx(req.user!.id, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      const now = new Date();
+      const items = (await loadAdminSubscriptions(db))
+        .filter((r) => !f.courierId || r.courier_id === f.courierId)
+        .filter(() => !f.merchantId && !f.city)
+        .map((r) => adminSubView(r, cfg))
+        .filter((v) => v.status === 'expired' || v.status === 'awaiting_payment')
+        .map((v) => ({
+          ...v,
+          amount_cents: v.amount_due_cents,
+          days_overdue: v.next_due_at
+            ? Math.max(0, Math.floor((now.getTime() - new Date(v.next_due_at).getTime()) / 86400_000))
+            : 0,
+        }))
+        .sort((a, b) => b.days_overdue - a.days_overdue);
+      const total = items.reduce((a, i) => a + i.amount_cents, 0);
+      return { items, delinquency: items, total_cents: total, delinquency_cents: total, total: items.length };
+    });
+  });
+
+  app.get('/admin/monetization/audit', admin, async (req) => {
+    await requireSuperadmin(req);
+    const { limit, offset } = pagination(req, 100);
+    const items = await tx(req.user!.id, async (db) => {
+      const versions = await query<Record<string, unknown>>(db, `
+        select v.id, v.created_at, 'monetization.config_update' as action, 'monetization_config' as entity,
+               v.reason, p.full_name as actor_name,
+               jsonb_build_object('before', v.previous_config, 'after', v.config) as changes,
+               v.version
+          from public.monetization_config_versions v
+          left join public.profiles p on p.id = v.actor_id
+         order by v.created_at desc limit $1 offset $2`, [limit, offset]);
+      const logs = await query<Record<string, unknown>>(db, `
+        select a.id, a.created_at, a.action, a.entity, a.entity_id,
+               a.data->>'reason' as reason, p.full_name as actor_name,
+               jsonb_build_object('before', a.data->'before', 'after', a.data->'after') as changes,
+               a.data
+          from public.audit_logs a
+          left join public.profiles p on p.id = a.actor_id
+         where a.action like 'monetization.%'
+         order by a.created_at desc limit $1 offset $2`, [limit, offset]);
+      return [...versions, ...logs]
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, limit);
+    });
+    return { items, audit: items, history: items, total: items.length };
+  });
+
+  app.get('/admin/monetization/export.csv', admin, async (req, reply) => {
+    await requireSuperadmin(req);
+    const f = parsePanelFilters(req);
+    const items = await tx(req.user!.id, (db) => panelTransactions(db, f));
+    const esc = (v: unknown) => {
+      const s = v == null ? '' : String(v);
+      return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = ['data', 'tipo', 'fonte', 'status', 'metodo', 'valor_centavos',
+      'valor_reais', 'creditos_centavos', 'taxa_centavos', 'entregador', 'lojista',
+      'pacote', 'descricao'];
+    const lines = items.map((r) => [
+      r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+      r.kind, r.source, r.status, r.method, r.amount_cents,
+      (num(r.amount_cents) / 100).toFixed(2).replace('.', ','),
+      r.credits_cents, r.fee_cents, r.courier_name, r.merchant_name,
+      r.package_name, r.description,
+    ].map(esc).join(';'));
+    return reply
+      .header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="go-delivery-monetizacao.csv"')
+      .send(`\uFEFF${header.join(';')}\n${lines.join('\n')}\n`);
+  });
+}

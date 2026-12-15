@@ -332,7 +332,7 @@ export function AdminCouriers() {
               <p className="truncate font-semibold">{r.profile.full_name} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.email} · {r.vehicle?.plate ?? 'sem moto'} · desde {dateTime(r.created_at)}</p>
             </div>
-            {r.is_online && <Badge tone="green">Online</Badge>}
+            {r.is_online ? <Badge tone="green">Online</Badge> : r.approval_status === 'approved' ? <Badge tone="red">Offline</Badge> : null}
             <Badge tone={APPROVAL[r.approval_status].tone}>{APPROVAL[r.approval_status].label}</Badge>
           </button>
         ))}

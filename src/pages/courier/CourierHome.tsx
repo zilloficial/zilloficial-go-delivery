@@ -16,6 +16,7 @@ import { alertNewOffer } from '@/lib/push';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, km, minutes } from '@/lib/format';
 import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
+import { SubscriptionCard } from './SubscriptionCard';
 import { getCurrentPosition, type LatLng } from '@/lib/geo';
 
 interface OfferStop { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }
@@ -307,6 +308,9 @@ export default function CourierHome() {
           <div className="mt-3"><Alert tone={msg ? 'red' : 'orange'} icon={<AlertTriangle className="h-4 w-4" />}>
             {msg ?? tracking.error ?? 'Localização desatualizada. Mantenha o app aberto e o GPS ligado.'}
           </Alert></div>
+        )}
+        {!activeId && (
+          <div className="mt-4"><SubscriptionCard /></div>
         )}
         <div className="mt-4 grid grid-cols-4 gap-2 text-center">
           <Mini icon={<Wallet className="h-4 w-4" />} label="Ganhos hoje" value={brl(stats?.earnings_cents)} />

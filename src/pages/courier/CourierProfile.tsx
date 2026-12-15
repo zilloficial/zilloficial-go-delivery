@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Bell, Bike, ChevronRight, FileCheck2, KeyRound } from 'lucide-react';
+import { BadgeCheck, Bell, Bike, ChevronRight, Crown, FileCheck2, KeyRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Avatar, BottomNav, courierAction, courierNav, Page } from '@/components/layout';
 import { Mascot } from '@/components/brand';
@@ -57,6 +57,14 @@ export default function CourierProfile() {
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Bell className="h-5 w-5" /></span>
             <span className="flex-1 font-semibold">Notificações</span>
             {unread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <Link to="/entregador/assinatura" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Crown className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Minha Assinatura</span>
+              <span className="block text-xs text-brand-muted">Plano, vencimento e pagamentos — 100% das entregas são suas</span>
+            </span>
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <div className="flex items-center gap-3 p-3">

@@ -7,6 +7,7 @@ import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { computeRouteMulti, validLatLng } from '../geo';
 import { type PricingSettings } from '../pricing';
+import { effectiveCommissionBps, getMonetizationConfig, modelName } from '../monetization';
 import { pickZone, priceWithZone, type DynamicsZone } from '../zones';
 import { processRefunds } from '../refunds';
 import { fileUrl } from '../uploads';
@@ -105,9 +106,13 @@ export function deliveryRoutes(app: FastifyInstance): void {
                 multiplier_bps, base_fare_cents, per_km_cents,
                 dispatch_radius_initial_m, color, active
          from public.dynamics_zones where active`);
-      return { settings: s, maxRoute: dyn?.max_route ?? 60000, maxStops: dyn?.max_stops ?? 10, zones };
+      const cfg = await getMonetizationConfig(db);
+      // Comissão efetiva do modelo vigente (0 no assinatura/GO = 100% do
+      // entregador; preservada no modelo atual de comissão).
+      const settings = { ...s, platform_fee_bps: effectiveCommissionBps(cfg) };
+      return { settings, maxRoute: dyn?.max_route ?? 60000, maxStops: dyn?.max_stops ?? 10, zones, cfg };
     });
-    const { settings, maxRoute, maxStops, zones } = prepared;
+    const { settings, maxRoute, maxStops, zones, cfg } = prepared;
     const stopPoints = [b.dropoff, ...(b.stops ?? [])];
     if (stopPoints.length > maxStops) {
       throw new ApiError(422, 'too_many_stops', `A rota aceita no máximo ${maxStops} paradas.`);
@@ -127,7 +132,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
          returning id`,
         [uid, b.pickup.lat, b.pickup.lng, b.dropoff.lat, b.dropoff.lng, price.distance_m, route.duration_s,
          route.polyline, settings.id,
-         JSON.stringify({ ...settings, breakdown: price, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length,
+         JSON.stringify({ ...settings, breakdown: price, monetization_model: modelName(cfg.model), route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length,
            zone: zone ? { id: zone.id, name: zone.name, multiplier_bps: zone.multiplier_bps,
              dispatch_radius_initial_m: zone.dispatch_radius_initial_m } : null }),
          price.total_cents, price.platform_fee_cents, price.courier_payout_cents,
@@ -136,7 +141,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
       one(db,
         `select id, distance_m, duration_s, route_polyline, total_cents, expires_at
          from public.delivery_quotes where id = $1`, [inserted!.id]));
-    return { quote: { ...quote, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length, zone_name: zone?.name ?? null } };
+    return { quote: { ...quote, platform_fee_cents: price.platform_fee_cents, courier_payout_cents: price.courier_payout_cents, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length, zone_name: zone?.name ?? null } };
   });
 
   // Cria a entrega a partir da cotação. Com Asaas: gera a cobrança (busca só
@@ -191,13 +196,14 @@ export function deliveryRoutes(app: FastifyInstance): void {
     });
     if ('existing' in prepared && prepared.existing) return prepared.existing;
     const { quote, profile, merchant } = prepared as Exclude<typeof prepared, { existing: unknown }>;
-    // Sem promoções: uma cotação antiga que tenha desconto guardado é
-    // neutralizada — a entrega nasce pelo valor cheio (total original e
-    // comissão integral), sem promotion_id e com desconto zero.
+    // Sem promoções: a entrega nasce pelo valor cheio da cotação, com a
+    // comissão que valia na cotação (modelo vigente naquele momento;
+    // 0 no assinatura/GO). Desconto legado volta para a comissão.
     const legacyDiscount = Number(quote.discount_cents ?? 0);
     const totalCents = legacyDiscount > 0 && quote.original_total_cents != null
       ? Number(quote.original_total_cents) : Number(quote.total_cents);
-    const platformFeeCents = Number(quote.platform_fee_cents) + legacyDiscount;
+    const platformFeeCents = Math.min(totalCents, Number(quote.platform_fee_cents ?? 0) + legacyDiscount);
+    const courierPayoutCents = totalCents - platformFeeCents;
 
     // Asaas: cliente do lojista (criado uma vez)
     let customerId: string | null = merchant?.asaas_customer_id ?? null;
@@ -234,7 +240,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
          b.dropoff.state?.toUpperCase() ?? null, b.dropoff.reference ?? null, quote.dropoff_lat, quote.dropoff_lng,
          b.package.category, b.package.size, b.package.notes ?? null, b.package.order_number ?? null, b.proof_method,
          quote.distance_m, quote.duration_s, quote.route_polyline, totalCents, platformFeeCents,
-         quote.courier_payout_cents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
+         courierPayoutCents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
          null, 0, b.preferred_courier_id ?? null]);
       await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
       // Paradas ordenadas: 01 = destino principal, depois as extras na ordem.
@@ -265,29 +271,36 @@ export function deliveryRoutes(app: FastifyInstance): void {
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,
         [d!.id, uid]);
       if (b.payment_method === 'app_credits') {
-        // Débito atômico: saldo insuficiente desfaz a entrega inteira.
+        // Reserva atômica (lock na carteira): verifica o saldo DISPONÍVEL
+        // (total − reservado) e reserva o valor; débito definitivo só na
+        // conclusão, cancelamento libera. Sem uso simultâneo do mesmo saldo.
         await query(db,
           `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [uid]);
-        const wallet = await one<{ balance_cents: number }>(db,
-          'select balance_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [uid]);
+        const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+          'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [uid]);
         const balance = Number(wallet?.balance_cents ?? 0);
-        if (balance < totalCents) {
+        const reservedBefore = Number(wallet?.reserved_cents ?? 0);
+        const available = balance - reservedBefore;
+        if (available < totalCents) {
           const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
           throw new ApiError(422, 'insufficient_credits',
-            `Saldo insuficiente: você tem ${fmt(balance)} em créditos e a corrida custa ${fmt(totalCents)}.`);
+            `Saldo insuficiente: você tem ${fmt(Math.max(available, 0))} em créditos disponíveis e a corrida custa ${fmt(totalCents)}.`);
         }
-        const after = balance - totalCents;
+        const reservedAfter = reservedBefore + totalCents;
         await query(db,
-          'update public.merchant_credit_wallets set balance_cents = $2, updated_at = now() where merchant_id = $1',
-          [uid, after]);
+          'update public.merchant_credit_wallets set reserved_cents = $2, updated_at = now() where merchant_id = $1',
+          [uid, reservedAfter]);
+        await query(db,
+          `insert into public.delivery_credit_reservations(delivery_id, merchant_id, amount_cents)
+           values ($1, $2, $3)`, [d!.id, uid, totalCents]);
         const pay = await one<PaymentRow>(db,
           `insert into public.payments(delivery_id, merchant_id, provider, environment, method, amount_cents, status, confirmed_at, idempotency_key)
            values ($1, $2, 'app_credits', 'app_credits', 'app_credits', $3, 'confirmed', now(), $4) returning *`,
           [d!.id, uid, totalCents, `create:${d!.id}`]);
         await query(db,
           `insert into public.merchant_credit_transactions(merchant_id, delivery_id, kind, amount_cents, balance_after_cents, description, created_by, idempotency_key)
-           values ($1, $2, 'delivery_debit', $3, $4, $5, $1, $6)`,
-          [uid, d!.id, -totalCents, after, `Corrida ${d!.code} paga com créditos`, `credit-debit:${pay!.id}`]);
+           values ($1, $2, 'delivery_reserve', 0, $3, $4, $1, $5)`,
+          [uid, d!.id, balance, `Reserva da corrida ${d!.code} (débito na conclusão)`, `credit-reserve:${d!.id}`]);
         await query(db,
           `insert into public.financial_transactions(merchant_id, delivery_id, payment_id, kind, amount_cents, idempotency_key, description)
            values ($1, $2, $3, 'merchant_charge', $4, $5, $6) on conflict (idempotency_key) do nothing`,
@@ -295,18 +308,23 @@ export function deliveryRoutes(app: FastifyInstance): void {
         await query(db,
           `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
            values ($1, 'delivery.create', 'deliveries', $2, $3::jsonb)`,
-          [uid, d!.id, JSON.stringify({ total_cents: totalCents, payment_method: 'app_credits', credit_balance_after_cents: after })]);
+          [uid, d!.id, JSON.stringify({ total_cents: totalCents, payment_method: 'app_credits', credit_balance_cents: balance, credit_reserved_cents: reservedAfter })]);
         await query(db, `select public.start_search($1, 'payment_confirmed')`, [d!.id]);
-        return { ...d!, creditPayment: pay, creditBalanceAfter: after };
+        return { ...d!, creditPayment: pay, creditBalanceAfter: balance - reservedAfter, creditReserved: reservedAfter, creditTotal: balance };
       }
       return d!;
     });
 
     if (b.payment_method === 'app_credits') {
-      const d = delivery as typeof delivery & { creditPayment: PaymentRow; creditBalanceAfter: number };
+      const d = delivery as typeof delivery & {
+        creditPayment: PaymentRow; creditBalanceAfter: number; creditReserved: number; creditTotal: number;
+      };
       return reply.code(201).send({
         delivery_id: delivery.id, payment: publicPayment(d.creditPayment),
         credit_balance_cents: d.creditBalanceAfter,
+        available_cents: d.creditBalanceAfter,
+        reserved_cents: d.creditReserved,
+        total_balance_cents: d.creditTotal,
       });
     }
 

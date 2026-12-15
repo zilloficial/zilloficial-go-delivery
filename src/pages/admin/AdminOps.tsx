@@ -46,7 +46,7 @@ function DeliverySheet({ d, onClose, onDone }: { d: DRow | null; onClose: () => 
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Stat label="Lojista paga" value={brl(d.price_total_cents)} />
         <Stat label="Motoboy recebe" value={brl(d.courier_payout_cents)} />
-        <Stat label="GO recebe" value={brl(d.platform_fee_cents)} />
+        <Stat label="Taxa GO (antiga)" value={brl(d.platform_fee_cents)} />
       </div>
       <div className="mt-4 space-y-1.5 text-sm">
         <p><span className="text-brand-muted">Coleta:</span> {d.pickup_name}</p>
@@ -149,7 +149,7 @@ export function AdminFinance() {
     <AdminPage title="Financeiro">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Recebido no mês" value={brl(confirmedMonth)} />
-        <Stat label="Comissão GO no mês" value={brl(comm)} />
+        <Stat label="Mensalidades GO no mês" value={brl(comm)} />
         <Stat label="A repassar (disponível)" value={brl(pending.available)} />
         <Stat label="A liberar (pendente)" value={brl(pending.pending)} />
       </div>

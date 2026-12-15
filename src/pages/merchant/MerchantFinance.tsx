@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthProvider';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, dateTime } from '@/lib/format';
 import { downloadCSV, downloadPDF } from '@/lib/export';
+import { RechargeSection } from './RechargeSection';
 
 interface PaymentRow {
   id: string; created_at: string; confirmed_at: string | null; amount_cents: number; method: string; status: string;
@@ -85,7 +86,8 @@ export default function MerchantFinance() {
           <Stat label="Semana" value={brl(totals.week)} />
           <Stat label="Mês" value={brl(totals.month)} />
         </div></div>
-        <div className="no-scrollbar mt-6 overflow-x-auto">
+        <RechargeSection />
+        <div className="no-scrollbar mt-8 overflow-x-auto">
           <Chips value={period} onChange={setPeriod} options={[{ value: 'today', label: 'Hoje' }, { value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'custom', label: 'Período' }]} />
         </div>
         {period === 'custom' && (

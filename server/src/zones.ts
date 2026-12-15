@@ -76,6 +76,8 @@ export function priceWithZone(
   const mult = Number(zone.multiplier_bps ?? 10000);
   if (mult === 10000) return base;
   const total = Math.max(1, Math.round((base.total_cents * mult) / 10000));
+  // Comissão do modelo vigente sobre o total com dinâmica (0 no GO:
+  // 100% do frete, inclusive o adicional da zona, é do entregador).
   const fee = platformFee(total, settings.platform_fee_bps);
   return { ...base, total_cents: total, platform_fee_cents: fee, courier_payout_cents: total - fee };
 }

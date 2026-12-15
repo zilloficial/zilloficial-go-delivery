@@ -12,6 +12,7 @@ import { processRefunds } from '../refunds';
 import { pagination, parseBody, uuidParam } from './helpers';
 import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk } from '../uploads';
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
+import { getMonetizationConfig, saveMonetizationConfig } from '../monetization';
 
 /**
  * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
@@ -292,13 +293,30 @@ export function adminRoutes(app: FastifyInstance): void {
     return adminTx(req, null, async (db) => (await one<{ d: unknown }>(db, 'select public.admin_dashboard($1) as d', [tz]))!.d);
   });
 
-  app.get('/admin/online-couriers', admin, async (req) => ({
-    couriers: await adminTx(req, 'couriers', (db) => query(db,
-      `select c.id as courier_id, p.full_name, l.lat, l.lng, l.recorded_at,
-         exists (select 1 from public.deliveries d where d.courier_id = c.id and public.is_active_status(d.status)) as busy
-       from public.couriers c join public.profiles p on p.id = c.id join public.courier_locations l on l.courier_id = c.id
-       where c.is_online`)),
-  }));
+  // Mapa de motoboys do admin: online (posição exata, como sempre) +
+  // OFFLINE aprovado na última localização conhecida, aproximada
+  // (~100 m), com status e horário — marcador vermelho no painel.
+  app.get('/admin/online-couriers', admin, async (req) => {
+    const couriers = await adminTx(req, 'couriers', (db) => query<Record<string, unknown>>(db,
+      `select c.id as courier_id, c.id, p.full_name,
+         split_part(p.full_name, ' ', 1) as first_name, p.avatar_path,
+         case when c.is_online then l.lat else round(l.lat::numeric, 3)::float8 end as lat,
+         case when c.is_online then l.lng else round(l.lng::numeric, 3)::float8 end as lng,
+         l.recorded_at, l.recorded_at as last_location_at, l.recorded_at as last_seen_at,
+         c.is_online,
+         case when c.is_online then 'online' else 'offline' end as status,
+         case when c.is_online then exists (
+           select 1 from public.deliveries d where d.courier_id = c.id
+             and public.is_active_status(d.status)) else false end as busy
+       from public.couriers c
+       join public.profiles p on p.id = c.id
+       join public.courier_locations l on l.courier_id = c.id
+       where p.deleted_at is null
+         and (c.is_online or c.approval_status = 'approved')
+       order by c.is_online desc, l.recorded_at desc limit 500`));
+    const offline = couriers.filter((c) => c.status === 'offline');
+    return { couriers, offline_couriers: offline, offline_count: offline.length };
+  });
 
   // ------------------------------------------------------------ motoboys
   app.get('/admin/couriers', admin, async (req) => ({
@@ -416,14 +434,16 @@ export function adminRoutes(app: FastifyInstance): void {
   app.get('/admin/merchants/:id/credits', admin, async (req) => {
     const id = uuidParam(req);
     return adminTx(req, 'merchants', async (db) => {
-      const wallet = await one<{ balance_cents: number }>(db,
-        'select balance_cents from public.merchant_credit_wallets where merchant_id = $1', [id]);
+      const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+        'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1', [id]);
       const transactions = await query(db,
         `select t.id, t.kind, t.amount_cents, t.balance_after_cents, t.description, t.delivery_id, d.code as delivery_code, t.created_at
            from public.merchant_credit_transactions t
            left join public.deliveries d on d.id = t.delivery_id
           where t.merchant_id = $1 order by t.created_at desc limit 50`, [id]);
-      return { balance_cents: Number(wallet?.balance_cents ?? 0), transactions };
+      const balance = Number(wallet?.balance_cents ?? 0);
+      const reserved = Number(wallet?.reserved_cents ?? 0);
+      return { balance_cents: balance, reserved_cents: reserved, available_cents: balance - reserved, transactions };
     });
   });
 
@@ -439,11 +459,12 @@ export function adminRoutes(app: FastifyInstance): void {
       if (!merchant) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
       await query(db,
         `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [id]);
-      const wallet = await one<{ balance_cents: number }>(db,
-        'select balance_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [id]);
+      const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+        'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [id]);
       const before = Number(wallet?.balance_cents ?? 0);
+      const reserved = Number(wallet?.reserved_cents ?? 0);
       const after = before + b.amount_cents;
-      if (after < 0) {
+      if (after < reserved) {
         const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         throw new ApiError(422, 'insufficient_credits', `Saldo insuficiente para remover: o lojista tem ${fmt(before)}.`);
       }
@@ -459,7 +480,7 @@ export function adminRoutes(app: FastifyInstance): void {
         `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
          values ($1, 'admin.merchant_credits', 'merchants', $2, $3::jsonb)`,
         [req.user!.id, id, JSON.stringify({ amount_cents: b.amount_cents, balance_before_cents: before, balance_after_cents: after, description })]);
-      return { balance_cents: after };
+      return { balance_cents: after, reserved_cents: reserved, available_cents: after - reserved };
     });
   });
 
@@ -653,7 +674,9 @@ export function adminRoutes(app: FastifyInstance): void {
       `select po.id, po.created_at, po.status, po.amount_cents, po.period_start, po.period_end, po.error, pr.full_name as courier_name
        from public.payouts po join public.profiles pr on pr.id = po.courier_id order by po.created_at desc limit 200`),
     totals: await one(db,
-      `select (select coalesce(sum(amount_cents), 0) from public.platform_commissions where created_at >= date_trunc('month', now()))::bigint as commission_month,
+      `select ((select coalesce(sum(amount_cents), 0) from public.platform_commissions where created_at >= date_trunc('month', now()))
+              + (select coalesce(sum(amount_cents), 0) from public.subscription_payments
+                  where status = 'confirmed' and paid_at >= date_trunc('month', now())))::bigint as commission_month,
               (select coalesce(sum(amount_cents), 0) from public.payments where status = 'confirmed' and confirmed_at >= date_trunc('month', now()))::bigint as received_month,
               (select coalesce(sum(available_cents), 0) from public.wallets)::bigint as wallets_available,
               (select coalesce(sum(pending_cents), 0) from public.wallets)::bigint as wallets_pending`),
@@ -666,10 +689,21 @@ export function adminRoutes(app: FastifyInstance): void {
   app.post('/admin/pricing', admin, async (req) => {
     const b = parseBody(z.object({
       base_fare_cents: z.number().int().positive(), included_distance_m: z.number().int().min(0),
-      per_km_cents: z.number().int().min(0), platform_fee_bps: z.number().int().min(0).max(10000), notes: z.string().max(200).nullable().optional(),
+      per_km_cents: z.number().int().min(0),
+      platform_fee_bps: z.number().int().min(0).max(10000).optional(),
+      notes: z.string().max(200).nullable().optional(),
     }), req);
-    const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5) as id',
-      [b.base_fare_cents, b.included_distance_m, b.per_km_cents, b.platform_fee_bps, b.notes ?? null]));
+    const row = await adminTx(req, null, async (db) => {
+      const cfg = await getMonetizationConfig(db);
+      const bps = b.platform_fee_bps ?? cfg.commission_bps;
+      const created = await one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5) as id',
+        [b.base_fare_cents, b.included_distance_m, b.per_km_cents, bps, b.notes ?? null]);
+      if (bps !== cfg.commission_bps) {
+        await saveMonetizationConfig(db, { commission_bps: bps },
+          { actorId: req.user!.id, reason: 'Comissão ajustada na tarifa', action: 'monetization.commission_update' });
+      }
+      return created;
+    });
     return { id: row?.id };
   });
   app.get('/admin/settings', admin, async (req) => ({
@@ -696,6 +730,10 @@ export function adminRoutes(app: FastifyInstance): void {
     preferred_courier_radius_m: { min: 100, max: 100000, def: 15000 },
     max_route_distance_m: { min: 1000, max: 300000, def: 60000 },
     max_stops_per_route: { min: 1, max: 20, def: 10 },
+    // Mensalidade do entregador (espelho da configuração de monetização)
+    courier_subscription_cents: { min: 0, max: 100000, def: 9990 },
+    courier_trial_enabled: { min: 0, max: 1, def: 1 },
+    courier_trial_days: { min: 1, max: 3650, def: 30 },
   };
   async function requireSuperadmin(req: FastifyRequest) {
     const ok = await tx(req.user!.id, (db) => one(db, 'select 1 where public.is_superadmin()'));
@@ -711,6 +749,10 @@ export function adminRoutes(app: FastifyInstance): void {
         const row = rows.find((r) => r.key === k);
         values[k] = row ? Number(row.value) : cfg.def;
       }
+      const cfg = await getMonetizationConfig(db);
+      values.courier_subscription_cents = cfg.subscription_price_cents;
+      values.courier_trial_enabled = cfg.trial_enabled ? 1 : 0;
+      values.courier_trial_days = cfg.trial_days;
       const pricing = await one(db, 'select * from public.pricing_settings where active');
       return { dynamics: values, pricing };
     });
@@ -723,7 +765,7 @@ export function adminRoutes(app: FastifyInstance): void {
         base_fare_cents: z.number().int().positive(),
         included_distance_m: z.number().int().min(0),
         per_km_cents: z.number().int().min(0),
-        platform_fee_bps: z.number().int().min(0).max(10000),
+        platform_fee_bps: z.number().int().min(0).max(10000).optional(),
       }).optional(),
     }), req);
     await tx(req.user!.id, async (db) => {
@@ -738,14 +780,32 @@ export function adminRoutes(app: FastifyInstance): void {
            on conflict (key) do update set value = excluded.value, updated_at = now()`,
           [k, JSON.stringify(v)]);
       }
+      // Mensalidade/período grátis da Dinâmica sincronizam a configuração
+      // de monetização (nova versão auditada), sem ativar modelo sozinhos.
+      const dyn = b.dynamics ?? {};
+      const cfgPatch: Record<string, unknown> = {};
+      if (dyn.courier_subscription_cents !== undefined) cfgPatch.subscription_price_cents = dyn.courier_subscription_cents;
+      if (dyn.courier_trial_enabled !== undefined) cfgPatch.trial_enabled = dyn.courier_trial_enabled !== 0;
+      if (dyn.courier_trial_days !== undefined) cfgPatch.trial_days = dyn.courier_trial_days;
+      if (b.pricing?.platform_fee_bps !== undefined) cfgPatch.commission_bps = b.pricing.platform_fee_bps;
+      if (Object.keys(cfgPatch).length) {
+        const cfg = await getMonetizationConfig(db);
+        const differs = Object.entries(cfgPatch).some(([k, v]) => (cfg as unknown as Record<string, unknown>)[k] !== v);
+        if (differs) {
+          await saveMonetizationConfig(db, cfgPatch,
+            { actorId: req.user!.id, reason: 'Ajuste pela Dinâmica do Super Admin', action: 'monetization.dynamics_update' });
+        }
+      }
       if (b.pricing) {
         const cur = await one<Record<string, number>>(db, 'select * from public.pricing_settings where active');
-        const changed = !cur || ['base_fare_cents', 'included_distance_m', 'per_km_cents', 'platform_fee_bps']
-          .some((f) => Number(cur[f]) !== b.pricing![f as keyof typeof b.pricing]);
+        const bps = b.pricing.platform_fee_bps ?? Number(cur?.platform_fee_bps ?? 0);
+        const changed = !cur || Number(cur.platform_fee_bps) !== bps
+          || ['base_fare_cents', 'included_distance_m', 'per_km_cents']
+            .some((f) => Number(cur[f]) !== b.pricing![f as keyof typeof b.pricing]);
         if (changed) {
           await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5)',
             [b.pricing.base_fare_cents, b.pricing.included_distance_m, b.pricing.per_km_cents,
-             b.pricing.platform_fee_bps, 'Dinâmica do Super Admin']);
+             bps, 'Dinâmica do Super Admin']);
         }
       }
       await query(db,

@@ -82,7 +82,7 @@ export function CourierLegend({ counts, className }: {
     <div className={cn('space-y-1 text-xs font-semibold', className)}>
       {item(COURIER_MARKER.available, 'Disponível', counts?.available)}
       {item(COURIER_MARKER.busy, 'Ocupado', counts?.busy)}
-      {item(COURIER_MARKER.offline, 'Offline', counts?.offline)}
+      {item(COURIER_MARKER.offline, 'Offline (última posição)', counts?.offline)}
     </div>
   );
 }
@@ -255,6 +255,16 @@ export function MapView({
       if (existing) {
         existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
         existing.root.render(<Pin kind={mk.kind} label={mk.label} />);
+        const el = existing.marker.getElement();
+        if (mk.title) {
+          el.title = mk.title;
+          const popup = existing.marker.getPopup();
+          if (popup) popup.setText(mk.title);
+          else {
+            existing.marker.setPopup(new maplibregl.Popup({ offset: 56, closeButton: false }).setText(mk.title));
+            el.addEventListener('click', () => existing.marker.togglePopup());
+          }
+        }
       } else {
         const el = document.createElement('div');
         if (mk.title) el.title = mk.title;

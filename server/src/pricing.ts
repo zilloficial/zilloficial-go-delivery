@@ -2,7 +2,11 @@
  * Cálculo de frete GO Delivery — portado de supabase/functions/_shared/pricing.ts.
  * Valores monetários em CENTAVOS (inteiros).
  * Regra: valor = tarifa_mínima + max(0, distância_km − km_inclusos) × valor_km_adicional
- * (adicional arredondado PARA CIMA ao centavo; comissão half-up; motoboy = total − comissão).
+ * (adicional arredondado PARA CIMA ao centavo; comissão half-up;
+ * motoboy = total − comissão). A comissão efetiva vem do modelo de
+ * monetização vigente (ver monetization.ts): nos modelos assinatura/GO
+ * ela é 0 e o entregador fica com 100% do frete; no modelo atual
+ * (comissão) vale o platform_fee_bps configurado, preservado.
  */
 export interface PricingSettings {
   base_fare_cents: number;
@@ -27,8 +31,11 @@ function assertInt(name: string, v: number, min = 0) {
   }
 }
 
+/** Comissão da plataforma (half-up). feeBps 0 = 100% do entregador. */
 export function platformFee(totalCents: number, feeBps: number): number {
   assertInt('totalCents', totalCents);
+  assertInt('feeBps', feeBps);
+  if (feeBps > 10000) throw new Error('Comissão acima de 100%');
   return Math.floor((totalCents * feeBps + 5000) / 10000);
 }
 
@@ -37,7 +44,6 @@ export function calculatePrice(distanceMeters: number, settings: PricingSettings
   assertInt('included_distance_m', settings.included_distance_m);
   assertInt('per_km_cents', settings.per_km_cents);
   assertInt('platform_fee_bps', settings.platform_fee_bps);
-  if (settings.platform_fee_bps > 10000) throw new Error('Comissão acima de 100%');
   if (!Number.isFinite(distanceMeters) || distanceMeters < 0) throw new Error('Distância inválida');
   const distance_m = Math.round(distanceMeters);
   const extra_distance_m = Math.max(0, distance_m - settings.included_distance_m);

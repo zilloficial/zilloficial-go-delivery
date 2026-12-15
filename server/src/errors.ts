@@ -27,6 +27,7 @@ const PG_CODE_STATUS: Record<string, number> = {
   active_deliveries: 409,
   balance_pending: 409,
   integration_not_configured: 503,
+  subscription_expired: 402,
   distance_too_long: 422,
   route_not_found: 422,
   forbidden_permission: 403,
@@ -65,7 +66,12 @@ export function mapPgError(e: unknown): unknown {
   const m = err.message.match(/^([a-z][a-z_]+)(?::\s*(.*))?$/);
   if (m) {
     const code = m[1];
-    return new ApiError(PG_CODE_STATUS[code] ?? 400, code, m[2] ? `${code}: ${m[2]}` : code);
+    const known: Record<string, string> = {
+      subscription_expired:
+        'Sua assinatura está vencida. Regularize sua mensalidade para voltar a receber entregas.',
+    };
+    return new ApiError(PG_CODE_STATUS[code] ?? 400, code,
+      known[code] ?? (m[2] ? `${code}: ${m[2]}` : code));
   }
   return e;
 }

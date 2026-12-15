@@ -13,7 +13,7 @@ const PUBLIC: Record<string, RouteMeta> = {
   '/': {
     title: 'GO Delivery — Você vende. A gente entrega.',
     description:
-      'Chame um motoboy para o seu negócio, veja o preço pela rota real e acompanhe a entrega ao vivo. Sem mensalidade: pague só pelo que usar.',
+      'Chame um motoboy para o seu negócio, veja o preço pela rota real e acompanhe a entrega ao vivo. Lojista sem mensalidade: pague só pelo que usar.',
     index: true,
   },
   '/cadastro/lojista': {

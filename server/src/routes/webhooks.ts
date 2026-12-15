@@ -2,19 +2,135 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { safeEqual } from '../auth';
 import { env } from '../config';
-import { one, query, tx } from '../db';
+import { one, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
+import {
+  confirmSubscriptionPayment, failSubscriptionPayment, refundSubscriptionPayment,
+} from '../subscription';
+import { confirmRecharge, failRecharge, refundRecharge } from '../recharge';
 
 const PAYMENT_OK = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']);
 const PAYMENT_FAIL = new Set(['PAYMENT_OVERDUE', 'PAYMENT_DELETED', 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', 'PAYMENT_REPROVED_BY_RISK_ANALYSIS']);
-const PAYMENT_REFUND = new Set(['PAYMENT_REFUNDED']);
+const PAYMENT_REFUND = new Set(['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED']);
+const PAYMENT_CHARGEBACK = new Set([
+  'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE',
+]);
 
 interface AsaasPayload {
   id?: string;
   event: string;
   dateCreated?: string;
-  payment?: { id: string; transactionReceiptUrl?: string };
+  payment?: {
+    id: string; transactionReceiptUrl?: string; value?: number; netValue?: number;
+    billingType?: string; subscription?: string; externalReference?: string;
+    pixTransaction?: string; txid?: string;
+  };
   transfer?: { id: string; failReason?: string };
+}
+
+const cents = (v?: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) : null);
+
+/**
+ * Pagamento de mensalidade do entregador (externalReference
+ * subscription:<id> ou cobrança de assinatura recorrente do Asaas).
+ * Retorna true quando o evento era de assinatura. Idempotente: a
+ * confirmação estende o período uma única vez.
+ */
+async function applySubscriptionEvent(db: Db, payload: AsaasPayload): Promise<boolean> {
+  const p = payload.payment;
+  if (!p?.id) return false;
+  let pay = await one<{ id: string }>(db,
+    'select id from public.subscription_payments where provider_payment_id = $1', [p.id]);
+  if (!pay && p.externalReference?.startsWith('subscription:')) {
+    pay = await one<{ id: string }>(db,
+      'select id from public.subscription_payments where id = $1',
+      [p.externalReference.slice('subscription:'.length)]);
+    if (pay) {
+      await query(db,
+        'update public.subscription_payments set provider_payment_id = $2 where id = $1 and provider_payment_id is null',
+        [pay.id, p.id]);
+    }
+  }
+  if (!pay && p.subscription) {
+    // Cobrança recorrente gerada pelo Asaas: cria o registro e confirma.
+    const sub = await one<{ courier_id: string; price_cents: number; discount_bps: number }>(db,
+      `select courier_id, price_cents, discount_bps from public.courier_subscriptions
+        where provider_subscription_id = $1`, [p.subscription]);
+    if (sub) {
+      const amount = cents(p.value) ?? Math.round((Number(sub.price_cents) * (10000 - Number(sub.discount_bps))) / 10000);
+      pay = await one<{ id: string }>(db,
+        `insert into public.subscription_payments(
+           courier_id, amount_cents, method, status, provider, environment,
+           provider_payment_id, auto_renew, idempotency_key)
+         values ($1, $2, 'credit_card', 'pending', 'asaas', $3, $4, true, $5)
+         on conflict (provider_payment_id) do update set updated_at = now()
+         returning id`,
+        [sub.courier_id, amount,
+         process.env.ASAAS_ENVIRONMENT === 'production' ? 'production' : 'sandbox',
+         p.id, `sub-asaas:${p.id}`]);
+    }
+  }
+  if (!pay) return false;
+  const ev = payload.event;
+  const gatewayFee = cents(p.value) != null && cents(p.netValue) != null
+    ? Math.max(0, cents(p.value)! - cents(p.netValue)!) : null;
+  if (PAYMENT_OK.has(ev)) {
+    await confirmSubscriptionPayment(db, pay.id, {
+      receiptUrl: p.transactionReceiptUrl ?? null,
+      txid: p.pixTransaction ?? p.txid ?? null,
+      gatewayFeeCents: gatewayFee,
+    });
+  } else if (ev === 'PAYMENT_OVERDUE') {
+    await failSubscriptionPayment(db, pay.id, 'expired', ev);
+  } else if (PAYMENT_FAIL.has(ev)) {
+    await failSubscriptionPayment(db, pay.id, 'failed', ev);
+  } else if (PAYMENT_REFUND.has(ev)) {
+    await refundSubscriptionPayment(db, pay.id, 'refunded');
+  } else if (PAYMENT_CHARGEBACK.has(ev)) {
+    await refundSubscriptionPayment(db, pay.id, 'chargeback');
+  }
+  return true;
+}
+
+/**
+ * Recarga de créditos do lojista (externalReference recharge:<id>).
+ * Crédito só após confirmação; duplicado não credita duas vezes.
+ */
+async function applyRechargeEvent(db: Db, payload: AsaasPayload): Promise<boolean> {
+  const p = payload.payment;
+  if (!p?.id) return false;
+  let rec = await one<{ id: string }>(db,
+    'select id from public.merchant_recharges where provider_payment_id = $1', [p.id]);
+  if (!rec && p.externalReference?.startsWith('recharge:')) {
+    rec = await one<{ id: string }>(db,
+      'select id from public.merchant_recharges where id = $1',
+      [p.externalReference.slice('recharge:'.length)]);
+    if (rec) {
+      await query(db,
+        'update public.merchant_recharges set provider_payment_id = $2 where id = $1 and provider_payment_id is null',
+        [rec.id, p.id]);
+    }
+  }
+  if (!rec) return false;
+  const ev = payload.event;
+  const gatewayFee = cents(p.value) != null && cents(p.netValue) != null
+    ? Math.max(0, cents(p.value)! - cents(p.netValue)!) : null;
+  if (PAYMENT_OK.has(ev)) {
+    await confirmRecharge(db, rec.id, {
+      receiptUrl: p.transactionReceiptUrl ?? null,
+      txid: p.pixTransaction ?? p.txid ?? null,
+      gatewayFeeCents: gatewayFee,
+    });
+  } else if (ev === 'PAYMENT_OVERDUE') {
+    await failRecharge(db, rec.id, 'expired', ev);
+  } else if (PAYMENT_FAIL.has(ev)) {
+    await failRecharge(db, rec.id, 'failed', ev);
+  } else if (PAYMENT_REFUND.has(ev)) {
+    await refundRecharge(db, rec.id, 'refunded');
+  } else if (PAYMENT_CHARGEBACK.has(ev)) {
+    await refundRecharge(db, rec.id, 'chargeback');
+  }
+  return true;
 }
 
 export function webhookRoutes(app: FastifyInstance): void {
@@ -45,7 +161,11 @@ export function webhookRoutes(app: FastifyInstance): void {
     try {
       await tx(null, async (db) => {
         const ev = payload.event;
-        if (payload.payment?.id) {
+        if (payload.payment?.id && await applySubscriptionEvent(db, payload)) {
+          // mensalidade tratada acima; não é pagamento de entrega
+        } else if (payload.payment?.id && await applyRechargeEvent(db, payload)) {
+          // recarga tratada acima; não é pagamento de entrega
+        } else if (payload.payment?.id) {
           const pid = payload.payment.id;
           if (PAYMENT_OK.has(ev)) {
             await query(db, 'select public.apply_payment_event($1, $2, $3)',

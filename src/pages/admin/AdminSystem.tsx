@@ -15,20 +15,21 @@ import { DynamicsZones } from './DynamicsZones';
 interface Pricing { id: string; base_fare_cents: number; included_distance_m: number; per_km_cents: number; platform_fee_bps: number; active: boolean; notes: string | null; created_at: string }
 export function AdminPricing() {
   const [rows, setRows] = useState<Pricing[] | null>(null);
-  const [f, setF] = useState({ base: '', included: '', perKm: '', fee: '', notes: '' });
+  const [f, setF] = useState({ base: '', included: '', perKm: '', notes: '' });
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     apiGet<{ pricing: Pricing[] }>('/admin/pricing').then((r) => {
       const list = r.pricing ?? []; setRows(list);
       const a = list.find((p) => p.active);
-      if (a) setF({ base: (a.base_fare_cents / 100).toFixed(2).replace('.', ','), included: String(a.included_distance_m / 1000).replace('.', ','), perKm: (a.per_km_cents / 100).toFixed(2).replace('.', ','), fee: String(a.platform_fee_bps / 100).replace('.', ','), notes: '' });
+      if (a) setF({ base: (a.base_fare_cents / 100).toFixed(2).replace('.', ','), included: String(a.included_distance_m / 1000).replace('.', ','), perKm: (a.per_km_cents / 100).toFixed(2).replace('.', ','), notes: '' });
     });
   }, []);
   useEffect(load, [load]);
   const num = (v: string) => Number(v.replace(',', '.'));
-  const parsed = { base_fare_cents: Math.round(num(f.base) * 100), included_distance_m: Math.round(num(f.included) * 1000), per_km_cents: Math.round(num(f.perKm) * 100), platform_fee_bps: Math.round(num(f.fee) * 100) };
-  const valid = parsed.base_fare_cents > 0 && parsed.included_distance_m >= 0 && parsed.per_km_cents >= 0 && parsed.platform_fee_bps >= 0 && parsed.platform_fee_bps <= 10000;
+  // Sem comissão por corrida: 100% do frete é do entregador (mensalidade na Dinâmica).
+  const parsed = { base_fare_cents: Math.round(num(f.base) * 100), included_distance_m: Math.round(num(f.included) * 1000), per_km_cents: Math.round(num(f.perKm) * 100), platform_fee_bps: 0 };
+  const valid = parsed.base_fare_cents > 0 && parsed.included_distance_m >= 0 && parsed.per_km_cents >= 0;
   const examples = valid ? [2000, 5000, 10000].map((m) => ({ m, p: calculatePrice(m, parsed) })) : [];
   const save = async () => {
     if (!confirm('Aplicar a nova tarifa? Vale para novas cotações; entregas já contratadas mantêm o valor.')) return;
@@ -38,14 +39,13 @@ export function AdminPricing() {
     setBusy(false);
   };
   return (
-    <AdminPage title="Tarifas" subtitle="Frete = tarifa mínima + km adicional além da distância inclusa, calculado pela rota real.">
+    <AdminPage title="Tarifas" subtitle="Frete = tarifa mínima + km adicional além da distância inclusa, calculado pela rota real. Sem comissão por corrida: 100% do frete é do entregador.">
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card space-y-3 p-5">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Tarifa mínima (R$)"><Input inputMode="decimal" value={f.base} onChange={(e) => setF({ ...f, base: e.target.value })} /></Field>
             <Field label="Distância inclusa (km)"><Input inputMode="decimal" value={f.included} onChange={(e) => setF({ ...f, included: e.target.value })} /></Field>
             <Field label="Km adicional (R$)"><Input inputMode="decimal" value={f.perKm} onChange={(e) => setF({ ...f, perKm: e.target.value })} /></Field>
-            <Field label="Comissão GO (%)"><Input inputMode="decimal" value={f.fee} onChange={(e) => setF({ ...f, fee: e.target.value })} /></Field>
           </div>
           <Field label="Observação"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Ex.: reajuste de janeiro" /></Field>
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
@@ -54,12 +54,12 @@ export function AdminPricing() {
         <div className="card p-5">
           <h2 className="font-bold">Simulação</h2>
           <table className="mt-3 w-full text-sm">
-            <thead className="text-left text-xs text-brand-muted"><tr><th className="pb-2">Distância</th><th>Lojista paga</th><th>Motoboy</th><th>GO</th></tr></thead>
-            <tbody>{examples.map(({ m, p }) => <tr key={m} className="border-t border-black/5"><td className="py-2">{m / 1000} km</td><td>{brl(p.total_cents)}</td><td>{brl(p.courier_payout_cents)}</td><td>{brl(p.platform_fee_cents)}</td></tr>)}</tbody>
+            <thead className="text-left text-xs text-brand-muted"><tr><th className="pb-2">Distância</th><th>Lojista paga</th><th>Entregador recebe (100%)</th></tr></thead>
+            <tbody>{examples.map(({ m, p }) => <tr key={m} className="border-t border-black/5"><td className="py-2">{m / 1000} km</td><td>{brl(p.total_cents)}</td><td>{brl(p.courier_payout_cents)}</td></tr>)}</tbody>
           </table>
           <h3 className="mt-6 font-bold">Histórico</h3>
           <div className="mt-2 space-y-1 text-xs text-brand-muted">
-            {(rows ?? []).map((p) => <p key={p.id}>{dateTime(p.created_at)} · {brl(p.base_fare_cents)} até {p.included_distance_m / 1000} km + {brl(p.per_km_cents)}/km · {p.platform_fee_bps / 100}% {p.active && <Badge tone="green">vigente</Badge>} {p.notes}</p>)}
+            {(rows ?? []).map((p) => <p key={p.id}>{dateTime(p.created_at)} · {brl(p.base_fare_cents)} até {p.included_distance_m / 1000} km + {brl(p.per_km_cents)}/km {p.active && <Badge tone="green">vigente</Badge>} {p.notes}</p>)}
           </div>
         </div>
       </div>
@@ -279,7 +279,7 @@ const DYNAMICS_FIELDS: { key: string; label: string; unit: string; hint: string 
 ];
 export function AdminDynamics() {
   const [vals, setVals] = useState<Record<string, string>>({});
-  const [price, setPrice] = useState({ base: '', included: '', perKm: '', fee: '' });
+  const [price, setPrice] = useState({ base: '', included: '', perKm: '' });
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
@@ -289,7 +289,6 @@ export function AdminDynamics() {
         base: (r.pricing.base_fare_cents / 100).toFixed(2).replace('.', ','),
         included: String(r.pricing.included_distance_m / 1000).replace('.', ','),
         perKm: (r.pricing.per_km_cents / 100).toFixed(2).replace('.', ','),
-        fee: String(r.pricing.platform_fee_bps / 100).replace('.', ','),
       });
     }).catch((e) => setMsg({ tone: 'red', text: errorMessage(e) }));
   }, []);
@@ -304,7 +303,7 @@ export function AdminDynamics() {
           base_fare_cents: Math.round(num(price.base) * 100),
           included_distance_m: Math.round(num(price.included) * 1000),
           per_km_cents: Math.round(num(price.perKm) * 100),
-          platform_fee_bps: Math.round(num(price.fee) * 100),
+          platform_fee_bps: 0,
         },
       });
       setMsg({ tone: 'green', text: 'Dinâmica salva e já valendo.' });
@@ -321,9 +320,17 @@ export function AdminDynamics() {
             <Field label="Tarifa mínima (R$)"><Input inputMode="decimal" value={price.base} onChange={(e) => setPrice({ ...price, base: e.target.value })} /></Field>
             <Field label="Km incluídos"><Input inputMode="decimal" value={price.included} onChange={(e) => setPrice({ ...price, included: e.target.value })} /></Field>
             <Field label="Valor por km adicional (R$)"><Input inputMode="decimal" value={price.perKm} onChange={(e) => setPrice({ ...price, perKm: e.target.value })} /></Field>
-            <Field label="Taxa da plataforma (%)"><Input inputMode="decimal" value={price.fee} onChange={(e) => setPrice({ ...price, fee: e.target.value })} /></Field>
           </div>
-          <p className="mt-3 text-sm text-brand-muted">Ex.: rota de 5 km = {brl(Math.round((num(price.base) + Math.max(0, 5 - num(price.included)) * num(price.perKm)) * 100))} para o lojista.</p>
+          <p className="mt-3 text-sm text-brand-muted">Ex.: rota de 5 km = {brl(Math.round((num(price.base) + Math.max(0, 5 - num(price.included)) * num(price.perKm)) * 100))} para o lojista — e 100% desse valor é do entregador, sem comissão por corrida.</p>
+        </section>
+        <section className="card p-5">
+          <h2 className="font-display text-lg font-extrabold">Mensalidade e modelo de monetização</h2>
+          <p className="mt-1 text-sm text-brand-muted">
+            Você entrega. Você ganha. 100% é seu! O cadastro do entregador é gratuito e, para receber
+            chamados, vale a assinatura. Mensalidade, dias grátis (de 1 dia até quantos você decidir),
+            modelo de monetização e taxas de recarga agora ficam em{' '}
+            <a href="/admin/monetizacao" className="font-bold text-brand-orange">Monetização › Configurações</a>.
+          </p>
         </section>
         <section className="card divide-y divide-black/5 p-2">
           {DYNAMICS_FIELDS.map((f) => (

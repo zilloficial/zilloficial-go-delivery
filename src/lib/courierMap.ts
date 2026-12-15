@@ -1,0 +1,92 @@
+/**
+ * Normaliza as rotas de mapa de entregadores (lojista e admin) para um
+ * formato único, incluindo OFFLINE na última localização conhecida
+ * (marcador vermelho). Aceita os formatos plausíveis da API:
+ * { couriers: [...] , offline_couriers: [...], offline_count } ou lista
+ * única com status/is_online por item e lat/lng ou last_lat/last_lng.
+ */
+
+export type CourierMapStatus = 'available' | 'busy' | 'offline';
+
+export interface CourierMapPoint {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  status: CourierMapStatus;
+  /** Última atualização da posição (ISO), quando a API fornece. */
+  lastSeenAt: string | null;
+  distanceM: number | null;
+  avatarPath: string | null;
+}
+
+export interface CourierMapData {
+  points: CourierMapPoint[];
+  available: CourierMapPoint[];
+  busy: CourierMapPoint[];
+  offline: CourierMapPoint[];
+  /** Total offline informado pela API (pode ser maior que os com posição). */
+  offlineCount: number;
+}
+
+type Row = Record<string, unknown>;
+const asRow = (v: unknown): Row => (v && typeof v === 'object' && !Array.isArray(v) ? v as Row : {});
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+function statusOf(r: Row, forced?: CourierMapStatus): CourierMapStatus {
+  if (forced) return forced;
+  const s = str(r.status)?.toLowerCase();
+  if (s === 'offline' || r.is_online === false || r.online === false) return 'offline';
+  if (s === 'busy' || s === 'occupied' || r.busy === true) return 'busy';
+  return 'available';
+}
+
+function pointOf(r: Row, forced?: CourierMapStatus): CourierMapPoint | null {
+  const last = asRow(r.last_location ?? r.last_position ?? r.location);
+  const lat = num(r.lat) ?? num(r.last_lat) ?? num(r.latitude) ?? num(last.lat);
+  const lng = num(r.lng) ?? num(r.last_lng) ?? num(r.longitude) ?? num(last.lng);
+  if (lat == null || lng == null) return null;
+  const id = str(r.id) ?? str(r.courier_id);
+  if (!id) return null;
+  return {
+    id,
+    name: str(r.first_name) ?? str(r.full_name) ?? str(r.name) ?? 'Entregador',
+    lat,
+    lng,
+    status: statusOf(r, forced),
+    lastSeenAt: str(r.last_seen_at) ?? str(r.last_location_at) ?? str(r.location_updated_at)
+      ?? str(r.recorded_at) ?? str(r.updated_at) ?? str(last.recorded_at) ?? str(last.updated_at),
+    distanceM: num(r.distance_m),
+    avatarPath: str(r.avatar_path),
+  };
+}
+
+export function normalizeCourierMap(payload: unknown): CourierMapData {
+  const root = asRow(payload);
+  const main = Array.isArray(payload) ? payload
+    : Array.isArray(root.couriers) ? root.couriers
+    : Array.isArray(root.items) ? root.items : [];
+  const offlineList = Array.isArray(root.offline_couriers) ? root.offline_couriers
+    : Array.isArray(root.offline) ? root.offline : [];
+
+  const byId = new Map<string, CourierMapPoint>();
+  for (const item of main) {
+    const p = pointOf(asRow(item));
+    if (p) byId.set(p.id, p);
+  }
+  for (const item of offlineList) {
+    const p = pointOf(asRow(item), 'offline');
+    if (p && !byId.has(p.id)) byId.set(p.id, p);
+  }
+  const points = [...byId.values()];
+  const offline = points.filter((p) => p.status === 'offline');
+  const declared = num(root.offline_count);
+  return {
+    points,
+    available: points.filter((p) => p.status === 'available'),
+    busy: points.filter((p) => p.status === 'busy'),
+    offline,
+    offlineCount: declared != null ? Math.max(declared, offline.length) : offline.length,
+  };
+}
