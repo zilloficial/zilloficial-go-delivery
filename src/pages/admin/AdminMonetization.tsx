@@ -618,7 +618,7 @@ function PackagesTab() {
   const credits = parseMoneyToCents(form.credits) ?? 0;
   const feeBps = Math.round((Number(form.feePct.replace(',', '.')) || 0) * 100);
   const fee = feeCentsFor(credits, feeBps);
-  const valid = form.name.trim().length >= 2 && credits > 0 && feeBps >= 0 && feeBps <= 10000;
+  const valid = form.name.trim().length >= 2 && credits > 0 && feeBps >= 0 && feeBps < 10000;
 
   const save = async () => {
     if (!valid) return;
@@ -740,7 +740,7 @@ function TiersTab() {
     fee_bps: Math.round((Number(r.feePct.replace(',', '.')) || 0) * 100),
   }));
   const valid = parsed.length > 0 && parsed.every((t) =>
-    t.min_cents >= 0 && (t.max_cents == null || t.max_cents >= t.min_cents) && t.fee_bps >= 0 && t.fee_bps <= 10000);
+    t.min_cents >= 0 && (t.max_cents == null || t.max_cents >= t.min_cents) && t.fee_bps >= 0 && t.fee_bps < 10000);
 
   const save = async () => {
     if (!valid) return;
@@ -788,7 +788,7 @@ function TiersTab() {
           <Button loading={busy} disabled={!valid} onClick={save}><Save className="h-4 w-4" /> Salvar faixas</Button>
         </div>
         {!valid && rows?.length ? (
-          <p className="mt-3 text-sm font-medium text-red-600">Confira os valores: mínimo válido, máximo maior que o mínimo e taxa entre 0% e 100%.</p>
+          <p className="mt-3 text-sm font-medium text-red-600">Confira os valores: mínimo válido, máximo maior que o mínimo e taxa entre 0% e menos de 100%.</p>
         ) : null}
       </Card>
     </LoadState>

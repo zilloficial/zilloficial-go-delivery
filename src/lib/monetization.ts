@@ -175,6 +175,37 @@ export function parseMoneyToCents(input: string): number | null {
   return Math.round(v * 100);
 }
 
+/** "7,5" | "7.5" -> bps (750); null se inválido. */
+export function parsePercentToBps(input: string): number | null {
+  const s = input.replace(/[%\s]/g, '').trim().replace(',', '.');
+  if (!s) return null;
+  const v = Number(s);
+  if (!Number.isFinite(v)) return null;
+  return Math.round(v * 100);
+}
+
+/**
+ * Valida o rascunho de um pacote de créditos (mesma regra do servidor):
+ * nome, valor pago positivo, taxa de 0% a menos de 100% e nenhum outro
+ * pacote ATIVO com o mesmo valor. Retorna a mensagem do problema ou null.
+ */
+export function validatePackageDraft(d: {
+  name: string;
+  amountCents: number | null;
+  feeBps: number | null;
+  otherActiveAmounts: number[];
+}): string | null {
+  if (d.name.trim().length < 2) return 'Dê um nome ao pacote (mínimo 2 letras).';
+  if (d.amountCents == null || d.amountCents <= 0) return 'Informe um valor de recarga maior que zero.';
+  if (d.feeBps == null || d.feeBps < 0 || d.feeBps >= 10000) {
+    return 'A taxa inclusa precisa ficar entre 0% e menos de 100%.';
+  }
+  if (d.otherActiveAmounts.includes(d.amountCents)) {
+    return 'Já existe um pacote ativo com esse valor. Edite o existente ou desative-o antes.';
+  }
+  return null;
+}
+
 /** Centavos -> texto editável "99,90". */
 export function centsToInput(cents: number | null | undefined): string {
   return ((cents ?? 0) / 100).toFixed(2).replace('.', ',');

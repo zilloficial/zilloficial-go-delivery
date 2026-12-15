@@ -479,7 +479,8 @@ export function monetizationRoutes(app: FastifyInstance): void {
     // Valor pago pelo lojista (taxa embutida); credits_cents = alias legado.
     amount_cents: z.number().int().positive().max(100_000_000).optional(),
     credits_cents: z.number().int().positive().max(100_000_000).optional(),
-    fee_bps: z.number().int().min(0).max(10000),
+    // Taxa embutida sempre menor que 100%: saldo do lojista nunca zera.
+    fee_bps: z.number().int().min(0).max(9999),
     badge: z.string().trim().max(60).nullable().optional(),
     sort: z.number().int().min(-1000).max(1000).optional(),
     active: z.boolean().optional(),
@@ -495,11 +496,29 @@ export function monetizationRoutes(app: FastifyInstance): void {
     });
   });
 
+  /** Dois pacotes ATIVOS com o mesmo valor confundem a vitrine: recusa. */
+  async function assertNoDuplicateActivePackage(
+    db: Db, amountCents: number, excludeId: string | null,
+  ): Promise<void> {
+    const dup = await one(db,
+      `select id, name from public.recharge_packages
+        where credits_cents = $1 and active and archived_at is null
+          and ($2::uuid is null or id <> $2) limit 1`,
+      [amountCents, excludeId]);
+    if (dup) {
+      throw new ApiError(409, 'package_duplicate',
+        'Já existe um pacote ativo com esse valor. Edite o existente ou desative-o antes.');
+    }
+  }
+
   app.post('/admin/monetization/packages', admin, async (req, reply) => {
     await requireSuperadmin(req);
     const b = parseBody(PackageBody, req);
     if (b.amount_cents == null && b.credits_cents == null) throw new ApiError(400, 'invalid_body', 'Informe o valor da recarga.');
     const pkg = await tx(req.user!.id, async (db) => {
+      if (b.active ?? true) {
+        await assertNoDuplicateActivePackage(db, (b.amount_cents ?? b.credits_cents)!, null);
+      }
       const row = await one<Record<string, unknown>>(db,
         `insert into public.recharge_packages(name, credits_cents, fee_bps, badge, sort, active)
          values ($1,$2,$3,$4,$5,$6) returning id, name, credits_cents, fee_bps, badge, sort, active`,
@@ -519,6 +538,9 @@ export function monetizationRoutes(app: FastifyInstance): void {
     const pkg = await tx(req.user!.id, async (db) => {
       const before = await one(db, 'select * from public.recharge_packages where id = $1 for update', [id]);
       if (!before) throw new ApiError(404, 'package_not_found', 'Pacote não encontrado.');
+      if (b.active ?? true) {
+        await assertNoDuplicateActivePackage(db, (b.amount_cents ?? b.credits_cents)!, id);
+      }
       const row = await one<Record<string, unknown>>(db,
         `update public.recharge_packages set name = $2, credits_cents = $3, fee_bps = $4,
            badge = $5, sort = $6, active = $7, archived_at = case when $7 then null else archived_at end,
@@ -560,7 +582,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
       tiers: z.array(z.object({
         min_cents: z.number().int().min(0).max(100_000_000),
         max_cents: z.number().int().min(0).max(100_000_000).nullable(),
-        fee_bps: z.number().int().min(0).max(10000),
+        fee_bps: z.number().int().min(0).max(9999),
       })).min(1).max(50),
       reason: z.string().trim().max(300).optional(),
     }), req);

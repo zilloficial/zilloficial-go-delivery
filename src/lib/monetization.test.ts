@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  centsToInput, feeCentsFor, parseMoneyToCents, pctFromBps, quoteCustomRecharge, ridesForBalance, tierFor,
+  centsToInput, feeCentsFor, parseMoneyToCents, parsePercentToBps, pctFromBps, quoteCustomRecharge,
+  ridesForBalance, tierFor, validatePackageDraft,
   type RechargeTier,
 } from './monetization';
 
@@ -72,5 +73,30 @@ describe('valores digitados', () => {
     expect(centsToInput(9990)).toBe('99,90');
     expect(pctFromBps(999)).toBe('9,99%');
     expect(pctFromBps(500)).toBe('5%');
+  });
+  it('converte percentual digitado para bps', () => {
+    expect(parsePercentToBps('7,5')).toBe(750);
+    expect(parsePercentToBps('10')).toBe(1000);
+    expect(parsePercentToBps('')).toBeNull();
+    expect(parsePercentToBps('abc')).toBeNull();
+  });
+});
+
+describe('validação do pacote de créditos (Admin › Planos)', () => {
+  const ok = { name: 'GO PLUS', amountCents: 25000, feeBps: 800, otherActiveAmounts: [5000, 10000] };
+  it('aceita pacote válido', () => {
+    expect(validatePackageDraft(ok)).toBeNull();
+    expect(validatePackageDraft({ ...ok, feeBps: 0 })).toBeNull();
+    expect(validatePackageDraft({ ...ok, feeBps: 9999 })).toBeNull();
+  });
+  it('recusa nome vazio, valor zerado e taxa de 100% ou mais', () => {
+    expect(validatePackageDraft({ ...ok, name: ' ' })).toMatch(/nome/);
+    expect(validatePackageDraft({ ...ok, amountCents: 0 })).toMatch(/maior que zero/);
+    expect(validatePackageDraft({ ...ok, amountCents: null })).toMatch(/maior que zero/);
+    expect(validatePackageDraft({ ...ok, feeBps: 10000 })).toMatch(/menos de 100%/);
+    expect(validatePackageDraft({ ...ok, feeBps: -1 })).toMatch(/menos de 100%/);
+  });
+  it('recusa valor duplicado entre pacotes ativos', () => {
+    expect(validatePackageDraft({ ...ok, amountCents: 10000 })).toMatch(/já existe/i);
   });
 });

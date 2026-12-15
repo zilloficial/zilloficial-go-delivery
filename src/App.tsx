@@ -54,6 +54,7 @@ const AdminSettings = lazyRetry(() => import('@/pages/admin/AdminSystem').then((
 const AdminDynamics = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminDynamics })));
 const AdminChallenges = lazyRetry(() => import('@/pages/admin/AdminChallenges').then((m) => ({ default: m.AdminChallenges })));
 const AdminMonetization = lazyRetry(() => import('@/pages/admin/AdminMonetization'));
+const AdminPlans = lazyRetry(() => import('@/pages/admin/AdminPlans'));
 const AdminTeam = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
 const AdminAudit = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
 const RequirePerm = lazyRetry(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
@@ -124,6 +125,7 @@ function AppRoutes() {
             <Route path="/admin/dinamica" element={<RequireSuperAdmin><AdminDynamics /></RequireSuperAdmin>} />
             <Route path="/admin/desafios" element={<RequireSuperAdmin><AdminChallenges /></RequireSuperAdmin>} />
             <Route path="/admin/monetizacao" element={<RequireSuperAdmin><AdminMonetization /></RequireSuperAdmin>} />
+            <Route path="/admin/planos" element={<RequireSuperAdmin><AdminPlans /></RequireSuperAdmin>} />
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />

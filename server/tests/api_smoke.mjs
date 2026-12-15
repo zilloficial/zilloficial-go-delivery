@@ -673,6 +673,17 @@ r = await call('PUT', '/admin/monetization/tiers',
 ok(r.status === 400, 'faixas sobrepostas são recusadas', r);
 r = await call('GET', '/admin/monetization/tiers', undefined, sa);
 ok((r.data.tiers ?? []).length === 6, 'faixas originais preservadas após recusa', r.data.tiers);
+// Admin › Planos: taxa de 100% e pacote ativo duplicado são recusados
+r = await call('POST', '/admin/monetization/packages',
+  { name: 'GO TAXA TOTAL', credits_cents: 30000, fee_bps: 10000, sort: 8 }, sa);
+ok(r.status === 400, 'pacote com taxa de 100% é recusado', r);
+r = await call('POST', '/admin/monetization/packages',
+  { name: 'GO DUPLICADO', credits_cents: 5000, fee_bps: 500, sort: 8 }, sa);
+ok(r.status === 409 && r.data.error === 'package_duplicate',
+  'pacote ativo com valor duplicado (R$ 50 do GO START) é recusado', r);
+r = await call('PUT', '/admin/monetization/tiers',
+  { tiers: [{ min_cents: 2000, max_cents: null, fee_bps: 10000 }] }, sa);
+ok(r.status === 400, 'faixa com taxa de 100% é recusada', r);
 
 // Reserva: criar reserva, cancelar libera, concluir debita (100% entregador)
 r = await call('GET', '/merchant/recharge/options', undefined, shop2);

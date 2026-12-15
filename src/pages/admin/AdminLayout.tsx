@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy } from 'lucide-react';
+  Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, Layers, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import goSimbolo from '@/assets/go-simbolo.png';
 import { FullScreenLoader, UpdateBadge } from '@/components/layout';
@@ -77,6 +77,7 @@ export default function AdminLayout() {
   if (info.is_superadmin) items.push(
     { to: '/admin/dinamica', label: 'Dinâmica', perm: 'settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { to: '/admin/desafios', label: 'Desafios', perm: 'settings', icon: <Trophy className="h-4 w-4" /> },
+    { to: '/admin/planos', label: 'Planos', perm: 'settings', icon: <Layers className="h-4 w-4" /> },
     { to: '/admin/monetizacao', label: 'Configurações Financeiras', perm: 'settings', icon: <Coins className="h-4 w-4" /> },
     { to: '/admin/versao', label: 'Versão do app', perm: 'releases', icon: <Rocket className="h-4 w-4" /> },
   );
