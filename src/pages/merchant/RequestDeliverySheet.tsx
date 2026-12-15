@@ -15,7 +15,7 @@ import type { Merchant, MerchantAddress } from '@/hooks/useMerchant';
 
 type Category = 'food' | 'documents' | 'medicine' | 'small_parcel' | 'other';
 type Size = 'small' | 'medium' | 'large';
-interface Quote { id: string; distance_m: number; duration_s: number; route_polyline: string | null; total_cents: number; expires_at: string }
+interface Quote { id: string; distance_m: number; duration_s: number; route_polyline: string | null; total_cents: number; expires_at: string; zone_name?: string | null }
 
 const fullAddress = (a: MerchantAddress) => `${a.street}, ${a.number}${a.complement ? ' - ' + a.complement : ''} - ${a.district}, ${a.city}/${a.state}`;
 
@@ -332,7 +332,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                   )}
                   {preferredCourier && <Alert>Chamada direcionada para <b>{preferredCourier.name}</b> — ele recebe a oferta primeiro.</Alert>}
                   <div className="flex items-end justify-between rounded-3xl bg-brand-black p-5 text-white">
-                    <div><p className="text-sm text-white/60">Valor da entrega</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
+                    <div><p className="text-sm text-white/60">Valor da entrega{quote.zone_name ? ` · zona ${quote.zone_name}` : ''}</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
                     <p className="text-xs text-white/50">{extraStops.length ? `rota completa · ${extraStops.length + 1} paradas` : 'calculado pela rota'}</p>
                   </div>
                 </>

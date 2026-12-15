@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { capabilities } from '../config';
-import { one, pool } from '../db';
+import { one, pool, query } from '../db';
 import { vapidPublicKey } from '../push';
 
 export function publicRoutes(app: FastifyInstance): void {
@@ -14,6 +14,16 @@ export function publicRoutes(app: FastifyInstance): void {
   });
 
   app.get('/capabilities', async () => capabilities(await vapidPublicKey()));
+
+  // Zonas de dinâmica ativas (desenhadas pelo Super Admin) para os mapas.
+  app.get('/zones', async () => {
+    const zones = await query(pool,
+      `select id, name, kind, center_lat, center_lng, radius_m, polygon,
+              multiplier_bps, base_fare_cents, per_km_cents,
+              dispatch_radius_initial_m, color, active
+       from public.dynamics_zones where active order by created_at desc`);
+    return { zones };
+  });
 
   app.get('/pricing', async () => {
     const pricing = await one(

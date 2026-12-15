@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { useOnline } from '@/hooks/useOnline';
+import { useZones } from '@/hooks/useZones';
 import { apiGet, apiPost, subscribeEvents, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { alertNewOffer } from '@/lib/push';
@@ -116,6 +117,15 @@ export default function CourierHome() {
   const online = !!courier?.is_online;
   const tracking = useCourierTracking(online || !!activeId, !!activeId);
   const [stats, setStats] = useState<TodayStats | null>(null);
+  const [challenges, setChallenges] = useState<{ id: string; title: string; target_deliveries: number; reward_kind: string; bonus_cents: number | null; benefit_text: string | null; ends_at: string; progress: number; completed_at: string | null }[]>([]);
+  useEffect(() => {
+    const load = () => apiGet<{ challenges: typeof challenges }>('/courier/me/challenges')
+      .then((r) => setChallenges(r.challenges ?? [])).catch(() => undefined);
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -195,12 +205,13 @@ export default function CourierHome() {
     markers.push({ id: 'pickup', kind: 'store', position: { lat: offer.pickup_lat, lng: offer.pickup_lng } });
     markers.push({ id: 'drop', kind: 'dest', position: { lat: offer.dropoff_lat, lng: offer.dropoff_lng } });
   }
+  const zones = useZones();
   const connected = net && realtimeOk;
 
   return (
     <div className="relative h-dvh overflow-hidden bg-white">
         <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline} routePoints={offer ? [{ lat: offer.pickup_lat, lng: offer.pickup_lng }, { lat: offer.dropoff_lat, lng: offer.dropoff_lng }] : undefined}
-          fit={!!offer} padding={80} className="absolute inset-0 h-full">
+          fit={!!offer} padding={80} zones={zones} className="absolute inset-0 h-full">
           <PanTo target={me} nonce={recenter} />
         </MapView>
 
@@ -321,11 +332,36 @@ export default function CourierHome() {
               <p className="mt-2 text-sm font-bold">Alta demanda</p>
               <p className="text-xs text-brand-muted">Mapa de calor em breve</p>
             </div>
-            <div className="rounded-2xl bg-brand-bg p-4 opacity-70">
-              <Trophy className="h-5 w-5 text-brand-orange" />
-              <p className="mt-2 text-sm font-bold">Desafio do dia</p>
-              <p className="text-xs text-brand-muted">Em breve</p>
-            </div>
+            {(() => {
+              const ch = challenges.find((c) => !c.completed_at) ?? challenges[0];
+              if (!ch) return (
+                <div className="rounded-2xl bg-brand-bg p-4 opacity-70">
+                  <Trophy className="h-5 w-5 text-brand-orange" />
+                  <p className="mt-2 text-sm font-bold">Desafio do dia</p>
+                  <p className="text-xs text-brand-muted">Nenhum desafio ativo agora</p>
+                </div>
+              );
+              const done = !!ch.completed_at;
+              const pct = Math.min(100, Math.round((ch.progress / ch.target_deliveries) * 100));
+              return (
+                <div className={`rounded-2xl p-4 ${done ? 'bg-emerald-50 ring-1 ring-emerald-200' : 'bg-brand-black text-white'}`}>
+                  <Trophy className={`h-5 w-5 ${done ? 'text-emerald-600' : 'text-brand-yellow'}`} />
+                  <p className="mt-2 text-sm font-bold">{done ? 'Desafio concluído! 🏆' : 'Desafio do dia'}</p>
+                  <p className={`text-xs ${done ? 'text-emerald-700' : 'text-white/70'}`}>{ch.title}</p>
+                  <p className={`mt-1 text-xs font-bold ${done ? 'text-emerald-700' : 'text-brand-yellow'}`}>
+                    {ch.reward_kind === 'bonus' ? `Bônus de ${brl(ch.bonus_cents ?? 0)}` : ch.benefit_text}
+                    {done && ch.reward_kind === 'bonus' ? ' creditado no saldo' : ''}
+                  </p>
+                  <div className={`mt-2 h-2 overflow-hidden rounded-full ${done ? 'bg-emerald-100' : 'bg-white/15'}`}>
+                    <div className={`h-full rounded-full ${done ? 'bg-emerald-500' : 'bg-go-gradient'}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  <p className={`mt-1 text-xs ${done ? 'text-emerald-700' : 'text-white/70'}`}>
+                    {Math.min(ch.progress, ch.target_deliveries)} de {ch.target_deliveries} entregas
+                    {!done && ` · até ${new Date(ch.ends_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
+                  </p>
+                </div>
+              );
+            })()}
           </section>
         )}
         </>)}

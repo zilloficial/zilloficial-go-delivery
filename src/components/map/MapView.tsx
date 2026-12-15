@@ -8,15 +8,26 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // emite o worker, a URL dá 404 e nenhum tile vetorial é processado (mapa em
 // branco). O ?worker&url faz o Vite empacotar o worker e devolver a URL final.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { Bike, MapPinOff, Navigation, Store, MapPin } from 'lucide-react';
+import { MapPinOff, Navigation, Store, MapPin } from 'lucide-react';
 import { decodePolyline, haversine, type LatLng } from '@/lib/geo';
 import { cn } from '@/lib/cn';
 import { resolveMapStyle } from './basemapStyle';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
-export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy';
-export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string }
+export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy' | 'courier-offline';
+/** Marcador do motoboy por status: verde disponível, amarelo ocupado, vermelho offline. */
+export const COURIER_MARKER: Record<'available' | 'busy' | 'offline', string> = {
+  available: '/mascote/marcador_verde.webp',
+  busy: '/mascote/marcador_amarelo.webp',
+  offline: '/mascote/marcador_vermelho.webp',
+};
+export interface MapZone {
+  id: string; name?: string; kind: 'circle' | 'polygon';
+  center_lat?: number | null; center_lng?: number | null; radius_m?: number | null;
+  polygon?: { lat: number; lng: number }[]; color?: string;
+}
+export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string; title?: string }
 export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
 
 const MAP_STYLE = resolveMapStyle(import.meta.env.VITE_MAP_STYLE_URL as string | undefined);
@@ -33,13 +44,20 @@ function Pin({ kind, label }: { kind: MarkerKind; label?: string }) {
   if (label) return (
     <div className="grid h-11 w-11 cursor-grab place-items-center rounded-full border-4 border-white bg-brand-black font-display text-sm font-extrabold text-white shadow-lg active:cursor-grabbing">{label}</div>
   );
-  if (kind === 'me' || kind.startsWith('courier')) {
-    const bg = kind === 'courier-available' ? 'bg-emerald-500' : kind === 'courier-busy' ? 'bg-amber-400' : 'bg-brand-black';
+  if (kind.startsWith('courier')) {
+    const src = kind === 'courier-available' ? COURIER_MARKER.available
+      : kind === 'courier-offline' ? COURIER_MARKER.offline : COURIER_MARKER.busy;
+    const alt = kind === 'courier-available' ? 'Motoboy disponível'
+      : kind === 'courier-offline' ? 'Motoboy offline' : 'Motoboy ocupado';
+    return <img src={src} alt={alt} draggable={false}
+      className="h-14 w-auto select-none drop-shadow-[0_4px_6px_rgba(0,0,0,0.35)]" />;
+  }
+  if (kind === 'me') {
     return (
       <div className="relative">
-        {kind === 'me' && <span className="absolute inset-0 -m-3 animate-ping rounded-full bg-brand-orange/30" />}
-        <div className={`grid h-11 w-11 place-items-center rounded-full border-4 border-white text-white shadow-lg ${bg}`}>
-          {kind === 'me' ? <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" /> : <Bike className="h-5 w-5" />}
+        <span className="absolute inset-0 -m-3 animate-ping rounded-full bg-brand-orange/30" />
+        <div className="grid h-11 w-11 place-items-center rounded-full border-4 border-white bg-brand-black text-white shadow-lg">
+          <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" />
         </div>
       </div>
     );
@@ -47,6 +65,24 @@ function Pin({ kind, label }: { kind: MarkerKind; label?: string }) {
   return (
     <div className={cn('grid h-11 w-11 place-items-center rounded-2xl border-4 border-white shadow-lg', kind === 'store' ? 'bg-go-gradient text-white' : 'bg-brand-black text-white')}>
       {kind === 'store' ? <Store className="h-5 w-5" /> : <MapPin className="h-5 w-5" />}
+    </div>
+  );
+}
+
+/** Legenda dos marcadores do motoboy (ícone + significado). */
+export function CourierLegend({ counts, className }: {
+  counts?: { available?: number; busy?: number; offline?: number }; className?: string;
+}) {
+  const item = (src: string, label: string, n?: number) => (
+    <p className="flex items-center gap-2">
+      <img src={src} alt="" className="h-7 w-auto" /> {label}{n != null ? ` · ${n}` : ''}
+    </p>
+  );
+  return (
+    <div className={cn('space-y-1 text-xs font-semibold', className)}>
+      {item(COURIER_MARKER.available, 'Disponível', counts?.available)}
+      {item(COURIER_MARKER.busy, 'Ocupado', counts?.busy)}
+      {item(COURIER_MARKER.offline, 'Offline', counts?.offline)}
     </div>
   );
 }
@@ -91,10 +127,44 @@ function removeFallbackLine(map: maplibregl.Map) {
   if (map.getSource(FALLBACK_SRC)) map.removeSource(FALLBACK_SRC);
 }
 
+const ZONES_SRC = 'go-zones';
+function zoneRing(z: MapZone): [number, number][] | null {
+  if (z.kind === 'polygon') {
+    const pts = (z.polygon ?? []).map((p) => [p.lng, p.lat] as [number, number]);
+    return pts.length >= 3 ? [...pts, pts[0]] : null;
+  }
+  if (z.center_lat == null || z.center_lng == null || !z.radius_m) return null;
+  const ring: [number, number][] = [];
+  const dLat = z.radius_m / 110540;
+  const dLng = z.radius_m / (111320 * Math.cos(z.center_lat * Math.PI / 180));
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    ring.push([z.center_lng + dLng * Math.cos(a), z.center_lat + dLat * Math.sin(a)]);
+  }
+  return ring;
+}
+function drawZones(map: maplibregl.Map, zones: MapZone[]) {
+  const features = zones.flatMap((z) => {
+    const ring = zoneRing(z);
+    return ring ? [{ type: 'Feature' as const,
+      geometry: { type: 'Polygon' as const, coordinates: [ring] },
+      properties: { color: z.color || ORANGE, name: z.name ?? '' } }] : [];
+  });
+  const data = { type: 'FeatureCollection' as const, features };
+  const src = map.getSource(ZONES_SRC) as maplibregl.GeoJSONSource | undefined;
+  if (src) { src.setData(data as never); return; }
+  map.addSource(ZONES_SRC, { type: 'geojson', data: data as never });
+  map.addLayer({ id: `${ZONES_SRC}-fill`, type: 'fill', source: ZONES_SRC,
+    paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.16 } });
+  map.addLayer({ id: ZONES_SRC, type: 'line', source: ZONES_SRC,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-dasharray': [2, 1] } });
+}
+
 export function MapView({
-  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged, onMapClick,
+  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged, onMapClick, zones = [],
 }: {
-  center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[];
+  center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[]; zones?: MapZone[];
   /** Pontos coleta→entrega: desenha a rota real pelas ruas (OSRM via maplibre-gl-directions). */
   routePoints?: LatLng[]; onRouteInfo?: (info: RouteInfo) => void;
   className?: string; zoom?: number; fit?: boolean; padding?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void; onMapClick?: (p: LatLng) => void;
@@ -174,7 +244,7 @@ export function MapView({
   }, []);
 
   // marcadores
-  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}`).join('|');
+  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.title ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}`).join('|');
   useEffect(() => {
     if (!map) return;
     const current = markersRef.current;
@@ -187,11 +257,21 @@ export function MapView({
         existing.root.render(<Pin kind={mk.kind} label={mk.label} />);
       } else {
         const el = document.createElement('div');
+        if (mk.title) el.title = mk.title;
         const root = createRoot(el);
         root.render(<Pin kind={mk.kind} label={mk.label} />);
-        const marker = new maplibregl.Marker({ element: el, draggable: !!mk.draggable })
+        const marker = new maplibregl.Marker({
+          element: el, draggable: !!mk.draggable,
+          // ponta inferior do marcador do mascote aponta a posição exata
+          anchor: mk.kind.startsWith('courier') ? 'bottom' : 'center',
+        })
           .setLngLat([mk.position.lng, mk.position.lat])
           .addTo(map);
+        if (mk.title) {
+          marker.setPopup(new maplibregl.Popup({ offset: 56, closeButton: false })
+            .setText(mk.title));
+          el.addEventListener('click', () => marker.togglePopup());
+        }
         marker.on('dragend', () => {
           const ll = marker.getLngLat();
           dragRef.current.get(mk.id)?.({ lat: ll.lat, lng: ll.lng });
@@ -204,6 +284,13 @@ export function MapView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, markersKey]);
+
+  // zonas de dinâmica desenhadas (círculo/polígono)
+  const zonesKey = JSON.stringify(zones);
+  useEffect(() => {
+    if (!map) return;
+    drawZones(map, JSON.parse(zonesKey) as MapZone[]);
+  }, [map, zonesKey]);
 
   // rota real pelas ruas (OSRM público) com fallback honesto
   useEffect(() => {

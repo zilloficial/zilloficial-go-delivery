@@ -6,7 +6,8 @@ import { asaasConfigured, asaasEnvironment } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { computeRouteMulti, validLatLng } from '../geo';
-import { calculatePrice, type PricingSettings } from '../pricing';
+import { type PricingSettings } from '../pricing';
+import { pickZone, priceWithZone, type DynamicsZone } from '../zones';
 import { processRefunds } from '../refunds';
 import { fileUrl } from '../uploads';
 import { digits, pagination, parseBody, uuidParam } from './helpers';
@@ -99,9 +100,14 @@ export function deliveryRoutes(app: FastifyInstance): void {
       const dyn = await one<{ max_route: number; max_stops: number }>(db,
         `select public.setting_int('max_route_distance_m', 60000) as max_route,
                 public.setting_int('max_stops_per_route', 10) as max_stops`);
-      return { settings: s, maxRoute: dyn?.max_route ?? 60000, maxStops: dyn?.max_stops ?? 10 };
+      const zones = await query<DynamicsZone>(db,
+        `select id, name, kind, center_lat, center_lng, radius_m, polygon,
+                multiplier_bps, base_fare_cents, per_km_cents,
+                dispatch_radius_initial_m, color, active
+         from public.dynamics_zones where active`);
+      return { settings: s, maxRoute: dyn?.max_route ?? 60000, maxStops: dyn?.max_stops ?? 10, zones };
     });
-    const { settings, maxRoute, maxStops } = prepared;
+    const { settings, maxRoute, maxStops, zones } = prepared;
     const stopPoints = [b.dropoff, ...(b.stops ?? [])];
     if (stopPoints.length > maxStops) {
       throw new ApiError(422, 'too_many_stops', `A rota aceita no máximo ${maxStops} paradas.`);
@@ -110,7 +116,8 @@ export function deliveryRoutes(app: FastifyInstance): void {
     if (route.distance_m > maxRoute) {
       throw new ApiError(422, 'distance_too_long', `A distância passa do limite de ${Math.round(maxRoute / 1000)} km.`);
     }
-    const price = calculatePrice(route.distance_m, settings);
+    const zone = pickZone(b.pickup, zones);
+    const price = priceWithZone(route.distance_m, settings, zone);
     const inserted = await tx(uid, (db) =>
       one<{ id: string }>(db,
         `insert into public.delivery_quotes(
@@ -120,14 +127,16 @@ export function deliveryRoutes(app: FastifyInstance): void {
          returning id`,
         [uid, b.pickup.lat, b.pickup.lng, b.dropoff.lat, b.dropoff.lng, price.distance_m, route.duration_s,
          route.polyline, settings.id,
-         JSON.stringify({ ...settings, breakdown: price, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length }),
+         JSON.stringify({ ...settings, breakdown: price, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length,
+           zone: zone ? { id: zone.id, name: zone.name, multiplier_bps: zone.multiplier_bps,
+             dispatch_radius_initial_m: zone.dispatch_radius_initial_m } : null }),
          price.total_cents, price.platform_fee_cents, price.courier_payout_cents,
          JSON.stringify(stopPoints)]));
     const quote = await tx(uid, (db) =>
       one(db,
         `select id, distance_m, duration_s, route_polyline, total_cents, expires_at
          from public.delivery_quotes where id = $1`, [inserted!.id]));
-    return { quote: { ...quote, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length } };
+    return { quote: { ...quote, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length, zone_name: zone?.name ?? null } };
   });
 
   // Cria a entrega a partir da cotação. Com Asaas: gera a cobrança (busca só

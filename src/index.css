@@ -4,6 +4,12 @@
 
 @layer base {
   :root { color-scheme: light; }
+  /* Escala geral um nível menor (pedido do dono: telas grandes demais).
+     Tudo em rem acompanha: tipografia, cards, botões, mascotes e respiros.
+     Campos seguem 16px no mobile para o iOS não dar zoom ao digitar, e as
+     áreas de toque continuam confortáveis (h-12 ≈ 45px). */
+  html { font-size: 15px; }
+  @media (max-width: 767px) { html { font-size: 14.5px; } }
   html, body, #root { height: 100%; }
   body {
     @apply bg-white font-sans text-brand-black antialiased;

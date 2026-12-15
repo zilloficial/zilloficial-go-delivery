@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bike, ChevronLeft, MapPin, Maximize2, Minimize2, PackageCheck, X } from 'lucide-react';
 import { Avatar, BottomNav, merchantNav } from '@/components/layout';
-import { MapView, type MapMarker } from '@/components/map/MapView';
+import { CourierLegend, MapView, type MapMarker } from '@/components/map/MapView';
+import { useZones } from '@/hooks/useZones';
 import { Alert, Button, Skeleton } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useMerchant, useMerchantDeliveries } from '@/hooks/useMerchant';
@@ -33,6 +34,7 @@ export default function MerchantCouriers() {
   const [picking, setPicking] = useState(false);
   const [preferred, setPreferred] = useState<{ id: string; name: string } | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const zones = useZones();
   const mapWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -71,6 +73,7 @@ export default function MerchantCouriers() {
     ...couriers.map((c) => ({
       id: c.id, kind: c.busy ? 'courier-busy' as const : 'courier-available' as const,
       position: { lat: c.lat, lng: c.lng },
+      title: `${c.first_name} · ${c.busy ? 'Ocupado' : 'Disponível'} · a ${km(c.distance_m)} da loja`,
     })),
   ] : [];
 
@@ -83,7 +86,7 @@ export default function MerchantCouriers() {
         <Link to="/lojista" aria-label="Voltar" className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-bg"><ChevronLeft className="h-5 w-5" /></Link>
         <div>
           <h1 className="font-display text-xl font-extrabold leading-tight">Entregadores</h1>
-          <p className="text-xs text-brand-muted">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza a cada 20s</p>
+          <p className="text-xs text-brand-muted">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza em tempo real</p>
         </div>
       </header>
 
@@ -93,7 +96,7 @@ export default function MerchantCouriers() {
           ? 'fixed inset-0 z-[70] overflow-hidden bg-white'
           : 'relative overflow-hidden rounded-[2rem] shadow-soft ring-1 ring-black/5 lg:h-full lg:min-h-[540px]'}>
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers}
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers} zones={zones}
               className={fullscreen ? 'h-full w-full' : 'h-[52dvh] min-h-[380px] md:h-[58dvh] lg:h-full'} />
           ) : loading ? <Skeleton className="h-[52dvh] min-h-[380px] lg:h-full" /> : (
             <div className="grid h-[52dvh] min-h-[380px] place-items-center bg-brand-bg p-6 text-center lg:h-full">
@@ -101,11 +104,9 @@ export default function MerchantCouriers() {
                 <Link to="/lojista/perfil"><Button size="sm" className="mt-3">Configurar endereço</Button></Link></div>
             </div>
           )}
-          <div className="glass absolute left-3 top-3 space-y-1 rounded-2xl px-3 py-2 text-xs font-semibold shadow-soft">
-            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Disponível · {available.length}</p>
-            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Ocupado · {busy.length}</p>
-            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Offline · {offline}</p>
-            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-brand-orange" /> Sua loja</p>
+          <div className="glass absolute left-3 top-3 space-y-1 rounded-2xl px-3 py-2 shadow-soft">
+            <CourierLegend counts={{ available: available.length, busy: busy.length, offline }} />
+            <p className="flex items-center gap-2 text-xs font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-go-gradient text-white"><MapPin className="h-4 w-4" /></span> Sua loja</p>
           </div>
           <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Sair da tela cheia' : 'Ver entregadores em tela cheia'}
             className="glass absolute right-3 top-3 flex items-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-bold shadow-soft">
@@ -116,7 +117,7 @@ export default function MerchantCouriers() {
             <div className="absolute inset-x-3 bottom-3 safe-bottom mx-auto flex max-w-2xl items-center gap-3 rounded-[1.75rem] bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
               <div className="min-w-0 flex-1 px-2">
                 <p className="truncate font-display font-extrabold">{available.length} disponível{available.length === 1 ? '' : 'is'} · {busy.length} ocupado{busy.length === 1 ? '' : 's'}</p>
-                <p className="truncate text-xs text-white/60">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza a cada 20s</p>
+                <p className="truncate text-xs text-white/60">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza em tempo real</p>
               </div>
               <Button size="lg" className="h-12 shrink-0 rounded-2xl px-5" disabled={!address}
                 onClick={() => { void toggleFullscreen(); callAll(); }}>

@@ -9,6 +9,7 @@ import { ALL_PERMS, PERM_LABEL, useAdmin, type AdminPerm } from '@/hooks/useAdmi
 import { useAuth } from '@/context/AuthProvider';
 import { cn } from '@/lib/cn';
 import { AdminPage } from './AdminLayout';
+import { DynamicsZones } from './DynamicsZones';
 
 // ======================= TARIFAS
 interface Pricing { id: string; base_fare_cents: number; included_distance_m: number; per_km_cents: number; platform_fee_bps: number; active: boolean; notes: string | null; created_at: string }
@@ -338,6 +339,7 @@ export function AdminDynamics() {
         </section>
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         <Button size="lg" block loading={busy} onClick={save}>Salvar dinâmica</Button>
+        <DynamicsZones />
       </div>
     </AdminPage>
   );

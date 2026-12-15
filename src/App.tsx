@@ -4,6 +4,7 @@ import { AuthProvider } from '@/context/AuthProvider';
 import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole } from '@/components/layout';
 import { MapsProvider } from '@/components/map/MapView';
 import { UpdateToast } from '@/components/UpdateToast';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PreviewBanner } from '@/components/PreviewBanner';
 import { PushPromptOnce } from '@/components/PushPrompt';
 import { CourierTrackingMount } from '@/components/CourierTrackingMount';
@@ -12,40 +13,49 @@ import Landing from '@/pages/public/Landing';
 import { Privacy, Terms } from '@/pages/public/Legal';
 import { CheckEmail, ForgotPassword, Login, NotFound, ResetPassword } from '@/pages/public/Auth';
 
-const Splash = lazy(() => import('@/pages/public/Splash'));
-const Welcome = lazy(() => import('@/pages/public/Welcome'));
-const MerchantSignup = lazy(() => import('@/pages/merchant/MerchantSignup'));
-const MerchantHome = lazy(() => import('@/pages/merchant/MerchantHome'));
-const MerchantDeliveries = lazy(() => import('@/pages/merchant/MerchantDeliveries'));
-const MerchantCouriers = lazy(() => import('@/pages/merchant/MerchantCouriers'));
-const DeliveryTracking = lazy(() => import('@/pages/merchant/DeliveryTracking'));
-const MerchantFinance = lazy(() => import('@/pages/merchant/MerchantFinance'));
-const MerchantProfile = lazy(() => import('@/pages/merchant/MerchantProfile'));
-const CourierSignup = lazy(() => import('@/pages/courier/CourierSignup'));
-const CourierOnboarding = lazy(() => import('@/pages/courier/CourierOnboarding'));
-const CourierHome = lazy(() => import('@/pages/courier/CourierHome'));
-const CourierDelivery = lazy(() => import('@/pages/courier/CourierDelivery'));
-const CourierDeliveries = lazy(() => import('@/pages/courier/CourierDeliveries'));
-const CourierEarnings = lazy(() => import('@/pages/courier/CourierEarnings'));
-const CourierProfile = lazy(() => import('@/pages/courier/CourierProfile'));
-const Notifications = lazy(() => import('@/pages/shared/Notifications'));
-const AdminLayout = lazy(() => import('@/pages/admin/AdminLayout'));
-const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
-const AdminFirstAccess = lazy(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminFirstAccess })));
-const AdminAcceptInvite = lazy(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminAcceptInvite })));
-const AdminCouriers = lazy(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminCouriers })));
-const AdminMerchants = lazy(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminMerchants })));
-const AdminDeliveries = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminDeliveries })));
-const AdminFinance = lazy(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminFinance })));
-const AdminBroadcast = lazy(() => import('@/pages/admin/AdminBroadcast').then((m) => ({ default: m.AdminBroadcast })));
-const AdminRelease = lazy(() => import('@/pages/admin/AdminRelease').then((m) => ({ default: m.AdminRelease })));
-const AdminPricing = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
-const AdminSettings = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
-const AdminDynamics = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminDynamics })));
-const AdminTeam = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
-const AdminAudit = lazy(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
-const RequirePerm = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
-const RequireSuperAdmin = lazy(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequireSuperAdmin })));
+// Chunk antigo após deploy: tenta de novo uma vez; se persistir, o
+// ErrorBoundary recarrega buscando a versão nova (nunca tela branca).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyRetry<T extends { default: React.ComponentType<any> }>(load: () => Promise<T>) {
+  return lazy(() => load().catch(() => new Promise<T>((resolve, reject) => {
+    setTimeout(() => load().then(resolve, reject), 800);
+  })));
+}
+const Splash = lazyRetry(() => import('@/pages/public/Splash'));
+const Welcome = lazyRetry(() => import('@/pages/public/Welcome'));
+const MerchantSignup = lazyRetry(() => import('@/pages/merchant/MerchantSignup'));
+const MerchantHome = lazyRetry(() => import('@/pages/merchant/MerchantHome'));
+const MerchantDeliveries = lazyRetry(() => import('@/pages/merchant/MerchantDeliveries'));
+const MerchantCouriers = lazyRetry(() => import('@/pages/merchant/MerchantCouriers'));
+const DeliveryTracking = lazyRetry(() => import('@/pages/merchant/DeliveryTracking'));
+const MerchantFinance = lazyRetry(() => import('@/pages/merchant/MerchantFinance'));
+const MerchantProfile = lazyRetry(() => import('@/pages/merchant/MerchantProfile'));
+const CourierSignup = lazyRetry(() => import('@/pages/courier/CourierSignup'));
+const CourierOnboarding = lazyRetry(() => import('@/pages/courier/CourierOnboarding'));
+const CourierHome = lazyRetry(() => import('@/pages/courier/CourierHome'));
+const CourierDelivery = lazyRetry(() => import('@/pages/courier/CourierDelivery'));
+const CourierDeliveries = lazyRetry(() => import('@/pages/courier/CourierDeliveries'));
+const CourierEarnings = lazyRetry(() => import('@/pages/courier/CourierEarnings'));
+const CourierProfile = lazyRetry(() => import('@/pages/courier/CourierProfile'));
+const Notifications = lazyRetry(() => import('@/pages/shared/Notifications'));
+const AdminLayout = lazyRetry(() => import('@/pages/admin/AdminLayout'));
+const AdminDashboard = lazyRetry(() => import('@/pages/admin/AdminDashboard'));
+const AdminFirstAccess = lazyRetry(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminFirstAccess })));
+const AdminAcceptInvite = lazyRetry(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminAcceptInvite })));
+const AdminCouriers = lazyRetry(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminCouriers })));
+const AdminMerchants = lazyRetry(() => import('@/pages/admin/AdminPeople').then((m) => ({ default: m.AdminMerchants })));
+const AdminDeliveries = lazyRetry(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminDeliveries })));
+const AdminFinance = lazyRetry(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminFinance })));
+const AdminBroadcast = lazyRetry(() => import('@/pages/admin/AdminBroadcast').then((m) => ({ default: m.AdminBroadcast })));
+const AdminRelease = lazyRetry(() => import('@/pages/admin/AdminRelease').then((m) => ({ default: m.AdminRelease })));
+const AdminPricing = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
+const AdminSettings = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
+const AdminDynamics = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminDynamics })));
+const AdminChallenges = lazyRetry(() => import('@/pages/admin/AdminChallenges').then((m) => ({ default: m.AdminChallenges })));
+const AdminTeam = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminTeam })));
+const AdminAudit = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminAudit })));
+const RequirePerm = lazyRetry(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
+const RequireSuperAdmin = lazyRetry(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequireSuperAdmin })));
 
 const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade'];
 
@@ -55,6 +65,7 @@ function AppRoutes() {
   return (
     <>
     <CourierTrackingMount />
+    <ErrorBoundary resetKey={pathname}>
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
         <Route path="/" element={<Landing />} />
@@ -107,11 +118,13 @@ function AppRoutes() {
             <Route path="/admin/atualizacoes" element={<Navigate to="/admin/versao" replace />} />
             <Route path="/admin/versao" element={<RequireSuperAdmin><AdminRelease /></RequireSuperAdmin>} />
             <Route path="/admin/dinamica" element={<RequireSuperAdmin><AdminDynamics /></RequireSuperAdmin>} />
+            <Route path="/admin/desafios" element={<RequireSuperAdmin><AdminChallenges /></RequireSuperAdmin>} />
           </Route>
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>
+    </ErrorBoundary>
     </>
   );
 }
@@ -119,6 +132,7 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
+      <ErrorBoundary>
       <AuthProvider>
         <MapsProvider>
           <OfflineBanner />
@@ -130,6 +144,7 @@ export default function App() {
           <PreviewBanner />
         </MapsProvider>
       </AuthProvider>
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }

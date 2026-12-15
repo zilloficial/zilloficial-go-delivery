@@ -49,3 +49,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 window.addEventListener('beforeinstallprompt', event => event.preventDefault());
+
+// Chunk antigo após deploy (preload falhou): recarrega uma vez buscando a
+// versão nova, com trava anti-loop — nunca tela branca ao trocar de aba.
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  void import('./lib/recovery').then((m) => m.autoReloadOnce());
+});

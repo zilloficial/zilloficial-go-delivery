@@ -4,7 +4,8 @@ import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } f
 import {
   AlertTriangle, Bell, Bike, Clock, Package, Radar, Search, Store, TrendingUp, Wallet,
 } from 'lucide-react';
-import { MapView, type MapMarker } from '@/components/map/MapView';
+import { CourierLegend, MapView, type MapMarker } from '@/components/map/MapView';
+import { useZones } from '@/hooks/useZones';
 import { Skeleton } from '@/components/ui';
 import { apiGet } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
@@ -42,6 +43,7 @@ export default function AdminDashboard() {
   const [recent, setRecent] = useState<Recent[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const zones = useZones();
 
   useEffect(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Cuiaba';
@@ -63,6 +65,7 @@ export default function AdminDashboard() {
   const center = online[0] ? { lat: online[0].lat, lng: online[0].lng } : { lat: -12.545, lng: -55.711 };
   const markers: MapMarker[] = online.map((o) => ({
     id: o.courier_id, kind: o.busy ? 'courier-busy' : 'courier-available', position: { lat: o.lat, lng: o.lng },
+    title: `${o.full_name} · ${o.busy ? 'Ocupado' : 'Disponível'}`,
   }));
   const series = useMemo(() => (d?.series ?? []).map((s) => ({
     ...s, label: new Date(s.day + 'T12:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
@@ -175,15 +178,16 @@ export default function AdminDashboard() {
               <section className="mt-4 overflow-hidden rounded-[1.75rem] bg-white shadow-soft ring-1 ring-black/5">
                 <div className="flex items-center justify-between p-5 pb-3">
                   <h2 className="font-bold">Motoboys online agora</h2>
-                  <span className="flex items-center gap-3 text-xs font-semibold text-brand-muted">
-                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Disponível</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Ocupado</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Offline</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-brand-orange" /> Loja</span>
+                  <span className="flex items-center gap-3">
+                    <CourierLegend counts={{
+                      available: online.filter((o) => !o.busy).length,
+                      busy: online.filter((o) => o.busy).length,
+                      offline: Math.max(0, d.couriers_total - online.length),
+                    }} className="flex gap-4 space-y-0" />
                     <b className="text-brand-black">{online.length}</b>
                   </span>
                 </div>
-                <MapView center={center} zoom={12} markers={markers} fit={markers.length > 1} className="h-72" />
+                <MapView center={center} zoom={12} markers={markers} zones={zones} fit={markers.length > 1} className="h-72" />
               </section>
             )}
           </div>

@@ -144,6 +144,31 @@ r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.7
 ok(r.status === 200 && r.data.quote.total_cents === beforeTotal + 200, 'dinâmica muda a cotação na hora (+R$ 2,00 da tarifa mínima)', r);
 r = await call('GET', '/admin/dynamics', undefined, sa);
 ok(r.data.dynamics.offer_ttl_s === 45 && r.data.pricing.base_fare_cents === 1000, 'dinâmica salva no banco', r);
+
+// ---- zonas de dinâmica desenhadas no mapa
+r = await call('POST', '/admin/zones', { name: 'Centro', kind: 'circle', center_lat: -12.545, center_lng: -55.711, radius_m: 2000, multiplier_bps: 20000 }, ops);
+ok(r.status === 403, 'equipe (não superadmin) não desenha zona', r);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const zoneBaseTotal = r.data.quote.total_cents;
+ok(!r.data.quote.zone_name, 'sem zona, cotação usa a dinâmica geral', r.data.quote);
+r = await call('POST', '/admin/zones', { name: 'Centro', kind: 'circle', center_lat: -12.545, center_lng: -55.711, radius_m: 2000, multiplier_bps: 20000, dispatch_radius_initial_m: 3000 }, sa);
+ok(r.status === 201 && r.data.zone.id, 'superadmin desenha zona circular no mapa', r);
+const zoneId = r.data.zone.id;
+r = await call('GET', '/zones');
+ok(r.data.zones?.some((z) => z.id === zoneId), 'zona ativa aparece para os mapas', r.data.zones);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+ok(r.data.quote.zone_name === 'Centro' && r.data.quote.total_cents === zoneBaseTotal * 2,
+  'coleta dentro da zona paga o multiplicador da zona (2x)', r.data.quote);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.65, lng: -55.85 }, dropoff: { lat: -12.66, lng: -55.86 } }, shop2);
+ok(!r.data.quote.zone_name, 'coleta fora da zona volta à dinâmica geral', r.data.quote);
+r = await call('PUT', `/admin/zones/${zoneId}`, { name: 'Centro', kind: 'polygon', polygon: [
+  { lat: -12.53, lng: -55.70 }, { lat: -12.53, lng: -55.72 }, { lat: -12.56, lng: -55.72 }, { lat: -12.56, lng: -55.70 }],
+  multiplier_bps: 15000 }, sa);
+ok(r.status === 200 && r.data.zone.kind === 'polygon', 'zona pode ser editada para polígono desenhado', r);
+r = await call('DELETE', `/admin/zones/${zoneId}`, undefined, sa);
+ok(r.status === 200, 'superadmin apaga a zona', r);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+ok(!r.data.quote.zone_name && r.data.quote.total_cents === zoneBaseTotal, 'sem a zona, preço volta ao geral', r.data.quote);
 r = await call('POST', '/deliveries', {
   quote_id: routeQuote.id,
   pickup: { name: 'Mercado Teste', address: 'Av. Brasil, 100' },
@@ -275,8 +300,12 @@ r = await call('POST', '/deliveries', {
   ],
 }, shop2);
 ok(r.status === 201 && r.data.delivery_id, 'chamada com paradas paga em créditos entra em busca', r);
-r = await call('GET', '/courier/offers', undefined, moto2);
-const multiOffer = r.data.offers?.find((o) => o.stops_count === 2);
+let multiOffer = null;
+for (let i = 0; i < 15 && !multiOffer; i++) {
+  r = await call('GET', '/courier/offers', undefined, moto2);
+  multiOffer = r.data.offers?.find((o) => o.stops_count === 2);
+  if (!multiOffer) await new Promise((res) => setTimeout(res, 1000));
+}
 ok(!!multiOffer && multiOffer.dropoff_address === 'Rua A' && multiOffer.stops?.length === 2
   && multiOffer.stops[0].seq === 1 && multiOffer.stops[1].address === 'Rua B' && multiOffer.stops[1].district === 'Jardim Tropical',
   'oferta com paradas mostra destino e paradas 01/02 na ordem', r.data.offers);
@@ -313,6 +342,32 @@ ok(r.status === 404, 'quem perdeu não vê os dados da entrega/cliente', r);
 r = await call('GET', `/deliveries/${multiOffer.delivery_id}`, undefined, moto2);
 ok(r.status === 200 && r.data.delivery?.courier_id === moto2Id,
   'quem aceitou vê a entrega como sua', r.data.delivery?.status);
+
+// ---- chamada só toca para quem está DISPONÍVEL (ocupado/offline não recebem)
+r = await call('POST', '/courier/me/online', { online: false }, moto3);
+ok(r.status === 200, 'segunda motoboy fica offline', r);
+r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
+const busyQuote = r.data.quote;
+r = await call('POST', '/deliveries', deliveryBody(busyQuote.id, 'app_credits'), shop2);
+ok(r.status === 201, 'nova chamada criada com um ocupado e um offline por perto', r);
+const busyDeliveryId = r.data.delivery_id;
+await new Promise((res) => setTimeout(res, 7000)); // tick do dispatch (5s)
+r = await call('GET', '/courier/offers', undefined, moto2);
+ok(!r.data.offers?.some((o) => o.delivery_id === busyDeliveryId),
+  'motoboy OCUPADO (em entrega) não recebe a chamada', r.data.offers);
+r = await call('GET', '/courier/offers', undefined, moto3);
+ok(!r.data.offers?.some((o) => o.delivery_id === busyDeliveryId),
+  'motoboy OFFLINE não recebe a chamada', r.data.offers);
+r = await call('POST', '/courier/me/online', { online: true, lat: -12.546, lng: -55.712, accuracy: 10 }, moto3);
+let availOffer = null;
+for (let i = 0; i < 15 && !availOffer; i++) {
+  r = await call('GET', '/courier/offers', undefined, moto3);
+  availOffer = r.data.offers?.find((o) => o.delivery_id === busyDeliveryId);
+  if (!availOffer) await new Promise((res) => setTimeout(res, 1000));
+}
+ok(!!availOffer, 'ao ficar DISPONÍVEL, a chamada toca para ela', r.data.offers);
+r = await call('POST', `/deliveries/${busyDeliveryId}/cancel`, { reason: 'Fim do teste de disponibilidade' }, shop2);
+ok(r.status === 200, 'chamada do teste cancelada com estorno', r);
 
 
 // ---- publicação de versão
@@ -357,6 +412,49 @@ r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0'
 ok(r.status === 409 && r.data.error === 'no_update_available', 'mesmo build: clique recusado', r);
 r = await call('POST', '/admin/app-release/publish-next', { app_version: '1.3.0', build_id: 'build-b' }, sa);
 ok(r.status === 200 && r.data.release.published_version === '1.3.2' && r.data.release.published_build_id === 'build-b', 'próximo deploy publica de novo subindo o número (1.3.2)', r);
+
+// ---- desafios: meta, bônus creditado uma única vez, benefício manual
+const chWindow = { starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 86400e3).toISOString() };
+r = await call('POST', '/admin/challenges', { title: 'Faça 1 entrega hoje', target_deliveries: 1, reward_kind: 'bonus', bonus_cents: 3000, ...chWindow }, ops);
+ok(r.status === 403, 'equipe (não superadmin) não lança desafio', r);
+r = await call('POST', '/admin/challenges', { title: 'Faça 1 entrega hoje', target_deliveries: 1, reward_kind: 'bonus', bonus_cents: 3000, ...chWindow }, sa);
+ok(r.status === 201 && r.data.challenge.id, 'superadmin lança desafio com bônus', r);
+const challengeId = r.data.challenge.id;
+r = await call('GET', '/courier/me/challenges', undefined, moto2);
+ok(r.data.challenges?.find((c) => c.id === challengeId)?.progress === 0, 'motoboy vê o desafio com progresso 0', r.data.challenges);
+r = await call('GET', '/courier/me', undefined, moto2);
+const balanceBefore = Number(r.data.wallet?.available_cents ?? 0);
+// conclui a entrega aceita (2 paradas, na ordem) -> desafio completa e credita
+await call('POST', `/deliveries/${multiOffer.delivery_id}/advance`, { to: 'arrived_pickup' }, moto2);
+await call('POST', `/deliveries/${multiOffer.delivery_id}/advance`, { to: 'picked_up' }, moto2);
+await call('POST', `/deliveries/${multiOffer.delivery_id}/advance`, { to: 'arrived_dropoff' }, moto2);
+r = await call('POST', `/deliveries/${multiOffer.delivery_id}/stops/1/confirm`, undefined, moto2);
+ok(r.status === 200 && r.data.remaining === 1, 'parada 01 confirmada', r);
+r = await call('POST', `/deliveries/${multiOffer.delivery_id}/stops/2/confirm`, undefined, moto2);
+ok(r.status === 200 && r.data.finished === true, 'parada 02 finaliza a entrega', r);
+r = await call('GET', '/courier/me/challenges', undefined, moto2);
+const doneCh = r.data.challenges?.find((c) => c.id === challengeId);
+ok(doneCh?.progress === 1 && !!doneCh.completed_at, 'desafio completado com progresso real', doneCh);
+r = await call('GET', '/courier/me/earnings', undefined, moto2);
+const bonusTxs = (r.data.transactions ?? []).filter((t) => t.kind === 'challenge_bonus');
+ok(bonusTxs.length === 1 && bonusTxs[0].amount_cents === 3000, 'bônus de R$ 30 creditado no ledger', bonusTxs);
+ok(Number(r.data.wallet?.available_cents ?? 0) >= balanceBefore + 3000, 'saldo do motoboy subiu com o bônus', r.data.wallet);
+// avaliar de novo não credita duas vezes
+await call('GET', '/courier/me/challenges', undefined, moto2);
+r = await call('GET', '/courier/me/earnings', undefined, moto2);
+ok((r.data.transactions ?? []).filter((t) => t.kind === 'challenge_bonus').length === 1,
+  'bônus creditado uma única vez', r.data.transactions?.filter((t) => t.kind === 'challenge_bonus'));
+r = await call('GET', '/admin/challenges', undefined, sa);
+ok(r.data.completions?.some((c) => c.challenge_id === challengeId && c.courier_name === 'Joao Entregador' && c.bonus_cents === 3000),
+  'admin vê quem completou o desafio', r.data.completions);
+// benefício manual lançado depois: completa retroativo, sem crédito
+r = await call('POST', '/admin/challenges', { title: 'Entregue e ganhe', target_deliveries: 1, reward_kind: 'manual', benefit_text: '1 troca de óleo grátis', ...chWindow }, sa);
+const manualId = r.data.challenge.id;
+r = await call('GET', '/courier/me/challenges', undefined, moto2);
+ok(!!r.data.challenges?.find((c) => c.id === manualId)?.completed_at, 'desafio manual completa e registra', r.data.challenges);
+r = await call('GET', '/courier/me/earnings', undefined, moto2);
+ok((r.data.transactions ?? []).filter((t) => t.kind === 'challenge_bonus').length === 1,
+  'benefício manual não credita dinheiro', r.data.transactions?.filter((t) => t.kind === 'challenge_bonus'));
 
 // ---- assinatura de push (web-push/VAPID): grava, atualiza e remove
 // Sem VAPID no ambiente, o servidor gera o par uma vez e guarda no banco:

@@ -186,6 +186,28 @@ export function courierRoutes(app: FastifyInstance): void {
     return { submitted: true };
   });
 
+  // Desafios ativos com progresso real; avalia antes (crédito retroativo
+  // se o desafio foi lançado depois das entregas, uma única vez).
+  app.get('/courier/me/challenges', { preHandler: requireAuth('courier') }, async (req) => {
+    const uid = req.user!.id;
+    return tx(uid, async (db) => {
+      await query(db, 'select public.evaluate_challenges($1)', [uid]);
+      const challenges = await query(db,
+        `select c.id, c.title, c.description, c.target_deliveries, c.reward_kind,
+                c.bonus_cents, c.benefit_text, c.starts_at, c.ends_at,
+                (select count(*)::int from public.deliveries d
+                  where d.courier_id = $1 and d.status = 'delivered'
+                    and d.delivered_at >= c.starts_at and d.delivered_at <= c.ends_at) as progress,
+                cc.completed_at
+         from public.challenges c
+         left join public.challenge_completions cc
+           on cc.challenge_id = c.id and cc.courier_id = $1
+         where c.active and now() <= c.ends_at
+         order by cc.completed_at nulls first, c.ends_at`, [uid]);
+      return { challenges };
+    });
+  });
+
   app.get('/courier/me/today-stats', { preHandler: requireAuth('courier') }, async (req) => {
     const tz = (req.query as Record<string, string | undefined>).tz ?? 'America/Cuiaba';
     const stats = await tx(req.user!.id, (db) =>
@@ -202,7 +224,7 @@ export function courierRoutes(app: FastifyInstance): void {
                 d.code as delivery_code, d.pickup_name as store_name, d.dropoff_district, d.dropoff_city
          from public.financial_transactions t
          left join public.deliveries d on d.id = t.delivery_id
-         where t.courier_id = $1 and t.kind in ('courier_earning','earning_release','payout','payout_reversal')
+         where t.courier_id = $1 and t.kind in ('courier_earning','earning_release','payout','payout_reversal','challenge_bonus')
          order by t.created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]);
       const payouts = await query(db,
         'select * from public.payouts where courier_id = $1 order by created_at desc limit 50', [req.user!.id]);

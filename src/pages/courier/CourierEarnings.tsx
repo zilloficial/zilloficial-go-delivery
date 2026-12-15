@@ -26,6 +26,7 @@ type Range = '7d' | '30d' | '12w';
 const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   courier_earning: { label: 'Ganho de entrega', sign: 1 }, earning_release: { label: 'Saldo liberado', sign: 0 },
   payout: { label: 'Repasse via Pix', sign: -1 }, payout_reversal: { label: 'Repasse devolvido', sign: 1 },
+  challenge_bonus: { label: 'Bônus de desafio', sign: 1 },
 };
 
 const HIDE_KEY = 'go-earnings-hidden';

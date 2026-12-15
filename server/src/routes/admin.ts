@@ -756,6 +756,194 @@ export function adminRoutes(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  // ------------------------------------------------- zonas de dinâmica
+  const ZoneBody = z.object({
+    name: z.string().trim().min(2).max(80),
+    kind: z.enum(['circle', 'polygon']),
+    center_lat: z.number().min(-90).max(90).nullable().optional(),
+    center_lng: z.number().min(-180).max(180).nullable().optional(),
+    radius_m: z.number().int().min(100).max(100000).nullable().optional(),
+    polygon: z.array(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) })).max(200).optional(),
+    multiplier_bps: z.number().int().min(1000).max(50000).optional(),
+    base_fare_cents: z.number().int().positive().nullable().optional(),
+    per_km_cents: z.number().int().min(0).nullable().optional(),
+    dispatch_radius_initial_m: z.number().int().min(100).max(50000).nullable().optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    active: z.boolean().optional(),
+  });
+  const zoneCols = `id, name, kind, center_lat, center_lng, radius_m, polygon,
+    multiplier_bps, base_fare_cents, per_km_cents, dispatch_radius_initial_m,
+    color, active, created_at, updated_at`;
+  function checkZoneShape(b: z.infer<typeof ZoneBody>) {
+    if (b.kind === 'circle' && (b.center_lat == null || b.center_lng == null || !b.radius_m)) {
+      throw new ApiError(400, 'invalid_zone', 'Zona circular precisa de centro e raio.');
+    }
+    if (b.kind === 'polygon' && (!b.polygon || b.polygon.length < 3)) {
+      throw new ApiError(400, 'invalid_zone', 'Desenhe pelo menos 3 pontos no mapa.');
+    }
+  }
+  app.get('/admin/zones', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, async (db) => ({
+      zones: await query(db, `select ${zoneCols} from public.dynamics_zones order by created_at desc`),
+    }));
+  });
+  app.post('/admin/zones', admin, async (req, reply) => {
+    await requireSuperadmin(req);
+    const b = parseBody(ZoneBody, req); checkZoneShape(b);
+    const zone = await tx(req.user!.id, async (db) => {
+      const row = await one(db,
+        `insert into public.dynamics_zones(name, kind, center_lat, center_lng, radius_m, polygon,
+           multiplier_bps, base_fare_cents, per_km_cents, dispatch_radius_initial_m, color, active, created_by)
+         values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13) returning ${zoneCols}`,
+        [b.name, b.kind, b.center_lat ?? null, b.center_lng ?? null, b.radius_m ?? null,
+         JSON.stringify(b.polygon ?? []), b.multiplier_bps ?? 10000, b.base_fare_cents ?? null,
+         b.per_km_cents ?? null, b.dispatch_radius_initial_m ?? null, b.color ?? '#FF5A00',
+         b.active ?? true, req.user!.id]);
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.create_zone', 'dynamics_zones', $2, $3::jsonb)`,
+        [req.user!.id, (row as { id: string }).id, JSON.stringify({ name: b.name, kind: b.kind })]);
+      return row;
+    });
+    return reply.code(201).send({ zone });
+  });
+  app.put('/admin/zones/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(ZoneBody, req); checkZoneShape(b);
+    const zone = await tx(req.user!.id, async (db) => {
+      const row = await one(db,
+        `update public.dynamics_zones set name=$2, kind=$3, center_lat=$4, center_lng=$5,
+           radius_m=$6, polygon=$7::jsonb, multiplier_bps=$8, base_fare_cents=$9,
+           per_km_cents=$10, dispatch_radius_initial_m=$11, color=$12, active=$13, updated_at=now()
+         where id=$1 returning ${zoneCols}`,
+        [id, b.name, b.kind, b.center_lat ?? null, b.center_lng ?? null, b.radius_m ?? null,
+         JSON.stringify(b.polygon ?? []), b.multiplier_bps ?? 10000, b.base_fare_cents ?? null,
+         b.per_km_cents ?? null, b.dispatch_radius_initial_m ?? null, b.color ?? '#FF5A00', b.active ?? true]);
+      if (!row) throw new ApiError(404, 'zone_not_found', 'Zona não encontrada.');
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.update_zone', 'dynamics_zones', $2, $3::jsonb)`,
+        [req.user!.id, id, JSON.stringify({ name: b.name, kind: b.kind, active: b.active ?? true })]);
+      return row;
+    });
+    return { zone };
+  });
+  app.delete('/admin/zones/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    await tx(req.user!.id, async (db) => {
+      const row = await one(db, 'delete from public.dynamics_zones where id=$1 returning id', [id]);
+      if (!row) throw new ApiError(404, 'zone_not_found', 'Zona não encontrada.');
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.delete_zone', 'dynamics_zones', $2, '{}'::jsonb)`,
+        [req.user!.id, id]);
+    });
+    return { ok: true };
+  });
+
+  // ---------------------------------------------------------- desafios
+  const ChallengeBody = z.object({
+    title: z.string().trim().min(3).max(120),
+    description: z.string().trim().max(500).nullable().optional(),
+    target_deliveries: z.number().int().min(1).max(1000),
+    reward_kind: z.enum(['bonus', 'manual']),
+    bonus_cents: z.number().int().positive().nullable().optional(),
+    benefit_text: z.string().trim().max(300).nullable().optional(),
+    starts_at: z.string().datetime(),
+    ends_at: z.string().datetime(),
+    active: z.boolean().optional(),
+  });
+  const challengeCols = `id, title, description, target_deliveries, reward_kind,
+    bonus_cents, benefit_text, starts_at, ends_at, active, created_at, updated_at`;
+  function checkChallenge(b: z.infer<typeof ChallengeBody>) {
+    if (new Date(b.ends_at) <= new Date(b.starts_at)) {
+      throw new ApiError(400, 'invalid_challenge', 'O fim precisa ser depois do início.');
+    }
+    if (b.reward_kind === 'bonus' && !b.bonus_cents) {
+      throw new ApiError(400, 'invalid_challenge', 'Informe o valor do bônus.');
+    }
+    if (b.reward_kind === 'manual' && !b.benefit_text?.trim()) {
+      throw new ApiError(400, 'invalid_challenge', 'Descreva o benefício manual.');
+    }
+  }
+  app.get('/admin/challenges', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, async (db) => ({
+      challenges: await query(db,
+        `select ${challengeCols},
+                (select count(*)::int from public.challenge_completions cc
+                  where cc.challenge_id = challenges.id) as completions_count
+         from public.challenges order by created_at desc`),
+      completions: await query(db,
+        `select cc.id, cc.challenge_id, cc.courier_id, cc.deliveries_count,
+                cc.bonus_cents, cc.completed_at, c.title as challenge_title,
+                p.full_name as courier_name
+         from public.challenge_completions cc
+         join public.challenges c on c.id = cc.challenge_id
+         join public.profiles p on p.id = cc.courier_id
+         order by cc.completed_at desc limit 100`),
+    }));
+  });
+  app.post('/admin/challenges', admin, async (req, reply) => {
+    await requireSuperadmin(req);
+    const b = parseBody(ChallengeBody, req); checkChallenge(b);
+    const challenge = await tx(req.user!.id, async (db) => {
+      const row = await one(db,
+        `insert into public.challenges(title, description, target_deliveries, reward_kind,
+           bonus_cents, benefit_text, starts_at, ends_at, active, created_by)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning ${challengeCols}`,
+        [b.title, b.description ?? null, b.target_deliveries, b.reward_kind,
+         b.reward_kind === 'bonus' ? b.bonus_cents : null,
+         b.reward_kind === 'manual' ? b.benefit_text : null,
+         b.starts_at, b.ends_at, b.active ?? true, req.user!.id]);
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.create_challenge', 'challenges', $2, $3::jsonb)`,
+        [req.user!.id, (row as { id: string }).id, JSON.stringify({ title: b.title })]);
+      return row;
+    });
+    return reply.code(201).send({ challenge });
+  });
+  app.put('/admin/challenges/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(ChallengeBody, req); checkChallenge(b);
+    const challenge = await tx(req.user!.id, async (db) => {
+      const row = await one(db,
+        `update public.challenges set title=$2, description=$3, target_deliveries=$4,
+           reward_kind=$5, bonus_cents=$6, benefit_text=$7, starts_at=$8, ends_at=$9,
+           active=$10, updated_at=now()
+         where id=$1 returning ${challengeCols}`,
+        [id, b.title, b.description ?? null, b.target_deliveries, b.reward_kind,
+         b.reward_kind === 'bonus' ? b.bonus_cents : null,
+         b.reward_kind === 'manual' ? b.benefit_text : null,
+         b.starts_at, b.ends_at, b.active ?? true]);
+      if (!row) throw new ApiError(404, 'challenge_not_found', 'Desafio não encontrado.');
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.update_challenge', 'challenges', $2, $3::jsonb)`,
+        [req.user!.id, id, JSON.stringify({ title: b.title, active: b.active ?? true })]);
+      return row;
+    });
+    return { challenge };
+  });
+  app.delete('/admin/challenges/:id', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    await tx(req.user!.id, async (db) => {
+      const row = await one(db, 'delete from public.challenges where id=$1 returning id', [id]);
+      if (!row) throw new ApiError(404, 'challenge_not_found', 'Desafio não encontrado.');
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.delete_challenge', 'challenges', $2, '{}'::jsonb)`,
+        [req.user!.id, id]);
+    });
+    return { ok: true };
+  });
+
   // ------------------------------------------------------------ avisos
   app.post('/admin/broadcast', admin, async (req) => {
     const b = parseBody(z.object({ audience: z.enum(['merchants', 'couriers', 'all']), title: z.string().max(80), body: z.string().max(500) }), req);

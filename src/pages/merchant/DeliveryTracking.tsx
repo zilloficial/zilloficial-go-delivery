@@ -124,7 +124,7 @@ export default function DeliveryTracking() {
   if (!d || !points) return <FullScreenLoader />;
 
   const markers: MapMarker[] = [{ id: 'store', kind: 'store', position: points.pickup }, { id: 'dest', kind: 'dest', position: points.dropoff }];
-  if (active && courierPos) markers.push({ id: 'courier', kind: 'courier', position: courierPos });
+  if (active && courierPos) markers.push({ id: 'courier', kind: 'courier-busy', position: courierPos, title: courier?.full_name ? `${courier.full_name} · Ocupado (sua entrega)` : 'Seu entregador · Ocupado' });
   const reached = new Set(history.map((h) => h.event));
 
   const cancel = async (reason: string) => {
