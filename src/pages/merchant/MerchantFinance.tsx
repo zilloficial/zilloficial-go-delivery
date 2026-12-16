@@ -15,6 +15,7 @@ import {
   classifyCreditTx, CREDIT_TX_LABEL, WALLET_FILTERS, type WalletEntryKind,
 } from '@/lib/wallet';
 import { RechargeSection, type MerchantWallet } from './RechargeSection';
+import { effectiveRechargeStatus, PAYMENT_STATUS_LABEL } from '@/lib/monetization';
 
 interface PaymentRow {
   id: string; created_at: string; confirmed_at: string | null; amount_cents: number; method: string; status: string;
@@ -145,11 +146,13 @@ export default function MerchantFinance() {
             <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Última recarga</p>
               <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">
-                {lastRecharge ? `+${brl(lastRecharge.credits_cents)}` : '—'}
+                {lastRecharge
+                  ? `${['paid', 'confirmed', 'approved', 'credited'].includes(lastRecharge.status) ? '+' : ''}${brl(lastRecharge.credits_cents)}`
+                  : '—'}
               </p>
               <p className="text-[11px] text-white/45">
                 {lastRecharge
-                  ? `${dateTime(lastRecharge.paid_at ?? lastRecharge.created_at)}${['paid', 'confirmed', 'approved', 'credited'].includes(lastRecharge.status) ? '' : ' · aguardando confirmação'}`
+                  ? `${dateTime(lastRecharge.paid_at ?? lastRecharge.created_at)} · ${PAYMENT_STATUS_LABEL[effectiveRechargeStatus(lastRecharge.status, lastRecharge.expires_at)] ?? lastRecharge.status}`
                   : 'Nenhuma recarga ainda'}
               </p>
             </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  balanceWarning, centsToInput, feeCentsFor, isConfirmedStatus, isFailedStatus,
+  balanceWarning, centsToInput, effectiveRechargeStatus, feeCentsFor, isConfirmedStatus, isFailedStatus,
   parseMoneyToCents, parsePercentToBps, parseReturnParams, paymentWaitPhase, pctFromBps,
   quoteCustomRecharge, ridesForBalance, stripReturnParams, tierFor, validatePackageDraft,
   PAYMENT_POLL_TIMEOUT_MS, type RechargeTier,
@@ -183,5 +183,20 @@ describe('aviso de saldo do lojista', () => {
   it('saldo desconhecido não inventa aviso nem bloqueio', () => {
     expect(balanceWarning({ availableCents: null })).toEqual({ level: 'none', ridesLeft: null });
     expect(balanceWarning({ availableCents: undefined, baseFareCents: 800 }).level).toBe('none');
+  });
+});
+
+describe('histórico de recargas: status honesto, nada some', () => {
+  const now = new Date('2026-12-15T22:55:00-04:00').getTime();
+  it('pendente com link válido continua aguardando (visível e retomável)', () => {
+    expect(effectiveRechargeStatus('pending', '2026-12-15T23:55:00-04:00', now)).toBe('pending');
+    expect(effectiveRechargeStatus('pending', null, now)).toBe('pending');
+  });
+  it('pendente com link vencido vira Expirado, não desaparece', () => {
+    expect(effectiveRechargeStatus('pending', '2026-12-15T21:55:00-04:00', now)).toBe('expired');
+  });
+  it('cancelada e paga passam como estão', () => {
+    expect(effectiveRechargeStatus('cancelled', '2026-12-15T21:55:00-04:00', now)).toBe('cancelled');
+    expect(effectiveRechargeStatus('confirmed', null, now)).toBe('confirmed');
   });
 });

@@ -9,7 +9,7 @@ import { apiGet, apiPost, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime } from '@/lib/format';
 import {
-  balanceWarning, isConfirmedStatus, METHOD_LABEL, parseMoneyToCents, paymentErrorMessage,
+  balanceWarning, effectiveRechargeStatus, isConfirmedStatus, METHOD_LABEL, parseMoneyToCents, paymentErrorMessage,
   PAYMENT_STATUS_LABEL, pctFromBps, quoteCustomRecharge, ridesForBalance,
   type PayMethod, type PaymentCharge, type RechargeOptions, type RechargePackage,
   type RechargeStatus, type SubscriptionPaymentStatus,
@@ -38,6 +38,7 @@ interface RechargeHistoryItem {
   package_name?: string | null;
   capture_method?: string | null;
   checkout_url?: string | null;
+  expires_at?: string | null;
 }
 
 type Selection = { kind: 'package'; pkg: RechargePackage } | { kind: 'custom' };
@@ -76,6 +77,7 @@ interface WaitState {
 export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) => void } = {}) {
   const [opts, setOpts] = useState<RechargeOptionsResponse | null>(null);
   const [history, setHistory] = useState<RechargeHistoryItem[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Selection | null>(null);
@@ -89,13 +91,18 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   const [cancelling, setCancelling] = useState(false);
   const waitRef = useRef<HTMLDivElement>(null);
   const confirmedKeyRef = useRef<string | null>(null);
+  const terminalKeyRef = useRef<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  // silent: atualização de fundo (criou/cancelou/confirmou/expirou) sem
+  // trocar a seção inteira por esqueleto — era o "zera e some" da tela.
+  const load = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setError(null); }
     try {
       const [o, h] = await Promise.all([
         apiGet<RechargeOptionsResponse>('/merchant/recharge/options'),
-        apiGet<unknown>('/merchant/recharge/history').catch(() => ({ items: [] })),
+        apiGet<unknown>('/merchant/recharge/history')
+          .then((items) => { setHistoryError(null); return items; })
+          .catch((e) => { setHistoryError(errorMessage(e)); return null; }),
       ]);
       setOpts(o);
       onWallet?.({
@@ -107,7 +114,8 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         can_call_couriers: o.can_call_couriers,
         base_fare_cents: o.base_fare_cents,
       });
-      setHistory(unwrapList<RechargeHistoryItem>(h, 'items'));
+      // Falha no histórico mantém a lista anterior (nunca zera em silêncio).
+      if (h != null) setHistory(unwrapList<RechargeHistoryItem>(h, 'items'));
       setSel((prev) => {
         if (prev) return prev;
         const pkgs = [...(o.packages ?? [])].sort((a, b) => a.sort - b.sort);
@@ -117,9 +125,9 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         return { kind: 'package', pkg: recommended ?? pkgs[0] };
       });
     } catch (e) {
-      setError(errorMessage(e));
+      if (!silent) setError(errorMessage(e));
     }
-    setLoading(false);
+    if (!silent) setLoading(false);
     // onWallet é estável no pai (useCallback); fora das deps p/ não recarregar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -167,7 +175,11 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
             ? 'Pago ✅ Assinatura confirmada.'
             : 'Pago ✅ Recarga confirmada e saldo atualizado.',
         });
-        void load();
+        void load(true);
+      } else if (wait && ['cancelled', 'expired', 'failed'].includes(s.status)
+        && terminalKeyRef.current !== wait.key) {
+        terminalKeyRef.current = wait.key;
+        void load(true);
       }
     },
   });
@@ -189,7 +201,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
     if (isConfirmedStatus(r.status)) {
       confirmedKeyRef.current = p.order_nsu;
       setMsg({ tone: 'green', text: 'Pago ✅ Pagamento confirmado e saldo atualizado.' });
-      void load();
+      void load(true);
     }
   });
 
@@ -241,16 +253,20 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
           totalCents: r.total_cents ?? quote.total_cents,
           captureMethod: r.capture_method ?? null, receiptUrl: null, fromReturn: false,
         });
+        if (!isConfirmedStatus(r.status)) void load(true);
         if (isConfirmedStatus(r.status)) {
           confirmedKeyRef.current = chargeId;
           setMsg({ tone: 'green', text: `Pago ✅ Recarga confirmada! ${brl(r.credits_cents ?? quote.credits_cents)} de créditos adicionados ao saldo.` });
-          await load();
+          await load(true);
         }
       } else {
         setCharge(r);
         if (isConfirmedStatus(r.status)) {
           setMsg({ tone: 'green', text: `Recarga confirmada! ${brl(r.credits_cents ?? quote.credits_cents)} de créditos adicionados ao saldo.` });
-          await load();
+          await load(true);
+        } else {
+          // Aguardando confirmação já aparece no histórico (pagar/cancelar).
+          void load(true);
         }
       }
     } catch (e) {
@@ -274,10 +290,10 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         tone: 'orange',
         text: 'Cobrança cancelada. Você pode gerar outra quando quiser — e se já tinha pago pelo link, o valor cai e é creditado normalmente.',
       });
-      await load();
+      await load(true);
     } catch (e) {
       setMsg({ tone: 'red', text: errorMessage(e) });
-      void load();
+      void load(true);
     }
     setCancelling(false);
   };
@@ -289,7 +305,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         <TriangleAlert className="mx-auto h-8 w-8 text-brand-orange" />
         <p className="mt-2 font-bold">Não foi possível carregar as recargas</p>
         <p className="mt-1 text-sm text-brand-muted">{error}</p>
-        <Button className="mt-4" onClick={load}><RefreshCw className="h-4 w-4" /> Tentar novamente</Button>
+        <Button className="mt-4" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Tentar novamente</Button>
       </Card>
     );
   }
@@ -326,7 +342,10 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               {opts.last_recharge ? brl(opts.last_recharge.credits_cents) : '—'}
             </p>
             {opts.last_recharge && (
-              <p className="text-[11px] text-white/45">{dateTime(opts.last_recharge.paid_at ?? opts.last_recharge.created_at)}</p>
+              <p className="text-[11px] text-white/45">
+                {dateTime(opts.last_recharge.paid_at ?? opts.last_recharge.created_at)}
+                {' · '}{PAYMENT_STATUS_LABEL[effectiveRechargeStatus(opts.last_recharge.status, opts.last_recharge.expires_at)] ?? opts.last_recharge.status}
+              </p>
             )}
           </div>
         </div>
@@ -560,22 +579,30 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
       <h3 className="mb-2 mt-8 flex items-center gap-2 font-display text-lg font-extrabold">
         <History className="h-5 w-5 text-brand-orange" /> Histórico de recargas
       </h3>
+      {historyError && (
+        <div className="mb-3"><Alert tone="orange">
+          Não consegui atualizar o histórico agora ({historyError}). Mostrando a última lista carregada.
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => void load(true)}>
+            <RefreshCw className="h-4 w-4" /> Tentar novamente
+          </Button>
+        </Alert></div>
+      )}
       {history.length ? (
         <Card className="divide-y divide-black/5 p-2">
-          {history.map((h) => (
-            <div key={h.id} className="flex items-center gap-3 p-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">
+          {history.map((h) => { const status = effectiveRechargeStatus(h.status, h.expires_at); return (
+            <div key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
+              <div className="min-w-[55%] flex-1">
+                <p className="font-semibold">
                   {h.package_name ? `${h.package_name} · ` : ''}+{brl(h.credits_cents)} em créditos
                 </p>
                 <p className="text-xs text-brand-muted">
                   {dateTime(h.paid_at ?? h.created_at)} · {METHOD_LABEL[h.capture_method ?? h.method] ?? h.capture_method ?? h.method}
                   {h.fee_cents > 0 && ` · taxa ${brl(h.fee_cents)}${h.fee_bps ? ` (${pctFromBps(h.fee_bps)})` : ''}`}
-                  {h.checkout_url && h.status === 'pending' && (
+                  {h.checkout_url && status === 'pending' && (
                     <> · <a href={h.checkout_url} target="_blank" rel="noopener noreferrer"
                       className="font-bold text-brand-orange">Pagar com Pix ou cartão</a></>
                   )}
-                  {h.status === 'pending' && (
+                  {status === 'pending' && (
                     <> · <button type="button" disabled={cancelling}
                       onClick={() => {
                         if (confirm('Cancelar esta cobrança aguardando pagamento? Se já pagou pelo link, o valor cai e é creditado normalmente.')) {
@@ -586,12 +613,12 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
                   )}
                 </p>
               </div>
-              <Badge tone={isConfirmedStatus(h.status) ? 'green' : h.status === 'pending' ? 'yellow' : 'gray'}>
-                {PAYMENT_STATUS_LABEL[h.status] ?? h.status}
+              <Badge tone={isConfirmedStatus(status) ? 'green' : status === 'pending' ? 'yellow' : 'gray'}>
+                {PAYMENT_STATUS_LABEL[status] ?? status}
               </Badge>
               <p className="font-display font-bold">{brl(h.total_cents)}</p>
             </div>
-          ))}
+          ); })}
         </Card>
       ) : (
         <Card><p className="text-sm text-brand-muted">Nenhuma recarga ainda. Sua primeira recarga aparece aqui.</p></Card>

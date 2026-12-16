@@ -448,6 +448,19 @@ export const METHOD_LABEL: Record<string, string> = {
   pix: 'Pix', credit_card: 'Cartão de crédito', card: 'Cartão', app_credits: 'Créditos do app',
 };
 
+/** Status honesto da recarga no histórico: pendente com link vencido é
+ *  "Expirado" (continua visível), nunca some nem fica aguardando para
+ *  sempre. Cancelada/paga passam como estão. */
+export function effectiveRechargeStatus(
+  status: string, expiresAt?: string | null, now: number = Date.now(),
+): string {
+  if ((status === 'pending' || status === 'awaiting_payment') && expiresAt) {
+    const exp = new Date(expiresAt).getTime();
+    if (!Number.isNaN(exp) && exp <= now) return 'expired';
+  }
+  return status;
+}
+
 export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   pending: 'Aguardando pagamento', awaiting_payment: 'Aguardando pagamento',
   paid: 'Pago', confirmed: 'Pago', approved: 'Pago', credited: 'Pago',

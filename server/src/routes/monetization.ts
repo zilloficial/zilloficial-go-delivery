@@ -494,9 +494,11 @@ export function monetizationRoutes(app: FastifyInstance): void {
         [req.user!.id]);
       const last = await one(db,
         `select id, package_name, credits_cents, fee_cents, fee_bps, total_cents, method,
-                status, created_at, credited_at as paid_at
+                case when status = 'pending' and expires_at is not null and expires_at <= now()
+                     then 'expired' else status end as status,
+                checkout_url, expires_at, created_at, credited_at as paid_at
            from public.merchant_recharges where merchant_id = $1
-          order by created_at desc limit 1`, [req.user!.id]);
+          order by created_at desc, id desc limit 1`, [req.user!.id]);
       const balance = Number(wallet?.balance_cents ?? 0);
       const reserved = Number(wallet?.reserved_cents ?? 0);
       const available = balance - reserved;
@@ -603,11 +605,17 @@ export function monetizationRoutes(app: FastifyInstance): void {
   app.get('/merchant/recharge/history', { preHandler: requireAuth('merchant') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     const items = await tx(req.user!.id, (db) => query(db,
+      // Histórico completo, sem filtro de status: aguardando, paga,
+      // cancelada e expirada aparecem. Pendente com link vencido vira
+      // 'expired' na leitura (não some, não fica aguardando p/ sempre).
       `select id, package_id, package_name, credits_cents, fee_cents, fee_bps, discount_cents,
-              coupon_code, total_cents, gateway_fee_cents, net_revenue_cents, method, status,
-              txid, receipt_url, invoice_url, checkout_url, created_at, credited_at as paid_at, refunded_at
+              coupon_code, total_cents, gateway_fee_cents, net_revenue_cents, method,
+              case when status = 'pending' and expires_at is not null and expires_at <= now()
+                   then 'expired' else status end as status,
+              txid, receipt_url, invoice_url, checkout_url, expires_at,
+              created_at, credited_at as paid_at, refunded_at
          from public.merchant_recharges where merchant_id = $1
-        order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]));
+        order by created_at desc, id desc limit $2 offset $3`, [req.user!.id, limit, offset]));
     return { items };
   });
 
