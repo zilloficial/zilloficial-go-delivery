@@ -10,11 +10,18 @@ export interface Vehicle { brand: string; model: string; year: number; color: st
 export interface Wallet { available_cents: number; pending_cents: number }
 export interface TodayStats { earnings_cents: number; deliveries: number; online_seconds: number; distance_m: number }
 
+export interface ActiveDelivery {
+  id: string; code?: string; status?: string; pickup_name?: string;
+  dropoff_district?: string; courier_payout_cents?: number; created_at?: string;
+}
+
 interface CourierMe {
   courier: Courier;
   vehicle: Vehicle | null;
   wallet: Wallet | null;
   active_delivery: { id: string } | string | null;
+  active_deliveries?: ActiveDelivery[];
+  max_active_deliveries?: number;
 }
 
 export function useCourier() {
@@ -23,6 +30,8 @@ export function useCourier() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeDeliveries, setActiveDeliveries] = useState<ActiveDelivery[]>([]);
+  const [maxActiveDeliveries, setMaxActiveDeliveries] = useState(3);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -32,7 +41,13 @@ export function useCourier() {
       setCourier(data.courier);
       setVehicle(data.vehicle ?? null);
       setWallet(data.wallet ?? null);
-      setActiveId(typeof data.active_delivery === 'string' ? data.active_delivery : data.active_delivery?.id ?? null);
+      const list = data.active_deliveries
+        ?? (data.active_delivery
+          ? [{ id: typeof data.active_delivery === 'string' ? data.active_delivery : data.active_delivery.id }]
+          : []);
+      setActiveDeliveries(list);
+      setActiveId(list[0]?.id ?? null);
+      setMaxActiveDeliveries(data.max_active_deliveries ?? 3);
     } catch { /* mantém o estado anterior; a tela oferece atualizar */ }
     setLoading(false);
   }, [profile]);
@@ -54,7 +69,12 @@ export function useCourier() {
     });
   }, [load, profile]);
 
-  return { courier, vehicle, wallet, activeId, loading, reload: load };
+  return {
+    courier, vehicle, wallet, activeId, activeDeliveries, maxActiveDeliveries,
+    // Pode aceitar outra corrida sem finalizar as atuais (limite do Admin).
+    canTakeMore: activeDeliveries.length < maxActiveDeliveries,
+    loading, reload: load,
+  };
 }
 
 export async function fetchTodayStats(): Promise<TodayStats> {

@@ -339,6 +339,7 @@ const DYNAMICS_FIELDS: { key: string; label: string; unit: string; hint: string 
   { key: 'offer_ttl_s', label: 'Tempo da oferta', unit: 'segundos', hint: 'Tempo para o motoboy aceitar cada oferta.' },
   { key: 'no_courier_timeout_s', label: 'Tempo máximo de busca', unit: 'segundos', hint: 'Depois disso a chamada encerra sem motoboy.' },
   { key: 'max_offers_per_round', label: 'Motoboys chamados por rodada', unit: 'motoboys', hint: 'Quantos recebem a oferta de uma vez.' },
+  { key: 'max_active_deliveries', label: 'Entregas ativas por motoboy', unit: 'entregas', hint: 'Quantas corridas o motoboy pode levar ao mesmo tempo. Cada uma é cobrada e paga separada.' },
   { key: 'preferred_courier_window_s', label: 'Espera da chamada direcionada', unit: 'segundos', hint: 'Tempo só para o motoboy escolhido antes de abrir para todos.' },
   { key: 'preferred_courier_radius_m', label: 'Raio do motoboy escolhido', unit: 'metros', hint: 'Distância máxima para chamar em específico.' },
   { key: 'max_route_distance_m', label: 'Distância máxima da rota', unit: 'metros', hint: 'Limite da rota completa, com todas as paradas.' },

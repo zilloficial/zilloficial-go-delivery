@@ -23,16 +23,16 @@ export const MAX_RING_REPEATS = 6;
 
 export interface RingState {
   online: boolean;
-  hasActiveDelivery: boolean;
+  atActiveLimit: boolean;
   offerCount: number;
   pendingCount: number;
   /** Mensalidade vencida/bloqueado: não recebe chamada, não toca. */
   blocked: boolean;
 }
 
-/** Só chamada de corrida toca: online, livre, com oferta ou pendente nova. */
+/** Só chamada toca: online, abaixo do limite de entregas ativas, com oferta/pendente. Com uma entrega ativa ele ainda pode aceitar outra (até o limite), então o toque continua. */
 export function shouldRing(s: RingState): boolean {
-  return s.online && !s.blocked && !s.hasActiveDelivery && (s.offerCount > 0 || s.pendingCount > 0);
+  return s.online && !s.blocked && !s.atActiveLimit && (s.offerCount > 0 || s.pendingCount > 0);
 }
 
 let audio: HTMLAudioElement | null = null;

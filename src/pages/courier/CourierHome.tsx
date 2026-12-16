@@ -121,7 +121,7 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
 export default function CourierHome() {
   const { profile } = useAuth();
   const nav = useNavigate();
-  const { courier, vehicle, activeId, loading, reload } = useCourier();
+  const { courier, vehicle, activeId, activeDeliveries, maxActiveDeliveries, canTakeMore, loading, reload } = useCourier();
   const net = useOnline();
   const zones = useZones();
   const online = !!courier?.is_online;
@@ -245,11 +245,11 @@ export default function CourierHome() {
   useEffect(() => { installCallSoundUnlock(); preloadCallSound(); }, []);
   useEffect(() => {
     const ring = shouldRing({
-      online, hasActiveDelivery: !!activeId,
+      online, atActiveLimit: !canTakeMore,
       offerCount: offers.length, pendingCount, blocked: false,
     });
     if (ring) startCallSound(); else stopCallSound();
-  }, [online, activeId, offers.length, pendingCount]);
+  }, [online, canTakeMore, offers.length, pendingCount]);
   useEffect(() => () => stopCallSound(), []);
 
   if (loading || !courier) return <FullScreenLoader />;
@@ -361,18 +361,39 @@ export default function CourierHome() {
           <div className="pb-1">
             <p className="flex items-center justify-center gap-2 text-sm font-bold">
               <span className={`h-2.5 w-2.5 rounded-full ${activeId ? 'bg-brand-orange' : online ? 'bg-emerald-500' : 'bg-black/25'}`} />
-              {activeId ? 'Entrega em andamento' : online ? 'Você está online · buscando entregas…' : 'Você está offline'}
+              {activeDeliveries.length > 1 ? `${activeDeliveries.length} entregas em andamento` : activeId ? 'Entrega em andamento' : online ? 'Você está online · buscando entregas…' : 'Você está offline'}
             </p>
             {msg && (
               <div className="mt-2"><Alert tone="red" icon={<AlertTriangle className="h-4 w-4" />}>{msg}</Alert></div>
             )}
           </div>
         ) : (<>
-        {activeId ? (
-          <Link to={`/entregador/entrega/${activeId}`} className="flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
-            <Package className="h-6 w-6 text-brand-yellow" /><span className="flex-1 font-semibold">Entrega em andamento</span><ChevronRight className="h-5 w-5" />
-          </Link>
-        ) : (
+        {activeDeliveries.length > 0 && (
+          <div className="space-y-2">
+            {activeDeliveries.map((d, i) => (
+              <Link key={d.id} to={`/entregador/entrega/${d.id}`} className="flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
+                <Package className="h-6 w-6 shrink-0 text-brand-yellow" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">
+                    {activeDeliveries.length > 1 ? `Entrega ${i + 1} de ${activeDeliveries.length}` : 'Entrega em andamento'}
+                    {d.pickup_name ? ` · ${d.pickup_name}` : ''}
+                  </span>
+                  <span className="block truncate text-xs text-white/70">
+                    {d.dropoff_district ? `Destino: ${d.dropoff_district}` : 'Toque para abrir a corrida'}
+                    {d.courier_payout_cents != null ? ` · você recebe ${brl(d.courier_payout_cents)}` : ''}
+                  </span>
+                </span>
+                <ChevronRight className="h-5 w-5 shrink-0" />
+              </Link>
+            ))}
+            <p className="px-1 text-xs text-brand-muted">
+              {canTakeMore
+                ? `Você pode aceitar até ${maxActiveDeliveries} entregas ao mesmo tempo — cada uma é cobrada e paga separada.`
+                : `Limite de ${maxActiveDeliveries} entregas ao mesmo tempo atingido. Finalize uma para aceitar outra.`}
+            </p>
+          </div>
+        )}
+        {canTakeMore && (
           <>
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -407,7 +428,7 @@ export default function CourierHome() {
           && courierGpsGate({ permission: gpsPerm, hasPosition: !!me, inDelivery: !!activeId }) !== 'ok' && (
           <CourierGpsRequiredCard denied={gpsPerm === 'denied'} busy={busy} onActivate={() => void toggle()} />
         )}
-        {online && !activeId && pendingCount > 0 && (
+        {online && canTakeMore && pendingCount > 0 && (
           <Link to="/entregador/entregas?aba=pendentes"
             className="mt-3 flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
             <Radar className="h-6 w-6 text-brand-yellow" />
@@ -453,7 +474,7 @@ export default function CourierHome() {
             )}
           </section>
         )}
-        {!activeId && online && (
+        {online && (
           <section className="mt-5 grid grid-cols-2 gap-3">
             <div className="rounded-2xl bg-brand-bg p-4 opacity-70">
               <Flame className="h-5 w-5 text-brand-orange" />
@@ -495,7 +516,7 @@ export default function CourierHome() {
         </>)}
       </div>
 
-      <AnimatePresence>{offer && !activeId && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>
+      <AnimatePresence>{offer && canTakeMore && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>
       {!offer && <BottomNav items={courierNav} action={courierAction} />}
     </div>
   );

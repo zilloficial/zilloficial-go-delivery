@@ -9,7 +9,7 @@ import { Alert, Badge, Button, Card, Field, Sheet, Textarea } from '@/components
 import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
 import { eventDeliveryId, parsePoints } from '@/lib/delivery';
 import { errorMessage } from '@/lib/errors';
-import { fetchTodayStats, type TodayStats } from '@/hooks/useCourier';
+import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
 import { RouteTimeline } from './ui';
@@ -41,6 +41,7 @@ export default function CourierDelivery() {
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [stats, setStats] = useState<TodayStats | null>(null);
   const active = !!d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
+  const { activeDeliveries } = useCourier();
   const tracking = useCourierTracking(active, true);
 
   const load = useCallback(async () => {
@@ -126,6 +127,24 @@ export default function CourierDelivery() {
         <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>
       </div>
       <main className="relative -mt-6 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-3xl md:px-8 lg:max-w-4xl">
+        {activeDeliveries.length > 1 && (
+          <div className="mb-4">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-brand-muted">
+              Suas {activeDeliveries.length} entregas ativas — toque para trocar
+            </p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {activeDeliveries.map((x, i) => (
+                <button key={x.id} type="button" onClick={() => nav(`/entregador/entrega/${x.id}`)}
+                  aria-current={x.id === d.id ? 'true' : undefined}
+                  className={cn('min-h-[44px] shrink-0 rounded-2xl px-3 py-2 text-left text-sm font-semibold',
+                    x.id === d.id ? 'bg-brand-black text-white' : 'bg-brand-bg text-brand-black')}>
+                  {i + 1}. {x.pickup_name ?? x.code ?? 'Entrega'}
+                  {x.courier_payout_cents != null ? ` · ${brl(x.courier_payout_cents)}` : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {(tracking.error || tracking.stale) && (
           <div className="mb-3"><Alert tone="orange">
             {tracking.error ?? 'Sua localização parou de atualizar. Reative o GPS do celular e mantenha o app aberto — o lojista acompanha você pelo mapa.'}

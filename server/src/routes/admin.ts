@@ -759,6 +759,7 @@ export function adminRoutes(app: FastifyInstance): void {
     offer_ttl_s: { min: 5, max: 300, def: 20 },
     no_courier_timeout_s: { min: 30, max: 1800, def: 120 },
     max_offers_per_round: { min: 1, max: 50, def: 8 },
+    max_active_deliveries: { min: 1, max: 10, def: 3 },
     courier_location_max_age_s: { min: 30, max: 1800, def: 120 },
     dispatch_radius_initial_m: { min: 100, max: 50000, def: 2000 },
     dispatch_radius_max_m: { min: 100, max: 100000, def: 10000 },

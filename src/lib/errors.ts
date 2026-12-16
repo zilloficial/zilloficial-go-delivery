@@ -22,7 +22,7 @@ const MESSAGES: Record<string, string> = {
   delivery_cancelled: 'O lojista cancelou esta corrida.',
   offer_expired: 'Essa oferta expirou.',
   offer_not_found: 'Oferta não encontrada.',
-  courier_busy: 'Você já tem uma entrega em andamento.',
+  courier_busy: 'Você atingiu o limite de entregas em andamento. Finalize uma para aceitar outra.',
   courier_not_available: 'Fique online para aceitar entregas.',
   courier_not_approved: 'Seu cadastro ainda está em análise.',
   cnh_expired: 'Sua CNH está vencida. Atualize o documento.',

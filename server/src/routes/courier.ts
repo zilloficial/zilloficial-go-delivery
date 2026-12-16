@@ -30,11 +30,20 @@ export function courierRoutes(app: FastifyInstance): void {
       const courier = await one(db, 'select * from public.couriers where id = $1', [uid]);
       const vehicle = await one(db, 'select * from public.courier_vehicles where courier_id = $1', [uid]);
       const wallet = await one(db, 'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1', [uid]);
-      const active = await one(db,
-        `select * from public.deliveries where courier_id = $1 and public.is_active_status(status)
-         order by created_at desc limit 1`, [uid]);
+      // Mais de uma entrega ativa (limite do Admin > Dinâmica, padrão 3):
+      // lista completa + limite para a tela saber se pode aceitar outra.
+      const activeDeliveries = await query(db,
+        `select id, code, status, pickup_name, dropoff_district, courier_payout_cents, created_at
+           from public.deliveries where courier_id = $1 and public.is_active_status(status)
+          order by created_at asc`, [uid]);
+      const maxRow = await one<{ max: number }>(db, 'select public.max_active_deliveries() as max');
       const subscription = await subscriptionView(db, uid);
-      return { profile, courier, vehicle, wallet, active_delivery: active, subscription };
+      return {
+        profile, courier, vehicle, wallet, subscription,
+        active_delivery: activeDeliveries[0] ?? null,
+        active_deliveries: activeDeliveries,
+        max_active_deliveries: maxRow?.max ?? 3,
+      };
     });
   });
 
