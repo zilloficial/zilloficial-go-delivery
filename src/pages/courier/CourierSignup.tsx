@@ -45,7 +45,7 @@ export default function CourierSignup() {
   };
 
   return (
-    <AuthLayout title="Seja entregador" subtitle="Etapa 1 de 5 · seus dados. Depois você envia documentos, moto e Pix." mascot="entregador-perfil">
+    <AuthLayout title="Seja entregador!" subtitle="Etapa 1 de 5 · seus dados. Depois você envia documentos, moto e Pix." mascot="entregador-perfil">
       <div className="space-y-4">
         <Field label="Nome completo" error={e.full_name}><Input value={f.full_name} onChange={(ev) => setF({ ...f, full_name: ev.target.value })} autoComplete="name" /></Field>
         <div className="grid grid-cols-2 gap-3">

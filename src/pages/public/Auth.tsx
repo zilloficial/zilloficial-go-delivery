@@ -1,7 +1,7 @@
 import {useFeatureReleased} from '@/hooks/useAppVersion';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, MailCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, MailCheck, MapPin } from 'lucide-react';
 import { Logo, Mascot, type MascotArt } from '@/components/brand';
 import { InstallPrompt } from '@/components/layout';
 import { Alert, Button, Field, Input } from '@/components/ui';
@@ -10,31 +10,71 @@ import { apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { isValidEmail, passwordIssues } from '@/lib/format';
 
-export function AuthLayout({ title, subtitle, children, footer, back = '/boas-vindas', mascot = 'atendimento' }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; back?: string; mascot?: MascotArt }) {
+/** Mapa decorativo claro com rota laranja e pin (referência do dono,
+ * 2026-12-16): só enfeite atrás do mascote, sem texto nem interação. */
+function MapDecor({ className }: { className?: string }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-[linear-gradient(180deg,#FFF3E8_0%,#FFFFFF_38%)]">
-      {/* Coluna flexível: safe-area no topo/base, rodapé ancorado embaixo
-          (sem buraco branco) e respiro que encolhe quando o teclado abre. */}
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 safe-top safe-bottom [--safe-top-pad:1rem] [--safe-bottom-pad:1.25rem] sm:px-6 md:max-w-lg md:justify-center md:[--safe-top-pad:2.5rem] md:[--safe-bottom-pad:2.5rem]">
-        <div
-          className="card-dark relative overflow-hidden rounded-4xl px-5 pb-3 pt-4 shadow-[0_24px_48px_-24px_rgba(16,16,16,0.55)]"
-          style={{ backgroundImage: 'radial-gradient(115% 95% at 88% -10%, rgba(255,138,0,0.38) 0%, rgba(255,90,0,0.14) 42%, transparent 68%)' }}
-        >
-          <div className="relative flex items-center justify-between">
-            <Link to={back} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-2xl bg-white/10" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
-            <Logo size={28} dark />
-            <span aria-hidden className="min-w-[44px]" />
-          </div>
-          {/* Mascote fixo com chão; no acesso do entregador é o scooter, em destaque sem empurrar o formulário. */}
-          <Mascot art={mascot} className={mascot === 'entregador-perfil' ? 'relative mx-auto mt-1 h-40 sm:h-44' : 'relative mx-auto mt-1 h-36'} />
+    <svg aria-hidden viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" className={className}>
+      <g fill="#F3F4F6">
+        <rect x="18" y="26" width="54" height="38" rx="6" /><rect x="92" y="14" width="40" height="58" rx="6" />
+        <rect x="150" y="34" width="66" height="34" rx="6" /><rect x="238" y="16" width="44" height="52" rx="6" />
+        <rect x="306" y="30" width="58" height="36" rx="6" /><rect x="30" y="96" width="62" height="42" rx="6" />
+        <rect x="118" y="104" width="44" height="56" rx="6" /><rect x="196" y="92" width="58" height="40" rx="6" />
+        <rect x="286" y="100" width="48" height="54" rx="6" /><rect x="52" y="176" width="52" height="44" rx="6" />
+        <rect x="140" y="188" width="64" height="38" rx="6" /><rect x="238" y="172" width="46" height="52" rx="6" />
+        <rect x="316" y="188" width="56" height="40" rx="6" />
+      </g>
+      <g stroke="#E5E7EB" strokeWidth="10" strokeLinecap="round">
+        <path d="M-10 82 H410" /><path d="M-10 160 H410" /><path d="M-10 244 H410" />
+        <path d="M82 -10 V310" /><path d="M178 -10 V310" /><path d="M270 -10 V310" /><path d="M348 -10 V310" />
+      </g>
+      <path d="M36 262 C110 214 128 196 188 168 C248 140 292 118 338 62" fill="none" stroke="#FF5A00" strokeWidth="5" strokeLinecap="round" strokeDasharray="1 14" />
+      <circle cx="36" cy="262" r="8" fill="#FF5A00" stroke="#fff" strokeWidth="3" />
+    </svg>
+  );
+}
+
+export function AuthLayout({ title, subtitle, children, footer, back = '/boas-vindas', mascot = 'original' }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; back?: string; mascot?: MascotArt }) {
+  const accent = title.endsWith('!') ? title.slice(-1) : '';
+  const plainTitle = accent ? title.slice(0, -1) : title;
+  return (
+    <div className="min-h-dvh bg-white lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      {/* Coluna do formulário: mobile igual à referência, tablet com
+          largura confortável, desktop sem esticar campo de ponta a ponta. */}
+      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col [&>*]:shrink-0 px-5 safe-top safe-bottom [--safe-top-pad:1rem] [--safe-bottom-pad:1.25rem] sm:px-8 md:max-w-2xl md:px-12 lg:max-w-xl lg:justify-center lg:px-14 lg:[--safe-top-pad:2.5rem] lg:[--safe-bottom-pad:2.5rem] xl:px-20">
+        <div className="relative flex items-center justify-center">
+          <Link to={back} className="absolute left-0 grid h-11 w-11 place-items-center rounded-full bg-brand-orangeSoft text-brand-black transition hover:bg-brand-orange/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
+          <Logo size={34} />
         </div>
-        <h1 className="mt-7 text-[1.85rem] font-extrabold leading-tight">{title}</h1>
-        {subtitle && <p className="mt-1.5 leading-relaxed text-brand-muted">{subtitle}</p>}
-        <div className="mt-6">{children}</div>
-        <div aria-hidden className="min-h-8 flex-1 md:hidden" />
-        {footer}
+        {/* Mobile/tablet: título à esquerda, mascote à direita sobre o mapa. */}
+        <div className="relative mt-4 lg:hidden">
+          <MapDecor className="pointer-events-none absolute -right-5 top-0 h-44 w-64 opacity-90 [mask-image:linear-gradient(180deg,black_55%,transparent)] sm:-right-8 md:h-60 md:w-96" />
+          <MapPin aria-hidden className="absolute right-3 top-1 h-8 w-8 fill-brand-orange text-brand-orange drop-shadow md:right-10 md:h-10 md:w-10" />
+          <div aria-hidden className="absolute -right-4 top-2 md:right-0"><Mascot art={mascot} eager ground={false} className="h-56 md:h-72" /></div>
+          <div className="relative max-w-[57%] pt-12 md:max-w-[55%] md:pt-16">
+            <h1 className="text-[2rem] font-extrabold leading-[1.08] tracking-tight md:text-5xl">{plainTitle}{accent && <span className="text-brand-orange">{accent}</span>}</h1>
+            {subtitle && <p className="mt-2.5 leading-relaxed text-brand-black/80 md:text-lg">{subtitle}</p>}
+          </div>
+          <div aria-hidden className="h-24 md:h-32" />
+        </div>
+        {/* Desktop: título na coluna do formulário, mascote no painel ao lado. */}
+        <div className="hidden lg:block">
+          <h1 className="mt-10 text-5xl font-extrabold leading-[1.08] tracking-tight">{plainTitle}{accent && <span className="text-brand-orange">{accent}</span>}</h1>
+          {subtitle && <p className="mt-3 text-lg leading-relaxed text-brand-black/80">{subtitle}</p>}
+        </div>
+        <div className="mt-2 md:mt-4 lg:mt-9">{children}</div>
         <InstallPrompt />
+        <div aria-hidden className="min-h-6 flex-1 lg:hidden" />
+        {footer}
       </div>
+      {/* Painel desktop: mapa claro, rota, pin e mascote grande sem corte. */}
+      <aside aria-hidden className="relative hidden overflow-hidden bg-[linear-gradient(160deg,#FFF7EF_0%,#FFF3E8_55%,#FFE7D3_100%)] lg:block">
+        <MapDecor className="absolute inset-0 h-full w-full opacity-80" />
+        <MapPin className="absolute right-[16%] top-[12%] h-14 w-14 fill-brand-orange text-brand-orange drop-shadow-lg" />
+        <div className="relative flex h-full items-end justify-center pb-[6vh]">
+          <Mascot art={mascot} eager ground={false} className="h-[72vh] max-h-[760px]" />
+        </div>
+      </aside>
     </div>
   );
 }
@@ -43,8 +83,9 @@ export function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>
   const [show, setShow] = useState(false);
   return (
     <div className="relative">
-      <Input type={show ? 'text' : 'password'} {...props} className="pr-12" />
-      <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-xl text-brand-muted" aria-label="Mostrar senha">
+      <Lock aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-muted" />
+      <Input type={show ? 'text' : 'password'} {...props} className="h-14 rounded-[1.15rem] bg-white pl-12 pr-12" />
+      <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-xl text-brand-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30" aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={show}>
         {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
       </button>
     </div>
@@ -91,32 +132,50 @@ export function Login() {
 
   return (
     <AuthLayout
-      title={shop?'Acesso do lojista':courier?'Acesso do entregador':'Bem-vindo de volta'}
+      title={shop?'Acesso do lojista':courier?'Acesso do entregador':'Bem-vindo de volta!'}
       subtitle="Entre para continuar suas entregas."
-      mascot={courier?'entregador-perfil':'atendimento'}
-      footer={<p className="pt-2 text-center text-sm text-brand-muted">Ainda não tem conta? <Link to="/boas-vindas" className="inline-flex min-h-[44px] items-center font-semibold text-brand-orange">Cadastre-se</Link></p>}
+      mascot={courier?'entregador-perfil':'original'}
+      footer={(
+        <div className="pt-4">
+          <div className="flex items-center gap-4" aria-hidden><span className="h-px flex-1 bg-black/10" /><span className="text-sm text-brand-black/70">Ainda não tem conta?</span><span className="h-px flex-1 bg-black/10" /></div>
+          <Link to="/boas-vindas" className="mt-4 flex h-14 items-center justify-center rounded-[1.15rem] border border-brand-orange bg-white text-base font-bold text-brand-orangeDeep transition hover:bg-brand-orangeSoft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30">Criar conta</Link>
+        </div>
+      )}
     >
       <form onSubmit={submit} className="space-y-4" noValidate>
         {needsCode ? (
           <>
-            <p className="text-sm text-brand-muted">
+            <p className="leading-relaxed text-brand-black/80">
               Verificação em duas etapas ativa: digite o código de 6 dígitos do seu
               aplicativo autenticador (ou um código de recuperação).
             </p>
-            <Field label="Código de verificação">
-              <Input inputMode="numeric" autoComplete="one-time-code" autoFocus value={code}
-                onChange={(e) => setCode(e.target.value)} placeholder="000000" />
-            </Field>
+            <div>
+              <label htmlFor="login-codigo" className="label text-base font-bold">Código de verificação</label>
+              <Input id="login-codigo" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code}
+                onChange={(e) => setCode(e.target.value)} placeholder="000000"
+                className="h-14 rounded-[1.15rem] bg-white text-center text-lg font-bold tracking-[0.35em]" />
+            </div>
           </>
         ) : (
           <>
-            <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" /></Field>
-            <Field label="Senha"><PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" /></Field>
-            <div className="-my-1 text-right"><Link to="/recuperar-senha" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-orange">Esqueci minha senha</Link></div>
+            <div>
+              <label htmlFor="login-email" className="label text-base font-bold">E-mail</label>
+              <div className="relative">
+                <Mail aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-muted" />
+                <Input id="login-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" className="h-14 rounded-[1.15rem] bg-white pl-12" />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="login-senha" className="label mb-0 text-base font-bold">Senha</label>
+                <Link to="/recuperar-senha" className="inline-flex min-h-[44px] items-center text-sm font-bold text-brand-orangeDeep">Esqueci minha senha</Link>
+              </div>
+              <PasswordInput id="login-senha" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" />
+            </div>
           </>
         )}
         {error && <Alert tone="red">{error}</Alert>}
-        <Button type="submit" size="lg" block loading={loading}>{needsCode ? 'Confirmar código' : 'Entrar'}</Button>
+        <Button type="submit" size="lg" block loading={loading} className="h-16 rounded-[1.15rem] text-lg font-bold">{needsCode ? 'Confirmar código' : <>Entrar <ArrowRight className="h-5 w-5" /></>}</Button>
       </form>
     </AuthLayout>
   );
