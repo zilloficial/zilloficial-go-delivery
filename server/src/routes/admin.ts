@@ -13,6 +13,7 @@ import { pagination, parseBody, uuidParam } from './helpers';
 import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk } from '../uploads';
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
 import { getMonetizationConfig, saveMonetizationConfig } from '../monetization';
+import { isInternalAppLink, pixStatus } from '../broadcast';
 
 /**
  * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
@@ -1046,9 +1047,37 @@ export function adminRoutes(app: FastifyInstance): void {
   });
 
   // ------------------------------------------------------------ avisos
+  // Quem receberia o aviso: motoboys aprovados (com status do Pix, para o
+  // Admin selecionar ex. só quem está com Pix pendente) e contagem de lojistas.
+  app.get('/admin/broadcast/recipients', admin, async (req) => adminTx(req, 'broadcast', async (db) => {
+    const couriers = await query<{ id: string; full_name: string; pix_key: string | null }>(db,
+      `select p.id, p.full_name, c.pix_key from public.profiles p
+         join public.couriers c on c.id = p.id
+        where p.role = 'courier' and c.approval_status = 'approved'
+          and p.deleted_at is null and p.blocked_at is null
+        order by p.full_name`);
+    const merchants = await one<{ n: number }>(db,
+      `select count(*)::int as n from public.profiles
+        where role = 'merchant' and deleted_at is null and blocked_at is null`);
+    return {
+      couriers: couriers.map((c) => ({ id: c.id, full_name: c.full_name, pix_status: pixStatus(c.pix_key) })),
+      merchants_count: merchants?.n ?? 0,
+    };
+  }));
+
   app.post('/admin/broadcast', admin, async (req) => {
-    const b = parseBody(z.object({ audience: z.enum(['merchants', 'couriers', 'all']), title: z.string().max(80), body: z.string().max(500) }), req);
-    const row = await adminTx(req, null, (db) => one<{ n: number }>(db, 'select public.admin_broadcast($1, $2, $3) as n', [b.audience, b.title, b.body]));
+    const b = parseBody(z.object({
+      audience: z.enum(['merchants', 'couriers', 'all']),
+      title: z.string().trim().min(3).max(80), body: z.string().trim().min(3).max(500),
+      link: z.string().max(120).nullable().optional(),
+      courier_ids: z.array(z.string().uuid()).max(500).nullable().optional(),
+    }), req);
+    if (b.link && !isInternalAppLink(b.link)) {
+      throw new ApiError(422, 'invalid_link', 'O destino do aviso precisa ser uma tela do app.');
+    }
+    const row = await adminTx(req, null, (db) => one<{ n: number }>(db,
+      'select public.admin_broadcast($1, $2, $3, $4, $5) as n',
+      [b.audience, b.title, b.body, b.link ?? null, b.courier_ids?.length ? b.courier_ids : null]));
     return { recipients: row?.n ?? 0 };
   });
 

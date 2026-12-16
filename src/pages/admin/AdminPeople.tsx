@@ -262,7 +262,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <Info k="Cadastro" v={dateTime(c.created_at)} />
         <Info k="Moto" v={c.vehicle ? `${c.vehicle.brand} ${c.vehicle.model} ${c.vehicle.year} · ${c.vehicle.color}` : '—'} />
         <Info k="Placa" v={c.vehicle?.plate ?? '—'} />
-        <Info k="Pix" v={c.pix_key ? `${c.pix_key_type?.toUpperCase()} ${c.pix_key}` : '—'} />
+        <Info k="Pix" v={c.pix_key ? `Pix ativo · ${c.pix_key_type?.toUpperCase()} ${c.pix_key}` : 'Pix pendente — sem chave cadastrada'} />
         <Info k="CNH válida até" v={cnh?.cnh_expires_at ? new Date(cnh.cnh_expires_at + 'T12:00').toLocaleDateString('pt-BR') : '—'} />
         <Info k="Saldo disponível" v={brl(c.wallet?.available_cents)} />
       </div>
@@ -334,6 +334,9 @@ export function AdminCouriers() {
               <p className="truncate text-xs text-brand-muted">{r.profile.email} · {r.vehicle?.plate ?? 'sem moto'} · desde {dateTime(r.created_at)}</p>
             </div>
             {r.is_online ? <Badge tone="green">Online</Badge> : r.approval_status === 'approved' ? <Badge tone="red">Offline</Badge> : null}
+            {r.approval_status === 'approved' && (r.pix_key
+              ? <Badge tone="green">Pix ativo</Badge>
+              : <Badge tone="red">Pix pendente</Badge>)}
             <Badge tone={APPROVAL[r.approval_status].tone}>{APPROVAL[r.approval_status].label}</Badge>
           </button>
         ))}

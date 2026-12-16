@@ -19,6 +19,11 @@ export function notificationLink(
   }
   if (type === 'recharge_confirmed') return '/lojista/financeiro';
   if (type === 'account_update') return role === 'courier' ? '/entregador/perfil' : '/lojista/perfil';
-  if (type === 'broadcast') return null; // aviso: ler na central já é o destino
+  if (type === 'broadcast') {
+    // Aviso com destino (ex.: ativar Pix -> Ganhos > Pix) abre a tela certa;
+    // sem destino, ler na central já é o destino.
+    const link = typeof data?.link === 'string' ? data.link : null;
+    return link && /^\/(entregador|lojista)(\/|\?|$)/.test(link) ? link : null;
+  }
   return role === 'courier' ? '/entregador' : role === 'merchant' ? '/lojista' : null;
 }

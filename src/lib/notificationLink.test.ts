@@ -22,4 +22,10 @@ describe('notificationLink', () => {
     expect(notificationLink('account_update', 'courier', {})).toBe('/entregador/perfil');
     expect(notificationLink('broadcast', 'merchant', {})).toBeNull();
   });
+  it('aviso com destino abre a tela certa; destino externo é ignorado', () => {
+    expect(notificationLink('broadcast', 'courier', { link: '/entregador/ganhos?pix=1' }))
+      .toBe('/entregador/ganhos?pix=1');
+    expect(notificationLink('broadcast', 'courier', { link: 'https://exemplo.com' })).toBeNull();
+    expect(notificationLink('broadcast', 'courier', { link: '/admin/avisos' })).toBeNull();
+  });
 });

@@ -91,6 +91,30 @@ export function courierRoutes(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  // Primeira ativação do Pix em Ganhos > Pix (motoboy aprovado sem chave):
+  // mesma regra do cadastro — chave é o CPF dele, titular é o nome dele.
+  // Quem já tem chave ativa não troca por aqui (solicitação ao suporte).
+  app.post('/courier/me/pix/activate', { preHandler: requireAuth('courier') }, async (req) => {
+    const b = parseBody(z.object({ key: z.string().trim().min(1).max(200) }), req);
+    await tx(req.user!.id, async (db) => {
+      const row = await one<{ pix_key: string | null; cpf: string | null; full_name: string }>(db,
+        `select c.pix_key, p.cpf, p.full_name from public.couriers c
+           join public.profiles p on p.id = c.id where c.id = $1 for update of c`, [req.user!.id]);
+      if (!row) throw new ApiError(404, 'not_found', 'Cadastro não encontrado.');
+      if (row.pix_key) {
+        throw new ApiError(409, 'pix_already_active', 'Seu Pix já está ativo. Para trocar a chave, solicite no seu perfil.');
+      }
+      if (!isValidCpf(b.key) || !row.cpf || onlyDigits(b.key) !== onlyDigits(row.cpf)) {
+        throw new ApiError(422, 'invalid_pix', 'A chave Pix precisa ser o seu CPF válido, igual ao do cadastro.');
+      }
+      await query(db,
+        `update public.couriers set pix_key_type = 'cpf', pix_key = $2, pix_holder_name = $3 where id = $1`,
+        [req.user!.id, onlyDigits(b.key), row.full_name]);
+      await query(db, "select public.audit('courier.pix_activate', 'couriers', $1, '{}'::jsonb)", [req.user!.id]);
+    });
+    return { ok: true, pix_status: 'ativo' };
+  });
+
   app.post('/courier/me/pix-change-request', { preHandler: requireAuth('courier') }, async (req) => {
     const b = parseBody(z.object({ message: z.string().trim().min(3).max(500) }), req);
     const row = await tx(req.user!.id, (db) => one(db,

@@ -216,6 +216,7 @@ export function PayoutsTab() {
                 <Landmark className="h-4 w-4 shrink-0 text-brand-orange" />
                 {c.pix_key ? (
                   <>
+                    <Badge tone="green">Pix ativo</Badge>
                     <span className="min-w-0">
                       Pix ({(c.pix_key_type ?? 'cpf').toUpperCase()}):{' '}
                       <b className="break-all">{pixLabel(c)}</b>
@@ -229,9 +230,12 @@ export function PayoutsTab() {
                     </button>
                   </>
                 ) : (
-                  <span className="font-semibold text-red-600">
-                    Sem chave Pix cadastrada — ele precisa cadastrar no perfil para receber.
-                  </span>
+                  <>
+                    <Badge tone="red">Pix pendente</Badge>
+                    <span className="font-semibold text-red-600">
+                      Sem chave Pix — ele ativa em Ganhos &gt; Pix para receber. Envie um aviso em Avisos.
+                    </span>
+                  </>
                 )}
                 {c.payout_terms_accepted_at
                   ? <Badge tone="green">Termos aceitos</Badge>

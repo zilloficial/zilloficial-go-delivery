@@ -92,7 +92,11 @@ export function pushUrl(type: string, role: string | null, data: unknown): strin
   }
   if (type === 'recharge_confirmed') return '/lojista/financeiro';
   if (type === 'account_update') return role === 'courier' ? '/entregador/perfil' : '/lojista/perfil';
-  if (type === 'broadcast') return role === 'courier' ? '/entregador/notificacoes' : '/lojista/notificacoes';
+  if (type === 'broadcast') {
+    const link = (data as { link?: string } | null)?.link;
+    if (link && /^\/(entregador|lojista)(\/|\?|$)/.test(link)) return link;
+    return role === 'courier' ? '/entregador/notificacoes' : '/lojista/notificacoes';
+  }
   if (role === 'courier') return '/entregador';
   if (role === 'merchant') return '/lojista';
   return '/app';

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import {
   ArrowDownLeft, ArrowUpRight, Bike, CalendarClock, ChevronLeft, ChevronRight, Clock,
@@ -10,7 +10,9 @@ import { fmtDuration } from './ui';
 import { SubscriptionCard } from './SubscriptionCard';
 import { EmptyState } from '@/components/brand';
 import { AnimatedMoney, AnimatedNumber, EyeToggle, useHiddenValues } from '@/components/animated-money';
-import { Badge, Skeleton } from '@/components/ui';
+import { Alert, Badge, Button, Field, Input, Skeleton } from '@/components/ui';
+import { errorMessage } from '@/lib/errors';
+import { maskCPF } from '@/lib/format';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier';
@@ -71,14 +73,27 @@ function maskPixCpf(key: string) {
 
 export default function CourierEarnings() {
   const { profile } = useAuth();
-  const { courier, wallet } = useCourier();
+  const { courier, wallet, reload: reloadCourier } = useCourier();
+  const [searchParams] = useSearchParams();
   const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [txs, setTxs] = useState<Tx[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<Range>('7d');
   const [today, setToday] = useState<TodayStats | null>(null);
-  const [panel, setPanel] = useState<'saque' | 'pix' | null>(null);
+  const [panel, setPanel] = useState<'saque' | 'pix' | null>(() => (searchParams.get('pix') === '1' ? 'pix' : null));
+  const [pixCpf, setPixCpf] = useState('');
+  const [activatingPix, setActivatingPix] = useState(false);
+  const [pixMsg, setPixMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const activatePix = async () => {
+    setActivatingPix(true); setPixMsg(null);
+    try {
+      await apiPost('/courier/me/pix/activate', { key: pixCpf });
+      await reloadCourier();
+      setPixMsg({ tone: 'green', text: 'Pix ativo! Seus repasses serão pagos nessa chave.' });
+    } catch (e) { setPixMsg({ tone: 'red', text: errorMessage(e) }); }
+    setActivatingPix(false);
+  };
   const [summary, setSummary] = useState<PayoutSummary | null>(null);
   const [termsAcceptedAt, setTermsAcceptedAt] = useState<string | null>(null);
   const [acceptingTerms, setAcceptingTerms] = useState(false);
@@ -246,9 +261,21 @@ export default function CourierEarnings() {
               <p className="font-display font-extrabold">Sua chave Pix</p>
               <p className="mt-1 text-sm text-white/70">
                 {courier?.pix_key
-                  ? <>CPF <b className="text-brand-yellow">{maskPixCpf(courier.pix_key)}</b>{courier.pix_holder_name ? <> · {courier.pix_holder_name}</> : null}. É para ela que seus repasses são enviados.</>
-                  : 'Ainda não cadastrada. Complete seu cadastro para receber os repasses.'}
+                  ? <><Badge tone="green">Pix ativo</Badge>{' '}CPF <b className="text-brand-yellow">{maskPixCpf(courier.pix_key)}</b>{courier.pix_holder_name ? <> · {courier.pix_holder_name}</> : null}. É para ela que seus repasses são enviados.</>
+                  : <><Badge tone="red">Pix pendente</Badge>{' '}Ative seu Pix para receber os repasses: a chave é o seu CPF, no seu nome.</>}
               </p>
+              {!courier?.pix_key && (
+                <div className="mt-3 space-y-3 rounded-2xl bg-white/[0.06] p-3 [&_label]:text-white/70">
+                  <Field label="Seu CPF (chave Pix)">
+                    <Input value={pixCpf} onChange={(e) => setPixCpf(maskCPF(e.target.value))}
+                      inputMode="numeric" placeholder="000.000.000-00" autoComplete="off" />
+                  </Field>
+                  <Button block loading={activatingPix} disabled={onlyDigits(pixCpf).length !== 11} onClick={activatePix}>
+                    Ativar meu Pix
+                  </Button>
+                </div>
+              )}
+              {pixMsg && <div className="mt-3"><Alert tone={pixMsg.tone}>{pixMsg.text}</Alert></div>}
               {termsAcceptedAt ? (
                 <p className="mt-3 text-xs font-semibold text-emerald-400">
                   Termos de repasse aceitos em {new Date(termsAcceptedAt).toLocaleDateString('pt-BR')}.
