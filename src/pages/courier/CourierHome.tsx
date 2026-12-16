@@ -22,6 +22,7 @@ import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
 import { SubscriptionCard } from './SubscriptionCard';
 import { getCurrentPosition, resolveLocateTarget, type LatLng } from '@/lib/geo';
 import { OFFERS_POLL_MS, OFFERS_POLL_REALTIME_MS } from '@/lib/pending';
+import { AnimatedMoney, EyeToggle, HIDDEN_MONEY, useHiddenValues } from '@/components/animated-money';
 
 interface OfferStop { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }
 interface Offer {
@@ -123,6 +124,8 @@ export default function CourierHome() {
   const online = !!courier?.is_online;
   const tracking = useCourierTracking(online || !!activeId, !!activeId);
   const [stats, setStats] = useState<TodayStats | null>(null);
+  // Mesma chave da tela Ganhos: escondeu num lugar, esconde no outro.
+  const { hidden: hiddenValues, toggleHidden: toggleHiddenValues } = useHiddenValues('go-earnings-hidden');
   const [challenges, setChallenges] = useState<{ id: string; title: string; target_deliveries: number; reward_kind: string; bonus_cents: number | null; benefit_text: string | null; ends_at: string; progress: number; completed_at: string | null }[]>([]);
   useEffect(() => {
     const load = () => apiGet<{ challenges: typeof challenges }>('/courier/me/challenges')
@@ -311,12 +314,13 @@ export default function CourierHome() {
             <p className="truncate text-sm font-bold">Olá, {(profile?.full_name ?? 'Entregador').split(' ')[0]}</p>
             <p className="flex items-center gap-1.5 text-xs text-brand-muted">
               <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-black/25'}`} />
-              {online ? 'Online' : 'Offline'} · Hoje <b className="text-brand-black">{brl(stats?.earnings_cents)}</b>
+              {online ? 'Online' : 'Offline'} · Hoje <b className="text-brand-black"><AnimatedMoney cents={stats?.earnings_cents} hidden={hiddenValues} /></b>
             </p>
           </div>
-          <span className={`flex items-center gap-1 text-[11px] font-semibold ${connected ? 'text-emerald-600' : 'text-red-600'}`}>
+          <span className={`flex shrink-0 items-center gap-1 text-[11px] font-semibold ${connected ? 'text-emerald-600' : 'text-red-600'}`}>
             <Signal className="h-3.5 w-3.5" />{connected ? 'Conectado' : 'Sem conexão'}
           </span>
+          <EyeToggle hidden={hiddenValues} onToggle={toggleHiddenValues} className="-mr-2 text-brand-muted" />
         </div>
         {/* Sino e localização empilhados: o botão tinha top fixo sem somar
             a safe-area do iPhone e ficava por cima do sino. */}
@@ -421,7 +425,7 @@ export default function CourierHome() {
           <div className="mt-4"><SubscriptionCard /></div>
         )}
         <div className="mt-4 grid grid-cols-4 gap-2 text-center">
-          <Mini icon={<Wallet className="h-4 w-4" />} label="Ganhos hoje" value={brl(stats?.earnings_cents)} />
+          <Mini icon={<Wallet className="h-4 w-4" />} label="Ganhos hoje" value={hiddenValues ? HIDDEN_MONEY : brl(stats?.earnings_cents)} />
           <Mini icon={<Package className="h-4 w-4" />} label="Entregas" value={String(stats?.deliveries ?? 0)} />
           <Mini icon={<Clock className="h-4 w-4" />} label="Tempo online" value={fmtDuration(stats?.online_seconds ?? 0)} />
           <Mini icon={<Route className="h-4 w-4" />} label="Rodados" value={km(stats?.distance_m ?? 0)} />
