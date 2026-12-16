@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bike, Copy, FileText, KeyRound, PlugZap, Trash2 } from 'lucide-react';
+import { Bike, Copy, Database, Download, FileText, KeyRound, PlugZap, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
 import { Alert, Badge, Button, Card, Field, Input, Skeleton, Textarea } from '@/components/ui';
 import { useGeocoder } from '@/hooks/useGeocode';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
+import { baixarInstaladorPonte } from '@/lib/ponteDownload';
 
 interface Integration {
   has_key?: boolean; key_prefix: string | null; webhook_url: string | null;
@@ -266,6 +267,36 @@ export default function MerchantIntegration() {
           <Button loading={busy === 'invoice'} disabled={!invoiceText.trim()} onClick={() => void importInvoice()}>
             <FileText className="mr-1 h-4 w-4" /> Importar nota
           </Button>
+        </Card>
+
+        <h2 className="mt-6 font-display text-lg font-extrabold">Ponte para o sistema da loja (MySQL)</h2>
+        <Card className="mt-3 space-y-4">
+          <div className="flex items-start gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Database className="h-5 w-5" /></span>
+            <div className="flex-1">
+              <p className="font-semibold">Baixe e instale no computador da loja</p>
+              <p className="text-sm text-brand-muted">
+                A ponte lê os pedidos finalizados do banco MySQL do seu sistema e manda para o GO
+                já preenchidos — você só chama o entregador. Ela só lê o banco, não altera nada
+                no seu sistema, e roda sozinha depois de instalada.
+              </p>
+            </div>
+          </div>
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-brand-muted">
+            <li>Baixe o instalador e descompacte a pasta.</li>
+            <li>Clique em <strong className="text-brand-black">instalar</strong> e responda os dados do banco do seu sistema.</li>
+            <li>Quando pedir a chave do GO, cole a <strong className="text-brand-black">chave de integração gerada aqui nesta tela</strong> (logo abaixo).</li>
+          </ol>
+          <Button onClick={() => {
+            baixarInstaladorPonte();
+            setMsg({ tone: 'green', text: 'Instalador baixado. Descompacte a pasta e clique em instalar no computador da loja.' });
+          }}>
+            <Download className="mr-1 h-4 w-4" /> Baixar instalador
+          </Button>
+          <p className="text-xs text-brand-muted">
+            Windows: se aparecer o aviso de proteção do Windows, toque em
+            “Mais informações” e depois “Executar assim mesmo”.
+          </p>
         </Card>
 
         <h2 className="mt-6 font-display text-lg font-extrabold">Seu sistema de pedidos</h2>

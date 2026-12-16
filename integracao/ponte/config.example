@@ -1,0 +1,47 @@
+# ===== Ponte MySQL -> GO Delivery =====
+# Preenchido pelo instalar.bat. Nao compartilhe este arquivo (tem senha e chave).
+
+# MySQL do sistema de pedidos (PDV)
+MYSQL_HOST=localhost
+MYSQL_PORT=3306
+MYSQL_USER=
+MYSQL_PASSWORD=
+MYSQL_DATABASE=
+MYSQL_ORDERS_TABLE=pedidos
+
+# GO Delivery (chave gerada em Perfil > Integracao de pedidos)
+GO_API_URL=https://godelivery-api.shardweb.app
+GO_API_KEY=
+
+# Comportamento
+INTERVALO_SEGUNDOS=30
+LIMITE_POR_CICLO=50
+# nao = so pedidos novos a partir da instalacao (recomendado)
+ENVIAR_ANTIGOS=nao
+# nao = nao escreve no banco do PDV, controla enviados em enviados.json (recomendado)
+MARCA_NO_BANCO=nao
+COL_ENVIADO=go_enviado
+# nao = valor_total em reais (59.90). sim = ja vem em centavos (5990)
+TOTAL_EM_CENTAVOS=nao
+
+# Mapeamento de colunas da tabela de pedidos (ajuste aos nomes do seu PDV).
+# Deixe vazio o que nao existir.
+COL_ID=id
+COL_CLIENTE_NOME=cliente_nome
+COL_CLIENTE_TELEFONE=cliente_telefone
+COL_RUA=rua
+COL_NUMERO=numero
+COL_BAIRRO=bairro
+COL_CIDADE=cidade
+COL_UF=uf
+COL_COMPLEMENTO=
+COL_REFERENCIA=
+# Se o endereco for uma coluna so, preencha aqui e apague COL_RUA:
+COL_ENDERECO_COMPLETO=
+COL_VALOR_TOTAL=valor_total
+COL_NUMERO_NOTA=
+COL_CHAVE_NOTA=
+COL_OBSERVACAO=
+COL_STATUS=status
+# Valor(es) do status que significam pedido finalizado (separar por virgula):
+STATUS_FINALIZADO=finalizado
