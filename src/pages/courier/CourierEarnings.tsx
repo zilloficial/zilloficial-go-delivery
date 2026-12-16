@@ -65,6 +65,14 @@ const dayBR = (isoDate: string) => {
   return `${d}/${m}/${y}`;
 };
 
+/** Para o motoboy é "carteira" (nunca "subconta"): ativa em destaque, demais estados visíveis. */
+const carteiraStatus = (status: string | null): string => {
+  if (status === 'ativa') return 'Sua carteira está ATIVA';
+  if (status === 'revisao') return 'Sua carteira: em revisão';
+  if (status) return `Sua carteira: ${status}`;
+  return 'Sua carteira: ainda não criada';
+};
+
 const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   courier_earning: { label: 'Ganho de entrega', sign: 1 }, earning_release: { label: 'Saldo liberado', sign: 0 },
   payout: { label: 'Repasse via Pix', sign: -1 }, payout_reversal: { label: 'Repasse devolvido', sign: 1 },
@@ -295,12 +303,7 @@ export default function CourierEarnings() {
               {woovi && (
                 <div className="mt-4 rounded-2xl bg-white/[0.06] p-3">
                   <p className="flex flex-wrap items-center gap-2 font-display font-extrabold">
-                    Sua subconta Woovi
-                    {woovi.status === 'ativa'
-                      ? <Badge tone="green">Subconta ativa</Badge>
-                      : woovi.status
-                        ? <Badge tone="yellow">Subconta {woovi.status}</Badge>
-                        : <Badge tone="gray">Subconta ainda não criada</Badge>}
+                    {carteiraStatus(woovi.status)}
                     {!woovi.enabled && <Badge tone="gray">Integração desativada</Badge>}
                   </p>
                   <p className="mt-2 text-xs font-bold uppercase tracking-wide text-white/55">
@@ -316,7 +319,7 @@ export default function CourierEarnings() {
                       {money(Math.max(0, woovi.disponivel_cents - woovi.withdraw_fee_cents))}
                     </b></p>
                     <p className="text-xs text-white/55">
-                      Nesta semana na subconta: {money(woovi.semana_cents)}
+                      Nesta semana na carteira: {money(woovi.semana_cents)}
                       {' · '}já pago: {money(woovi.pago_cents)}
                     </p>
                   </div>
@@ -451,10 +454,7 @@ export default function CourierEarnings() {
               )}
               {woovi && (
                 <p className="mt-2 text-sm text-white/70">
-                  Subconta Woovi: <b className="text-brand-yellow">
-                    {woovi.status === 'ativa' ? 'ativa'
-                      : woovi.status ?? 'ainda não criada'}
-                  </b>
+                  <b className="text-brand-yellow">{carteiraStatus(woovi.status)}</b>
                   {woovi.enabled
                     ? <> · nesta semana {money(woovi.semana_cents)} · disponível no fechamento de {new Date(woovi.next_close_at).toLocaleDateString('pt-BR')}</>
                     : <> · integração desativada, repasse manual continua igual</>}
