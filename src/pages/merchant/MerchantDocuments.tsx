@@ -1,14 +1,15 @@
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
-import {Alert, Button, Field, Input} from '@/components/ui';
+import {Alert, Button, Field, Input, Textarea} from '@/components/ui';
 import {uploadFile} from '@/lib/storage';
 import {apiPost} from '@/lib/api';
 import {isValidCNPJ,maskCNPJ,onlyDigits} from '@/lib/format';
 import type {Merchant} from '@/hooks/useMerchant';
 
-const labels={registration:'Certificado CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço da loja',identity:'RG ou CNH do responsável'};
+const labels={registration:'Certificado CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço da loja',identity:'RG ou CNH do responsável',storefront:'Foto da fachada da loja'};
 export function MerchantDocuments({shop,hasAddress,reload}:{shop:Merchant;hasAddress:boolean;reload:()=>void}){
   const [cnpj,setCnpj]=useState(maskCNPJ(shop.cnpj??''));
+  const [whatSells,setWhatSells]=useState(shop.what_sells??'');
   const [files,setFiles]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
@@ -23,7 +24,7 @@ export function MerchantDocuments({shop,hasAddress,reload}:{shop:Merchant;hasAdd
   }
   async function send(){
     setBusy('submit');setError('');
-    try{await apiPost('/merchant/me/documents',{cnpj:onlyDigits(cnpj),files});reload();}
+    try{await apiPost('/merchant/me/documents',{cnpj:onlyDigits(cnpj),what_sells:whatSells.trim(),files});reload();}
     catch(e){setError(e instanceof Error?e.message:'Falha ao solicitar análise.');}finally{setBusy('');}
   }
   return <section className="card my-5 space-y-4 p-5 md:p-7">
@@ -33,15 +34,16 @@ export function MerchantDocuments({shop,hasAddress,reload}:{shop:Merchant;hasAdd
       <Button block variant="outline" onClick={reload}>Consultar análise</Button>
     </>:<>
       {shop.document_notes && <Alert tone="red">Reenvie os documentos. {shop.document_notes}</Alert>}
-      <p className="text-sm text-brand-muted">Envie uma imagem legível ou um PDF de até 10 MB por item. Apenas você e a equipe autorizada têm acesso.</p>
+      <p className="text-sm text-brand-muted">Envie uma imagem legível ou um PDF de até 10 MB por documento e uma foto da fachada da loja. Apenas você e a equipe autorizada têm acesso.</p>
       {!hasAddress && <Link className="block font-bold text-brand-orange" to="/lojista/perfil">Cadastrar endereço de coleta</Link>}
       <Field label="CNPJ" error={cnpj&&!isValidCNPJ(cnpj)?'CNPJ inválido':undefined}><Input inputMode="numeric" value={cnpj} onChange={e=>setCnpj(maskCNPJ(e.target.value))}/></Field>
+      <Field label="O que a loja vende" hint="Ex.: lanches, pizzas e bebidas; roupas femininas; ração e acessórios pet"><Textarea value={whatSells} maxLength={300} rows={2} onChange={e=>setWhatSells(e.target.value)}/></Field>
       {Object.entries(labels).map(([key,label])=><label key={key} className="block rounded-xl border p-3 text-sm font-semibold">
         {label}<span className="mt-1 block text-brand-orange">{busy===key?'Enviando…':files[key]?'Enviado · substituir':'Selecionar arquivo'}</span>
-        <input className="sr-only" type="file" disabled={!!busy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{const file=e.target.files?.[0];if(file)void upload(key,file);e.target.value='';}}/>
+        <input className="sr-only" type="file" disabled={!!busy} accept={key==='storefront'?'image/jpeg,image/png,image/webp':'image/jpeg,image/png,image/webp,application/pdf'} onChange={e=>{const file=e.target.files?.[0];if(file)void upload(key,file);e.target.value='';}}/>
       </label>)}
       {error&&<Alert tone="red">{error}</Alert>}
-      <Button block loading={busy==='submit'} disabled={!!busy||!hasAddress||!isValidCNPJ(cnpj)||!Object.keys(labels).every(k=>files[k])} onClick={send}>Enviar para análise</Button>
+      <Button block loading={busy==='submit'} disabled={!!busy||!hasAddress||!isValidCNPJ(cnpj)||whatSells.trim().length<3||!Object.keys(labels).every(k=>files[k])} onClick={send}>Enviar para análise</Button>
     </>}
   </section>;
 }

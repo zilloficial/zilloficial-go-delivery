@@ -26,6 +26,7 @@ const SignupBody = z.object({
     legal_name: z.string().trim().max(200).optional(),
     cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/).refine(isValidCNPJ)).optional(),
     segment: z.string().trim().max(120).optional(),
+    what_sells: z.string().trim().min(3).max(300).optional(),
     business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
     terms_version: z.string().max(40).optional(),
     user_agent: z.string().max(300).optional(),

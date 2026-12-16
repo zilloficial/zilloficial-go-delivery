@@ -359,12 +359,24 @@ export function AdminCouriers() {
 interface MerchantRow {
   document_status:string; document_notes:string|null; document_revision:string;
   logo_path: string | null;
-  id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; business_phone: string | null; created_at: string;
+  id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; what_sells: string | null; storefront_path: string | null; business_phone: string | null; created_at: string;
   profile: P; address: { street: string; number: string; district: string; city: string; state: string } | null;
   deliveries_done: number; deliveries_total_cents: number;
 }
-const merchantLabels:Record<string,string>={registration:'CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço',identity:'Documento do responsável'};
+const merchantLabels:Record<string,string>={registration:'CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço',identity:'Documento do responsável',storefront:'Foto da fachada'};
 const reviewStatus:Record<string,string>={pending:'Documentação pendente',in_review:'Em análise',approved:'Aprovada',rejected:'Reprovada'};
+function StorefrontHero({shop,onReplaced}:{shop:MerchantRow;onReplaced:()=>void}){
+  const url=useSignedUrl('merchant-documents',shop.storefront_path);
+  return <div className="mt-4">
+    <h3 className="mb-2 font-bold">Fachada e o que a loja vende</h3>
+    {shop.storefront_path
+      ? (url ? <img src={url} alt="Foto da fachada da loja" className="max-h-72 w-full rounded-2xl object-cover" />
+             : <Skeleton className="h-48" />)
+      : <MissingFileCard label="Foto da fachada" replaceEndpoint={`/admin/merchants/${shop.id}/documents/storefront/replace`}
+          accept="image/jpeg,image/png,image/webp" onReplaced={onReplaced} />}
+    <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm"><span className="font-semibold">O que vende: </span>{shop.what_sells?.trim() ? shop.what_sells : 'não informado'}</p>
+  </div>;
+}
 function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
   const [docs,setDocs]=useState<{doc_type:string;storage_path:string;mime?:string|null;created_at?:string|null}[]>([]);
   const [notes,setNotes]=useState('');
@@ -380,10 +392,10 @@ function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
   return <div className="my-4 grid gap-3">
     <h3 className="font-bold">Documentação · {reviewStatus[shop.document_status]}</h3>
     <div className="grid grid-cols-2 gap-3">
-      {docs.map(d=><FileCard key={d.doc_type} f={{ bucket:'merchant-documents', path:d.storage_path,
+      {docs.filter(d=>d.doc_type!=='storefront').map(d=><FileCard key={d.doc_type} f={{ bucket:'merchant-documents', path:d.storage_path,
         label:merchantLabels[d.doc_type] ?? d.doc_type, date:d.created_at, mime:d.mime,
         replaceEndpoint:`/admin/merchants/${shop.id}/documents/${d.doc_type}/replace`, onReplaced:loadDocs }} />)}
-      {Object.keys(merchantLabels).filter(t=>!docs.some(d=>d.doc_type===t)).map(t=>
+      {Object.keys(merchantLabels).filter(t=>t!=='storefront'&&!docs.some(d=>d.doc_type===t)).map(t=>
         <MissingFileCard key={t} label={merchantLabels[t]}
           replaceEndpoint={`/admin/merchants/${shop.id}/documents/${t}/replace`} onReplaced={loadDocs} />)}
     </div>
@@ -393,7 +405,7 @@ function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
       <Field label="Motivo da reprovação"><Textarea value={notes} maxLength={300} onChange={e=>setNotes(e.target.value)}/></Field>
       <div className="flex flex-wrap gap-2">
         <Button variant="danger" disabled={busy||notes.trim().length<3} onClick={()=>decide('rejected')}>Reprovar</Button>
-        <Button disabled={busy||docs.length!==4} onClick={()=>decide('approved')}>Aprovar loja</Button>
+        <Button disabled={busy||docs.length<4} onClick={()=>decide('approved')}>Aprovar loja</Button>
       </div>
     </>}
   </div>;
@@ -504,6 +516,7 @@ export function AdminMerchants() {
               <Info k="Total em entregas" v={brl(sel.deliveries_total_cents)} />
             </div>
             <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">{addr ? `${addr.street}, ${addr.number} - ${addr.district}, ${addr.city}/${addr.state}` : 'Sem endereço de coleta'}</p>
+            <StorefrontHero shop={sel} onReplaced={load} />
             <h3 className="mb-2 mt-5 font-bold">Fotos e documentos enviados</h3>
             <div className="grid grid-cols-2 gap-3">
               {sel.logo_path

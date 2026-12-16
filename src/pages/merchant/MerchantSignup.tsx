@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AuthLayout, PasswordInput } from '../public/Auth';
 import { TERMS_VERSION } from '../public/Legal';
-import { Alert, Button, Field, Input, Select, Steps } from '@/components/ui';
+import { Alert, Button, Field, Input, Select, Steps, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { useAuth } from '@/context/AuthProvider';
 import { errorMessage } from '@/lib/errors';
@@ -28,11 +28,11 @@ export default function MerchantSignup() {
   const [loading, setLoading] = useState(false);
   const [f, setF] = useState({
     full_name: '', cpf: '', phone: '', email: '', password: '', terms: false,
-    trade_name: '', legal_name: '', cnpj: '', segment: '', business_phone: '',
+    trade_name: '', legal_name: '', cnpj: '', segment: '', what_sells: '', business_phone: '',
     cep: '', street: '', number: '', district: '', city: '', state: '', complement: '', reference: '',
   });
   const [point, setPoint] = useState<LatLng | null>(null);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF((s) => ({ ...s, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }));
 
   const validate = (): boolean => {
@@ -49,6 +49,7 @@ export default function MerchantSignup() {
       if (f.trade_name.trim().length < 2) e.trade_name = 'Informe o nome do estabelecimento';
       if ((requireDocs || f.cnpj) && !isValidCNPJ(f.cnpj)) e.cnpj = 'CNPJ inválido';
       if (!f.segment) e.segment = 'Escolha o segmento';
+      if (f.what_sells.trim().length < 3) e.what_sells = 'Conte o que a loja vende';
       if (f.business_phone && !isValidPhone(f.business_phone)) e.business_phone = 'Telefone inválido';
     }
     if (step === 2) {
@@ -85,7 +86,7 @@ export default function MerchantSignup() {
       // v1 sem confirmação de e-mail: o cadastro já entra logado
       await signUp(f.email, f.password, {
         role: 'merchant', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone),
-        trade_name: f.trade_name.trim(), legal_name: f.legal_name.trim(), cnpj: onlyDigits(f.cnpj), segment: f.segment,
+        trade_name: f.trade_name.trim(), legal_name: f.legal_name.trim(), cnpj: onlyDigits(f.cnpj), segment: f.segment, what_sells: f.what_sells.trim(),
         business_phone: onlyDigits(f.business_phone), terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
         address: {
           cep: onlyDigits(f.cep), street: f.street.trim(), number: f.number.trim(), district: f.district.trim(), city: f.city.trim(),
@@ -127,6 +128,7 @@ export default function MerchantSignup() {
               <Field label="Segmento" error={errors.segment}>
                 <Select value={f.segment} onChange={set('segment')}><option value="">Selecione</option>{SEGMENTS.map((s) => <option key={s}>{s}</option>)}</Select>
               </Field>
+              <Field label="O que a loja vende" error={errors.what_sells} hint="Ex.: lanches, pizzas e bebidas; roupas femininas; ração e acessórios pet"><Textarea value={f.what_sells} maxLength={300} rows={2} onChange={set('what_sells')} /></Field>
               <Field label={requireDocs?'CNPJ':'CNPJ (opcional)'} error={errors.cnpj}><Input inputMode="numeric" value={f.cnpj} onChange={(e) => setF((s) => ({ ...s, cnpj: maskCNPJ(e.target.value) }))} /></Field>
               <Field label="Razão social (opcional)"><Input value={f.legal_name} onChange={set('legal_name')} /></Field>
               <Field label="Telefone comercial (opcional)" error={errors.business_phone}><Input inputMode="tel" value={f.business_phone} onChange={(e) => setF((s) => ({ ...s, business_phone: maskPhone(e.target.value) }))} /></Field>

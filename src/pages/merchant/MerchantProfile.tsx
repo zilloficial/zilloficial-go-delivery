@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { Camera, ChevronRight, Headset, MapPin, PlugZap, Star, Users } from 'lucide-react';
 import { Avatar, BottomNav, merchantNav, Page } from '@/components/layout';
 import { CourierHero as GoHero } from '@/pages/courier/ui';
-import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
+import { Alert, Button, Card, Field, Input, Sheet, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { useAuth } from '@/context/AuthProvider';
 import { useMerchant } from '@/hooks/useMerchant';
-import { apiPatch, apiPut } from '@/lib/api';
+import { apiPatch, apiPost, apiPut } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { publicUrl, uploadFile } from '@/lib/storage';
+import { publicUrl, uploadFile, useSignedUrl } from '@/lib/storage';
 import { isValidPhone, maskCEP, maskPhone, onlyDigits } from '@/lib/format';
 import type { LatLng } from '@/lib/geo';
 import { AccountSettings } from '../shared/AccountSettings';
@@ -18,14 +18,14 @@ import { useSupportUnread } from '@/hooks/useSupportUnread';
 export default function MerchantProfile() {
   const { profile, refreshProfile } = useAuth();
   const { merchant, address, reload } = useMerchant();
-  const [form, setForm] = useState({ trade_name: '', business_phone: '', full_name: '', phone: '' });
+  const [form, setForm] = useState({ trade_name: '', business_phone: '', full_name: '', phone: '', what_sells: '' });
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
   const supportUnread = useSupportUnread();
 
   useEffect(() => {
-    if (merchant && profile) setForm({ trade_name: merchant.trade_name, business_phone: maskPhone(merchant.business_phone ?? ''), full_name: profile.full_name, phone: maskPhone(profile.phone ?? '') });
+    if (merchant && profile) setForm({ trade_name: merchant.trade_name, business_phone: maskPhone(merchant.business_phone ?? ''), full_name: profile.full_name, phone: maskPhone(profile.phone ?? ''), what_sells: merchant.what_sells ?? '' });
   }, [merchant, profile]);
 
   const save = async () => {
@@ -34,7 +34,7 @@ export default function MerchantProfile() {
     setSaving(true); setMsg(null);
     try {
       await Promise.all([
-        apiPatch('/merchant/me', { trade_name: form.trade_name.trim(), business_phone: onlyDigits(form.business_phone) || null }),
+        apiPatch('/merchant/me', { trade_name: form.trade_name.trim(), business_phone: onlyDigits(form.business_phone) || null, ...(form.what_sells.trim().length >= 3 ? { what_sells: form.what_sells.trim() } : {}) }),
         apiPatch('/me', { full_name: form.full_name.trim(), phone: onlyDigits(form.phone) || null }),
       ]);
       setMsg({ tone: 'green', text: 'Dados atualizados.' });
@@ -50,6 +50,18 @@ export default function MerchantProfile() {
     try {
       const path = await uploadFile('merchant-logos', `${profile!.id}/logo-${Date.now()}.jpg`, file);
       await apiPatch('/merchant/me', { logo_path: path });
+      reload();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+  };
+
+  const storefrontUrl = useSignedUrl('merchant-documents', merchant?.storefront_path);
+  const onStorefront = async (file?: File) => {
+    if (!file) return;
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('Tamanho máximo de 10 MB.');
+      const path = await uploadFile('merchant-documents', file.name, file, { compress: false });
+      await apiPost('/merchant/me/storefront', { path });
+      setMsg({ tone: 'green', text: 'Foto da fachada atualizada.' });
       reload();
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
   };
@@ -70,12 +82,23 @@ export default function MerchantProfile() {
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-2"><Card className="space-y-4">
           <Field label="Nome do estabelecimento"><Input value={form.trade_name} onChange={(e) => setForm({ ...form, trade_name: e.target.value })} /></Field>
           <Field label="Telefone comercial"><Input value={form.business_phone} onChange={(e) => setForm({ ...form, business_phone: maskPhone(e.target.value) })} /></Field>
+          <Field label="O que a loja vende" hint="Ex.: lanches, pizzas e bebidas; roupas femininas; ração e acessórios pet"><Textarea value={form.what_sells} maxLength={300} rows={2} onChange={(e) => setForm({ ...form, what_sells: e.target.value })} /></Field>
           <Field label="Responsável"><Input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
           <Field label="WhatsApp"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: maskPhone(e.target.value) })} /></Field>
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
           <Button block loading={saving} onClick={save}>Salvar alterações</Button>
         </Card>
         <div className="space-y-4">
+        {['approved', 'legacy'].includes(merchant?.document_status ?? '') && (
+        <Card>
+          <p className="font-semibold">Foto da fachada da loja</p>
+          <p className="text-sm text-brand-muted">Ajuda a equipe GO a reconhecer sua loja. Só você e a equipe autorizada veem.</p>
+          {storefrontUrl && <img src={storefrontUrl} alt="Foto da fachada da loja" className="mt-3 max-h-56 w-full rounded-2xl object-cover" />}
+          <label className="mt-3 block cursor-pointer text-center font-bold text-brand-orange">
+            {merchant?.storefront_path ? 'Trocar foto da fachada' : 'Enviar foto da fachada'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => onStorefront(e.target.files?.[0])} />
+          </label>
+        </Card>)}
         <Card>
           <div className="flex items-start gap-3">
             <MapPin className="mt-0.5 h-5 w-5 text-brand-orange" />

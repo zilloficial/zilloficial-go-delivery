@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiGet, subscribeEvents, unwrapList } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 
-export interface Merchant { document_status?:string; document_notes?:string|null; id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; logo_path: string | null; business_phone: string | null }
+export interface Merchant { document_status?:string; document_notes?:string|null; id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; what_sells?: string | null; storefront_path?: string | null; logo_path: string | null; business_phone: string | null }
 export interface MerchantAddress { id: string; label: string; cep: string; street: string; number: string; district: string; city: string; state: string; complement: string | null; reference: string | null; lat: number; lng: number }
 export interface DeliveryRow {
   id: string; code: string; status: string; created_at: string; delivered_at: string | null; recipient_name: string;

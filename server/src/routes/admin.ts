@@ -424,10 +424,12 @@ export function adminRoutes(app: FastifyInstance): void {
     const b=parseBody(z.object({status:z.enum(['approved','rejected']),notes:z.string().trim().max(300),revision:z.string().uuid()}),req);
     if (b.status==='rejected' && b.notes.length<3) throw new ApiError(400,'invalid_body','Explique o que corrigir.');
     await adminTx(req,'merchants',async db=>{
+      // >=4: análise enviada antes da fachada (4 arquivos) continua decidível;
+      // envio novo exige os 5 (4 documentos + foto da fachada) na rota do lojista.
       const row=await one(db,`update public.merchants set document_status=$2,document_notes=$3
         where id=$1 and document_status='in_review' and document_revision=$4 and cnpj is not null
         and exists(select 1 from public.merchant_addresses where merchant_id=$1 and is_default)
-        and (select count(*) from public.merchant_documents where merchant_id=$1)=4 returning id`,[id,b.status,b.notes||null,b.revision]);
+        and (select count(*) from public.merchant_documents where merchant_id=$1)>=4 returning id`,[id,b.status,b.notes||null,b.revision]);
       if (!row) throw new ApiError(409,'invalid_review','Cadastro alterado ou incompleto. Atualize a lista.');
       await query(db,"select public.audit('merchant.documents','merchants',$1,$2::jsonb)",[id,JSON.stringify(b)]);
       await query(db,"select public.notify_user($1,'account_update',$2,$3)",
@@ -440,7 +442,8 @@ export function adminRoutes(app: FastifyInstance): void {
 
   app.get('/admin/merchants', admin, async (req) => ({
     merchants: await adminTx(req, 'merchants', (db) => query(db,
-      `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.business_phone, m.logo_path, m.created_at,
+      `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.what_sells, m.business_phone, m.logo_path, m.created_at,
+         (select d.storage_path from public.merchant_documents d where d.merchant_id = m.id and d.doc_type = 'storefront') as storefront_path,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
            'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
@@ -571,9 +574,11 @@ export function adminRoutes(app: FastifyInstance): void {
   app.post('/admin/merchants/:id/documents/:docType/replace', admin, async (req) => {
     const id = uuidParam(req);
     const docType = (req.params as { docType: string }).docType;
-    if (!['registration', 'cnpj', 'address', 'identity'].includes(docType)) throw new ApiError(400, 'invalid_body', 'Tipo de documento inválido.');
+    if (!['registration', 'cnpj', 'address', 'identity', 'storefront'].includes(docType)) throw new ApiError(400, 'invalid_body', 'Tipo de documento inválido.');
     await adminTx(req, 'merchants', async () => undefined);
     const { buf, mime } = await readUpload(req, 'merchant-documents');
+    if (docType === 'storefront' && !mime.startsWith('image/'))
+      throw new ApiError(400, 'storefront_not_image', 'A foto da fachada precisa ser uma imagem.');
     const newPath = generatedPath(id, mime);
     await writeFileToDisk('merchant-documents', newPath, buf);
     try {

@@ -23,17 +23,28 @@ export function merchantRoutes(app: FastifyInstance): void {
     const uid=req.user!.id;
     const b=parseBody(z.object({
       cnpj:z.string().regex(/^\d{14}$/).refine(isValidCNPJ),
-      files:z.object({registration:z.string(),cnpj:z.string(),address:z.string(),identity:z.string()})
+      what_sells:z.string().trim().min(3).max(300).optional(),
+      files:z.object({registration:z.string(),cnpj:z.string(),address:z.string(),identity:z.string(),storefront:z.string()})
     }),req);
     await tx(uid,async db=>{
-      if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('pending','rejected') for update",[uid]))
+      const merchant=await one<{what_sells:string|null}>(db,"select what_sells from public.merchants where id=$1 and document_status in ('pending','rejected') for update",[uid]);
+      if (!merchant)
         throw new ApiError(409,'not_editable','Cadastro já enviado.');
       if (!await one(db,'select 1 from public.merchant_addresses where merchant_id=$1 and is_default',[uid]))
         throw new ApiError(400,'missing_address','Cadastre o endereço de coleta.');
+      // "O que a loja vende": obrigatório para ir à análise (vem do cadastro
+      // novo ou é preenchido aqui por loja antiga ainda não aprovada).
+      const whatSells=b.what_sells ?? merchant.what_sells?.trim();
+      if (!whatSells || whatSells.length<3)
+        throw new ApiError(400,'missing_what_sells','Conte o que a loja vende.');
       const paths=Object.values(b.files);
-      const owned=await query(db,"select path from public.files where bucket='merchant-documents' and owner_id=$1 and path=any($2::text[])",[uid,paths]);
-      if (owned.length!==4) throw new ApiError(400,'missing_documents','Envie os quatro documentos em arquivos separados.');
-      await query(db,'update public.merchants set cnpj=$2 where id=$1',[uid,b.cnpj]);
+      const owned=await query<{path:string;mime:string}>(db,"select path,mime from public.files where bucket='merchant-documents' and owner_id=$1 and path=any($2::text[])",[uid,paths]);
+      if (owned.length!==5) throw new ApiError(400,'missing_documents','Envie os quatro documentos e a foto da fachada em arquivos separados.');
+      // Fachada é foto: PDF não serve (mime já conferido por magic bytes no upload).
+      const storefront=owned.find(f=>f.path===b.files.storefront);
+      if (!storefront || !storefront.mime.startsWith('image/'))
+        throw new ApiError(400,'storefront_not_image','A foto da fachada precisa ser uma imagem.');
+      await query(db,'update public.merchants set cnpj=$2,what_sells=$3 where id=$1',[uid,b.cnpj,whatSells]);
       await query(db,'delete from public.merchant_documents where merchant_id=$1',[uid]);
       for (const [type,path] of Object.entries(b.files))
         await query(db,'insert into public.merchant_documents(merchant_id,doc_type,storage_path) values ($1,$2,$3)',[uid,type,path]);
@@ -42,10 +53,31 @@ export function merchantRoutes(app: FastifyInstance): void {
     return {ok:true};
   });
 
+  // Loja já aprovada/legacy: pode enviar/trocar a foto da fachada sem voltar
+  // para análise (a exigência vale para novas análises). Quem está pendente/
+  // reprovado envia a fachada junto com os documentos, acima.
+  app.post('/merchant/me/storefront', { preHandler: requireAuth('merchant') }, async req => {
+    const uid=req.user!.id;
+    const b=parseBody(z.object({path:z.string().max(300)}),req);
+    await tx(uid,async db=>{
+      if (!await one(db,"select 1 from public.merchants where id=$1 and document_status in ('approved','legacy') for update",[uid]))
+        throw new ApiError(409,'not_editable','Envie a foto da fachada junto com os documentos da loja.');
+      const file=await one<{mime:string}>(db,"select mime from public.files where bucket='merchant-documents' and owner_id=$1 and path=$2",[uid,b.path]);
+      if (!file) throw new ApiError(400,'invalid_path','Foto da fachada inválida.');
+      if (!file.mime.startsWith('image/'))
+        throw new ApiError(400,'storefront_not_image','A foto da fachada precisa ser uma imagem.');
+      await query(db,`insert into public.merchant_documents(merchant_id,doc_type,storage_path) values ($1,'storefront',$2)
+        on conflict (merchant_id,doc_type) do update set storage_path=excluded.storage_path`,[uid,b.path]);
+    });
+    return {ok:true};
+  });
+
   app.get('/merchant/me', { preHandler: requireAuth('merchant') }, async (req) => {
     const uid = req.user!.id;
     return tx(uid, async (db) => {
-      const merchant = await one(db, 'select * from public.merchants where id = $1', [uid]);
+      const merchant = await one(db, `select m.*,
+        (select d.storage_path from public.merchant_documents d where d.merchant_id = m.id and d.doc_type = 'storefront') as storefront_path
+        from public.merchants m where m.id = $1`, [uid]);
       const profile = await one(db, 'select * from public.profiles where id = $1', [uid]);
       const address = await one(db, 'select * from public.merchant_default_address()');
       return { merchant, profile, address };
@@ -59,6 +91,7 @@ export function merchantRoutes(app: FastifyInstance): void {
       legal_name: z.string().trim().max(200).nullable().optional(),
       cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/).refine(isValidCNPJ)).nullable().optional(),
       segment: z.string().trim().max(120).nullable().optional(),
+      what_sells: z.string().trim().min(3).max(300).nullable().optional(),
       logo_path: z.string().max(300).nullable().optional(),
       business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).nullable().optional(),
     }), req);
@@ -90,14 +123,16 @@ export function merchantRoutes(app: FastifyInstance): void {
            cnpj = case when $5::boolean then $6 else cnpj end,
            segment = case when $7::boolean then $8 else segment end,
            logo_path = case when $9::boolean then $10 else logo_path end,
-           business_phone = case when $11::boolean then $12 else business_phone end
+           business_phone = case when $11::boolean then $12 else business_phone end,
+           what_sells = case when $13::boolean then $14 else what_sells end
          where id = $1 returning *`,
         [req.user!.id, b.trade_name ?? null,
          b.legal_name !== undefined, b.legal_name ?? null,
          b.cnpj !== undefined, b.cnpj ?? null,
          b.segment !== undefined, b.segment ?? null,
          b.logo_path !== undefined, b.logo_path ?? null,
-         b.business_phone !== undefined, b.business_phone ?? null]);
+         b.business_phone !== undefined, b.business_phone ?? null,
+         b.what_sells !== undefined, b.what_sells ?? null]);
     });
     return { merchant };
   });
