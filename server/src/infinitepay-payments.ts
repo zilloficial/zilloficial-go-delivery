@@ -190,8 +190,10 @@ export async function confirmInfinitePayPayment(
         capture_method: captureMethod, amount_cents: result.amount,
         paid_amount_cents: paidAmount, installments: result.installments,
         previous_status: previousStatus,
-        // Link expirado/falho que pagou: dinheiro entrou, credita e registra.
+        // Link expirado/falho/cancelado que pagou: dinheiro entrou,
+        // credita/ativa e registra (cancelar nunca apaga pagamento).
         paid_after_expiry: ['expired', 'failed', 'cancelled'].includes(previousStatus),
+        paid_after_cancel: previousStatus === 'cancelled',
         duplicate: confirmed.duplicate, source: input.source,
       }, input.ownerId ?? null);
       return {

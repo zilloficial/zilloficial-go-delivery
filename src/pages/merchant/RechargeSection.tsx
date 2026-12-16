@@ -86,6 +86,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   const [msg, setMsg] = useState<{ tone: 'green' | 'red' | 'orange'; text: string } | null>(null);
   const [wait, setWait] = useState<WaitState | null>(null);
   const [waitAvailable, setWaitAvailable] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const waitRef = useRef<HTMLDivElement>(null);
   const confirmedKeyRef = useRef<string | null>(null);
 
@@ -259,6 +260,28 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
     setBusy(false);
   };
 
+  // Cancela a cobrança aguardando: sai da espera e dá para gerar outra na
+  // hora. Se já tiver pago pelo link, o servidor recusa (já paga) ou o
+  // webhook credita mesmo assim — dinheiro que entrou nunca se perde.
+  const cancelCharge = async (id: string, kind: 'recharge' | 'subscription') => {
+    setCancelling(true);
+    try {
+      await apiPost(kind === 'subscription'
+        ? `/courier/me/subscription/payments/${encodeURIComponent(id)}/cancel`
+        : `/merchant/recharge/${encodeURIComponent(id)}/cancel`, {});
+      setWait(null); setWaitAvailable(null);
+      setMsg({
+        tone: 'orange',
+        text: 'Cobrança cancelada. Você pode gerar outra quando quiser — e se já tinha pago pelo link, o valor cai e é creditado normalmente.',
+      });
+      await load();
+    } catch (e) {
+      setMsg({ tone: 'red', text: errorMessage(e) });
+      void load();
+    }
+    setCancelling(false);
+  };
+
   if (loading) return <Skeleton className="mt-6 h-72" />;
   if (error || !opts) {
     return (
@@ -361,6 +384,8 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               if (wait.fromReturn) void checkoutReturn.recheck().then(() => polling.checkNow());
               else polling.checkNow();
             }}
+            onCancel={() => cancelCharge(wait.key, wait.kind)}
+            cancelling={cancelling}
           />
         </div>
       )}
@@ -546,9 +571,18 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
                 <p className="text-xs text-brand-muted">
                   {dateTime(h.paid_at ?? h.created_at)} · {METHOD_LABEL[h.capture_method ?? h.method] ?? h.capture_method ?? h.method}
                   {h.fee_cents > 0 && ` · taxa ${brl(h.fee_cents)}${h.fee_bps ? ` (${pctFromBps(h.fee_bps)})` : ''}`}
-                  {h.checkout_url && !isConfirmedStatus(h.status) && (
+                  {h.checkout_url && h.status === 'pending' && (
                     <> · <a href={h.checkout_url} target="_blank" rel="noopener noreferrer"
                       className="font-bold text-brand-orange">Pagar com Pix ou cartão</a></>
+                  )}
+                  {h.status === 'pending' && (
+                    <> · <button type="button" disabled={cancelling}
+                      onClick={() => {
+                        if (confirm('Cancelar esta cobrança aguardando pagamento? Se já pagou pelo link, o valor cai e é creditado normalmente.')) {
+                          void cancelCharge(h.id, 'recharge');
+                        }
+                      }}
+                      className="font-bold text-red-600">Cancelar cobrança</button></>
                   )}
                 </p>
               </div>

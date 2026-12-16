@@ -52,6 +52,7 @@ export default function CourierSubscription() {
   const [charge, setCharge] = useState<PaymentCharge | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red' | 'orange'; text: string } | null>(null);
   const [wait, setWait] = useState<WaitState | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const waitRef = useRef<HTMLDivElement>(null);
   const confirmedKeyRef = useRef<string | null>(null);
 
@@ -183,6 +184,27 @@ export default function CourierSubscription() {
     setBusy(null);
   };
 
+  // Cancela só a cobrança aguardando (não a assinatura): sai da espera e dá
+  // para gerar outra na hora. Se já pagou pelo link, ativa normalmente.
+  const cancelCharge = async (id: string, kind: 'recharge' | 'subscription') => {
+    setCancelling(true);
+    try {
+      await apiPost(kind === 'recharge'
+        ? `/merchant/recharge/${encodeURIComponent(id)}/cancel`
+        : `/courier/me/subscription/payments/${encodeURIComponent(id)}/cancel`, {});
+      setWait(null);
+      setMsg({
+        tone: 'orange',
+        text: 'Cobrança cancelada. Você pode gerar outra quando quiser — e se já tinha pago pelo link, sua assinatura ativa normalmente.',
+      });
+      await load();
+    } catch (e) {
+      setMsg({ tone: 'red', text: errorMessage(e) });
+      void load();
+    }
+    setCancelling(false);
+  };
+
   const cancelAutoRenew = async () => {
     if (!confirm('Cancelar a renovação automática? Você continua recebendo entregas até o fim do período já pago.')) return;
     setBusy('cancel'); setMsg(null);
@@ -284,6 +306,8 @@ export default function CourierSubscription() {
                     if (wait.fromReturn) void checkoutReturn.recheck().then(() => polling.checkNow());
                     else polling.checkNow();
                   }}
+                  onCancel={() => cancelCharge(wait.key, wait.kind)}
+                  cancelling={cancelling}
                 />
               </div>
             )}
@@ -416,6 +440,15 @@ export default function CourierSubscription() {
                         {p.receipt_url && (
                           <> · <a href={p.receipt_url} target="_blank" rel="noopener noreferrer"
                             className="font-semibold text-brand-orange">Comprovante</a></>
+                        )}
+                        {p.status === 'pending' && (
+                          <> · <button type="button" disabled={cancelling}
+                            onClick={() => {
+                              if (confirm('Cancelar esta cobrança aguardando pagamento? Se já pagou pelo link, sua assinatura ativa normalmente.')) {
+                                void cancelCharge(p.id, 'subscription');
+                              }
+                            }}
+                            className="font-bold text-red-600">Cancelar cobrança</button></>
                         )}
                       </p>
                     </div>

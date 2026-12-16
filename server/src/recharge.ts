@@ -461,6 +461,46 @@ export async function failRecharge(
 }
 
 /**
+ * Cancela a cobrança de recarga que está aguardando pagamento (pedido do
+ * dono: não esperar o link expirar). Só o lojista dono, só se ainda
+ * pendente. Cancelar NÃO apaga pagamento: se o Pix/cartão for pago depois
+ * (link ainda válido), confirmRecharge credita normalmente a partir de
+ * 'cancelled' e a auditoria registra paid_after_expiry. Já paga não
+ * cancela aqui — estorno é pelo app InfinitePay.
+ */
+export async function cancelRecharge(
+  db: Db, rechargeId: string, merchantId: string,
+): Promise<{ status: string; already_cancelled: boolean }> {
+  const rec = await one<Record<string, unknown>>(db,
+    `select * from public.merchant_recharges
+      where id = $1 and merchant_id = $2 for update`, [rechargeId, merchantId]);
+  if (!rec) throw new ApiError(404, 'not_found', 'Recarga não encontrada.');
+  const status = String(rec.status);
+  if (status === 'cancelled') return { status, already_cancelled: true };
+  if (status === 'confirmed') {
+    throw new ApiError(409, 'already_paid',
+      'Esta recarga já foi paga e o saldo já entrou. Para devolver o valor, o estorno é feito pelo app da InfinitePay.');
+  }
+  if (status !== 'pending') {
+    throw new ApiError(409, 'not_pending',
+      'Esta cobrança não está mais aguardando pagamento, então não há o que cancelar.');
+  }
+  await query(db,
+    `update public.merchant_recharges
+        set status = 'cancelled', failure_reason = 'Cancelada pelo lojista', updated_at = now()
+      where id = $1`, [rechargeId]);
+  await releaseCouponReservation(db, rec.coupon_code, rec.metadata);
+  await query(db,
+    `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+     values ($1, $2, $3, $4, $5::jsonb)`,
+    [merchantId, 'recharge.cancelled', 'merchant_recharges', rechargeId, JSON.stringify({
+      previous_status: status, total_cents: Number(rec.total_cents),
+      credits_cents: Number(rec.credits_cents), provider: rec.provider,
+    })]);
+  return { status: 'cancelled', already_cancelled: false };
+}
+
+/**
  * Estorno/chargeback de recarga confirmada: retira os créditos (saldo
  * pode ficar negativo = dívida visível) e reverte a receita da taxa.
  */

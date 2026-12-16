@@ -17,8 +17,10 @@ const {
 } = await import('../dist/infinitepay.js');
 const { confirmInfinitePayPayment } = await import('../dist/infinitepay-payments.js');
 const { assertCanCharge } = await import('../dist/monetization.js');
-const { prepareRecharge, rechargeCheckoutCustomer } = await import('../dist/recharge.js');
-const { deriveSubscription, subscriptionCheckoutCustomer } = await import('../dist/subscription.js');
+const { cancelRecharge, prepareRecharge, rechargeCheckoutCustomer } = await import('../dist/recharge.js');
+const {
+  cancelSubscriptionPayment, deriveSubscription, subscriptionCheckoutCustomer,
+} = await import('../dist/subscription.js');
 
 const CFG = {
   model: 4, plan_name: 'GO Entregador', subscriptions_enabled: true,
@@ -466,4 +468,106 @@ test('provedor recusa tax_id: tenta de novo sem documento, cobrança não quebra
   assert.equal(calls[0].body.customer.tax_id, '52998224725');
   assert.equal(calls[1].body.customer.tax_id, undefined);
   assert.equal(calls[1].body.customer.phone_number, '+5566999990000');
+});
+
+/* --------------------------------------- cancelar cobrança aguardando */
+
+function cancelRechargeDb(row) {
+  return mockDb([
+    ["set status = 'cancelled'", () => { row.status = 'cancelled'; return []; }],
+    ['from public.merchant_recharges',
+      (text, params) => (params[1] === row.merchant_id ? [row] : [])],
+  ]);
+}
+
+test('cancelar recarga pendente: cancela, audita e repetir é idempotente', async () => {
+  const row = rechargeRow();
+  const db = cancelRechargeDb(row);
+  const out = await cancelRecharge(db, REC_ID, 'm1');
+  assert.deepEqual(out, { status: 'cancelled', already_cancelled: false });
+  assert.equal(row.status, 'cancelled');
+  assert.equal(auditsOf(db)[0].action, 'recharge.cancelled');
+  assert.equal(auditsOf(db)[0].data.previous_status, 'pending');
+
+  const again = await cancelRecharge(db, REC_ID, 'm1');
+  assert.deepEqual(again, { status: 'cancelled', already_cancelled: true });
+  assert.equal(auditsOf(db).length, 1); // não audita de novo
+});
+
+test('cancelar recarga de outro lojista: não encontrada, nada muda', async () => {
+  const row = rechargeRow();
+  const db = cancelRechargeDb(row);
+  await assert.rejects(cancelRecharge(db, REC_ID, 'outro-lojista'),
+    (e) => e.status === 404 && e.code === 'not_found');
+  assert.equal(row.status, 'pending');
+  assert.equal(auditsOf(db).length, 0);
+});
+
+test('cancelar recarga já paga: recusado, estorno é pelo app InfinitePay', async () => {
+  const row = rechargeRow({ status: 'confirmed' });
+  const db = cancelRechargeDb(row);
+  await assert.rejects(cancelRecharge(db, REC_ID, 'm1'),
+    (e) => e.status === 409 && e.code === 'already_paid' && /InfinitePay/.test(e.message));
+  assert.equal(row.status, 'confirmed');
+});
+
+test('webhook após cancelamento credita uma vez e registra paid_after_cancel', async () => {
+  const row = rechargeRow();
+  const db = mockDb([
+    ['provider_transaction_nsu = $1', []],
+    ["set status = 'cancelled'", () => { row.status = 'cancelled'; return []; }],
+    ["set status = 'confirmed'", (text, params) => {
+      row.status = 'confirmed';
+      row.provider_transaction_nsu = params[7];
+      return [];
+    }],
+    ['from public.merchant_recharges',
+      (text, params) => (params[1] === undefined || params[1] === row.merchant_id ? [row] : [])],
+    ['from public.subscription_payments where id', []],
+    ['from public.merchant_credit_wallets', [{ balance_cents: 500 }]],
+  ]);
+  await cancelRecharge(db, REC_ID, 'm1');
+  assert.equal(row.status, 'cancelled');
+
+  // Pagou pelo link mesmo depois de cancelar: dinheiro entrou, credita.
+  mockFetch(() => ({
+    data: { success: true, paid: true, amount: 10000, paid_amount: 10000, capture_method: 'pix' },
+  }));
+  const input = {
+    order_nsu: REC_ID, transaction_nsu: 'txn-cancel', slug: 'slug-cancel', source: 'webhook',
+  };
+  const out = await confirmInfinitePayPayment(input, { runTx: runTxFor(db) });
+  assert.deepEqual(out, { status: 'confirmed', kind: 'recharge', duplicate: false });
+  assert.equal(creditInserts(db), 1);
+  const confirmed = auditsOf(db).find((a) => a.action === 'infinitepay.payment_confirmed');
+  assert.equal(confirmed.data.previous_status, 'cancelled');
+  assert.equal(confirmed.data.paid_after_cancel, true);
+
+  const again = await confirmInfinitePayPayment(input, { runTx: runTxFor(db) });
+  assert.equal(again.duplicate, true);
+  assert.equal(creditInserts(db), 1);
+});
+
+test('cancelar mensalidade pendente ok; já paga recusada; outro motoboy 404', async () => {
+  const pay = {
+    id: PAY_ID, courier_id: 'c1', status: 'pending', provider: 'infinitepay',
+    amount_cents: 9990,
+  };
+  const db = mockDb([
+    ["set status = 'cancelled'", () => { pay.status = 'cancelled'; return []; }],
+    ['from public.subscription_payments',
+      (text, params) => (params[1] === pay.courier_id ? [pay] : [])],
+  ]);
+  await assert.rejects(cancelSubscriptionPayment(db, PAY_ID, 'outro-motoboy'),
+    (e) => e.status === 404);
+  assert.equal(pay.status, 'pending');
+
+  const out = await cancelSubscriptionPayment(db, PAY_ID, 'c1');
+  assert.deepEqual(out, { status: 'cancelled', already_cancelled: false });
+  assert.equal(auditsOf(db)[0].action, 'subscription_payment.cancelled');
+
+  pay.status = 'confirmed';
+  await assert.rejects(cancelSubscriptionPayment(db, PAY_ID, 'c1'),
+    (e) => e.status === 409 && e.code === 'already_paid' && /InfinitePay/.test(e.message));
+  assert.equal(pay.status, 'confirmed');
 });

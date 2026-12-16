@@ -15,13 +15,13 @@ import {
   type MonetizationConfig,
 } from '../monetization';
 import {
-  ACCESS_LEVEL_LABELS, cancelAutoRenew, createGatewayCharge, deriveSubscription,
+  ACCESS_LEVEL_LABELS, cancelAutoRenew, cancelSubscriptionPayment, createGatewayCharge, deriveSubscription,
   failSubscriptionPayment, formatBRL, normalizeAccessLevel, prepareSubscriptionPayment,
   STATUS_LABELS, SUBSCRIPTION_BLOCK_MESSAGE, subscriptionView, toDate,
   type SubscriptionRow,
 } from '../subscription';
 import {
-  createRechargeCharge, failRecharge, listPackages, listTiers,
+  cancelRecharge, createRechargeCharge, failRecharge, listPackages, listTiers,
   prepareRecharge, rechargeOptionsView,
 } from '../recharge';
 import { pagination, parseBody, uuidParam } from './helpers';
@@ -326,6 +326,17 @@ export function monetizationRoutes(app: FastifyInstance): void {
       });
     });
 
+  // Cancela a cobrança de mensalidade aguardando pagamento (só a cobrança,
+  // não a assinatura). Se pagar depois pelo link, ativa normalmente.
+  app.post('/courier/me/subscription/payments/:id/cancel',
+    { preHandler: requireAuth('courier') }, async (req) => {
+      const id = uuidParam(req);
+      const uid = req.user!.id;
+      const out = await tx(uid, (db) => cancelSubscriptionPayment(db, id, uid));
+      const subscription = await tx(uid, (db) => subscriptionView(db, uid));
+      return { payment_id: id, ...out, subscription };
+    });
+
   // Retorno do checkout InfinitePay: só gatilho — o servidor confirma via
   // payment_check e só credita/ativa se paid=true e a cobrança for do usuário.
   app.post('/payments/infinitepay/confirm-return', { preHandler: requireAuth() }, async (req) => {
@@ -580,12 +591,21 @@ export function monetizationRoutes(app: FastifyInstance): void {
     });
   });
 
+  // Cancela a recarga aguardando pagamento (sem esperar o link expirar).
+  // Se pagar depois pelo link, o saldo credita normalmente.
+  app.post('/merchant/recharge/:id/cancel', { preHandler: requireAuth('merchant') }, async (req) => {
+    const id = uuidParam(req);
+    const uid = req.user!.id;
+    const out = await tx(uid, (db) => cancelRecharge(db, id, uid));
+    return { recharge_id: id, ...out };
+  });
+
   app.get('/merchant/recharge/history', { preHandler: requireAuth('merchant') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     const items = await tx(req.user!.id, (db) => query(db,
       `select id, package_id, package_name, credits_cents, fee_cents, fee_bps, discount_cents,
               coupon_code, total_cents, gateway_fee_cents, net_revenue_cents, method, status,
-              txid, receipt_url, invoice_url, created_at, credited_at as paid_at, refunded_at
+              txid, receipt_url, invoice_url, checkout_url, created_at, credited_at as paid_at, refunded_at
          from public.merchant_recharges where merchant_id = $1
         order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]));
     return { items };

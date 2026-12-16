@@ -190,6 +190,9 @@ export interface CheckoutWaitingProps {
   checking?: boolean;
   pollError?: string | null;
   onCheckAgain?: () => void;
+  /** Cancela a cobrança aguardando (sem esperar o link expirar). */
+  onCancel?: () => Promise<void> | void;
+  cancelling?: boolean;
 }
 
 /**
@@ -199,9 +202,10 @@ export interface CheckoutWaitingProps {
  */
 export function CheckoutWaiting({
   phase, totalCents, checkoutUrl, expiresAt, captureMethod, receiptUrl,
-  confirmedDetail, checking, pollError, onCheckAgain,
+  confirmedDetail, checking, pollError, onCheckAgain, onCancel, cancelling,
 }: CheckoutWaitingProps) {
   const [copied, setCopied] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const copyLink = async () => {
     if (!checkoutUrl) return;
     try {
@@ -299,6 +303,33 @@ export function CheckoutWaiting({
           className="mt-2" loading={checking} onClick={onCheckAgain}>
           <RefreshCw className="h-5 w-5" /> Verificar de novo
         </Button>
+      )}
+      {onCancel && (phase === 'waiting' || phase === 'timeout') && (
+        confirmingCancel ? (
+          <div className="mt-3 rounded-2xl bg-white/70 p-4">
+            <p className="text-sm font-bold">Cancelar esta cobrança?</p>
+            <p className="mt-1 text-sm text-brand-muted">
+              Ela sai da espera e você pode gerar outra na hora. Se você já pagou
+              pelo link, não se preocupe: o pagamento cai e é creditado normalmente —
+              cancelar aqui não apaga pagamento feito.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button variant="outline" size="lg" disabled={cancelling}
+                onClick={() => setConfirmingCancel(false)}>
+                Voltar
+              </Button>
+              <Button variant="danger" size="lg" loading={cancelling}
+                onClick={() => void onCancel()}>
+                Sim, cancelar
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button block variant="ghost" size="lg" className="mt-1 text-red-600"
+            onClick={() => setConfirmingCancel(true)}>
+            Cancelar cobrança
+          </Button>
+        )
       )}
     </div>
   );

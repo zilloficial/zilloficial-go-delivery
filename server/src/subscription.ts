@@ -533,6 +533,44 @@ export async function failSubscriptionPayment(
 }
 
 /**
+ * Cancela a cobrança de mensalidade que está aguardando pagamento. Só o
+ * motoboy dono, só se ainda pendente — não cancela a assinatura, só esta
+ * cobrança. Se o Pix/cartão for pago depois (link ainda válido),
+ * confirmSubscriptionPayment ativa normalmente a partir de 'cancelled'.
+ * Já paga não cancela aqui — estorno é pelo app InfinitePay.
+ */
+export async function cancelSubscriptionPayment(
+  db: Db, paymentId: string, courierId: string,
+): Promise<{ status: string; already_cancelled: boolean }> {
+  const pay = await one<Record<string, unknown>>(db,
+    `select * from public.subscription_payments
+      where id = $1 and courier_id = $2 for update`, [paymentId, courierId]);
+  if (!pay) throw new ApiError(404, 'not_found', 'Pagamento não encontrado.');
+  const status = String(pay.status);
+  if (status === 'cancelled') return { status, already_cancelled: true };
+  if (status === 'confirmed') {
+    throw new ApiError(409, 'already_paid',
+      'Esta mensalidade já foi paga e sua assinatura já está ativa. Para devolver o valor, o estorno é feito pelo app da InfinitePay.');
+  }
+  if (status !== 'pending') {
+    throw new ApiError(409, 'not_pending',
+      'Esta cobrança não está mais aguardando pagamento, então não há o que cancelar.');
+  }
+  await query(db,
+    `update public.subscription_payments
+        set status = 'cancelled', failure_reason = 'Cancelada pelo entregador', updated_at = now()
+      where id = $1`, [paymentId]);
+  await query(db,
+    `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+     values ($1, $2, $3, $4, $5::jsonb)`,
+    [courierId, 'subscription_payment.cancelled', 'subscription_payments', paymentId, JSON.stringify({
+      previous_status: status, amount_cents: Number(pay.amount_cents),
+      provider: pay.provider,
+    })]);
+  return { status: 'cancelled', already_cancelled: false };
+}
+
+/**
  * Estorno/chargeback: reverte a extensão daquele pagamento (se ainda for
  * o período vigente) e registra no ledger.
  */

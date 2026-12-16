@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiPost } from '@/lib/api';
 import { CheckoutWaiting, useCheckoutReturn, usePaymentPolling } from './monetization';
@@ -119,6 +119,18 @@ describe('CheckoutWaiting', () => {
     expect(screen.getByText(/Pago ✅/)).toBeInTheDocument();
     expect(screen.getByText(/via Pix/)).toBeInTheDocument();
     expect(screen.getByText(/Saldo disponível agora/)).toBeInTheDocument();
+  });
+
+  it('cancelar cobrança: confirma em duas etapas e avisa que pagamento feito credita', async () => {
+    const onCancel = vi.fn().mockResolvedValue(undefined);
+    render(<CheckoutWaiting phase="waiting" totalCents={5000}
+      checkoutUrl="https://checkout.infinitepay.io/x" onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole('button', { name: /Cancelar cobrança/ }));
+    expect(screen.getByText(/Cancelar esta cobrança\?/)).toBeInTheDocument();
+    expect(screen.getByText(/não apaga pagamento feito/)).toBeInTheDocument();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Sim, cancelar/ }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
   });
 
   it('timeout: mensagem honesta e verificar de novo', () => {
