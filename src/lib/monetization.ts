@@ -46,8 +46,10 @@ export interface RechargeOptions {
   custom_max_cents: number;
   packages: RechargePackage[];
   tiers: RechargeTier[];
-  /** Presente quando o servidor já roda o recebimento InfinitePay. */
-  infinitepay?: InfinitePayAvailability;
+  /** Gateway selecionado pelo Admin: texto/checkout acompanham ele. */
+  provider?: 'infinitepay' | 'woovi';
+  /** Só presente com a InfinitePay selecionada. */
+  infinitepay?: InfinitePayAvailability | null;
   /** Entregas estimadas que o saldo disponível ainda cobre (tarifa mínima). */
   estimated_rides_left?: number;
   /** true quando faltam ~10 entregas estimadas para o saldo acabar. */

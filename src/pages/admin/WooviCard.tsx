@@ -143,14 +143,14 @@ export function WooviCard() {
       {msg && <div className="mt-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Recarga do lojista recebe em">
+        <Field label="Gateway selecionado (recarga + saque)">
           <Select value={view.recharge_provider}
             onChange={(e) => save({ recharge_provider: e.target.value },
               e.target.value === 'woovi'
-                ? 'Recargas novas passam a cair na Woovi. A mensalidade segue na InfinitePay.'
-                : 'Recargas novas voltam para a InfinitePay.')}>
-            <option value="infinitepay">InfinitePay (atual)</option>
-            <option value="woovi">Woovi</option>
+                ? 'Gateway Woovi: recargas novas caem na Woovi e o saque do motoboy volta a ser automático. A mensalidade segue na InfinitePay.'
+                : 'Gateway InfinitePay: recargas novas caem na InfinitePay (webhook credita sozinho) e o motoboy solicita o saque pra você aprovar após mandar o Pix.')}>
+            <option value="infinitepay">InfinitePay — recarga automática, saque manual aprovado por você</option>
+            <option value="woovi">Woovi — recarga e saque automáticos</option>
           </Select>
         </Field>
         <Field label="Saque do motoboy">

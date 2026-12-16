@@ -83,10 +83,13 @@ export async function rechargeOptionsView(db: Db, merchantId?: string) {
     'select base_fare_cents from public.pricing_settings where active order by created_at desc limit 1')
     .catch(() => null);
   return {
-    infinitepay: {
+    // Gateway selecionado pelo Admin manda na tela: texto e checkout
+    // acompanham o provedor (nunca menciona o outro).
+    provider: cfg.recharge_provider,
+    infinitepay: cfg.recharge_provider === 'infinitepay' ? {
       configured: infinitepayConfigured(),
       enabled: infinitepayEnabledFor(cfg, 'recharge'),
-    },
+    } : null,
     fee_enabled: cfg.recharge_fee_enabled,
     fee_embedded: true,
     base_fare_cents: pricing ? Number(pricing.base_fare_cents) : 800,

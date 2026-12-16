@@ -36,6 +36,7 @@ interface PayoutSummary {
 }
 interface WooviView {
   enabled: boolean; key_configured: boolean; status: string | null;
+  recharge_provider?: 'infinitepay' | 'woovi';
   semana_cents: number; disponivel_cents: number; pago_cents: number;
   next_close_at: string; withdraw_mode: 'weekly' | 'anytime' | 'both';
   withdraw_min_cents: number; withdraw_fee_policy: string;
@@ -46,6 +47,14 @@ interface WooviView {
     taxa_cents: number | null; liquido_cents: number;
     created_at: string | null; paid_at: string | null;
   }[];
+}
+interface ManualWithdrawView {
+  provider: 'infinitepay' | 'woovi'; min_cents: number; fee_cents: number;
+  requestable_cents: number; pending_cents: number;
+  requests: { id: string; amount_cents: number; fee_cents: number;
+    net_cents: number; status: string;
+    requested_at: string | null; decided_at: string | null;
+    decision_note: string | null }[];
 }
 interface HistoryData {
   period: HistoryPeriod; offset: number;
@@ -150,6 +159,35 @@ export default function CourierEarnings() {
   };
   const [summary, setSummary] = useState<PayoutSummary | null>(null);
   const [woovi, setWoovi] = useState<WooviView | null>(null);
+  const [manual, setManual] = useState<ManualWithdrawView | null>(null);
+  const [manualReais, setManualReais] = useState('');
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualMsg, setManualMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const doManualWithdraw = async () => {
+    setManualBusy(true); setManualMsg(null);
+    try {
+      const typed = Math.round(Number(manualReais.replace(',', '.')) * 100);
+      const res = await apiPost<{ manual_withdraw: ManualWithdrawView }>(
+        '/courier/me/manual-withdraw',
+        Number.isFinite(typed) && typed > 0 ? { amount_cents: typed } : {});
+      setManual(res.manual_withdraw); setManualReais('');
+      setManualMsg({ tone: 'green',
+        text: 'Saque solicitado! A equipe GO confere e manda o Pix na sua chave. Você é avisado quando cair.' });
+      void loadEarnings();
+    } catch (e) { setManualMsg({ tone: 'red', text: errorMessage(e) }); }
+    setManualBusy(false);
+  };
+  const cancelManual = async (id: string) => {
+    setManualBusy(true); setManualMsg(null);
+    try {
+      const res = await apiPost<{ manual_withdraw: ManualWithdrawView }>(
+        `/courier/me/manual-withdraw/${id}/cancel`, {});
+      setManual(res.manual_withdraw);
+      setManualMsg({ tone: 'green', text: 'Solicitação cancelada. O valor voltou ao seu saldo disponível.' });
+      void loadEarnings();
+    } catch (e) { setManualMsg({ tone: 'red', text: errorMessage(e) }); }
+    setManualBusy(false);
+  };
   const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
   const [withdrawReais, setWithdrawReais] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
@@ -171,11 +209,13 @@ export default function CourierEarnings() {
     return apiGet<{
       transactions: Tx[]; payouts: Payout[]; payout_summary?: PayoutSummary;
       payout_terms_accepted_at?: string | null; woovi_subaccount?: WooviView;
+      manual_withdraw?: ManualWithdrawView;
     }>('/courier/me/earnings')
       .then((data) => {
         setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []);
         setSummary(data.payout_summary ?? null);
         setWoovi(data.woovi_subaccount ?? null);
+        setManual(data.manual_withdraw ?? null);
         // Saque em 2 toques: valor já vem preenchido com o saldo disponível.
         const w = data.woovi_subaccount;
         if (w && w.disponivel_cents >= w.withdraw_min_cents) {
@@ -319,7 +359,89 @@ export default function CourierEarnings() {
                   {' · '}acumulando nesta semana: <b className="text-brand-yellow">{money(summary.accumulating_cents)}</b>
                 </p>
               )}
-              {woovi && (
+              {manual?.provider === 'infinitepay' && (
+                <div className="mt-4 rounded-2xl bg-white/[0.06] p-3">
+                  <p className="font-display font-extrabold">Solicitar saque via Pix</p>
+                  <p className="mt-2 text-xs font-bold uppercase tracking-wide text-white/55">
+                    Disponível para saque (líquido)
+                  </p>
+                  <p className="font-display text-3xl font-extrabold text-brand-yellow">
+                    {money(Math.max(0, manual.requestable_cents - manual.fee_cents))}
+                  </p>
+                  <div className="mt-1 space-y-0.5 text-sm text-white/70">
+                    <p>Saldo das corridas: <b>{money(manual.requestable_cents)}</b></p>
+                    <p>Taxa de operação do gateway de pagamento: <b>− {brl(manual.fee_cents)}</b></p>
+                    <p>Cai no seu Pix: <b className="text-brand-yellow">
+                      {money(Math.max(0, manual.requestable_cents - manual.fee_cents))}
+                    </b></p>
+                  </div>
+                  <p className="mt-2 rounded-xl bg-white/[0.06] p-2 text-xs leading-relaxed text-white/70">
+                    O GO Delivery não cobra comissão por corrida. Sua mensalidade é fixa.
+                    O desconto de {brl(manual.fee_cents)} por saque é a taxa de
+                    operação do gateway de pagamento e só é cobrado no momento do saque.
+                    Você solicita aqui e a equipe GO manda o Pix na sua chave.
+                  </p>
+                  {manual.pending_cents > 0 && (
+                    <p className="mt-1 text-sm text-brand-yellow">
+                      Aguardando aprovação: <b>{money(manual.pending_cents)}</b>
+                    </p>
+                  )}
+                  {manual.requestable_cents < manual.min_cents ? (
+                    <p className="mt-2 text-sm font-semibold text-brand-yellow">
+                      Saque mínimo de {brl(manual.min_cents)}: faltam{' '}
+                      {brl(manual.min_cents - manual.requestable_cents)} para liberar.
+                    </p>
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex gap-2">
+                        <Input value={manualReais} inputMode="decimal"
+                          placeholder={`Valor (mín. ${brl(manual.min_cents)})`}
+                          onChange={(e) => setManualReais(e.target.value)}
+                          className="min-w-0 flex-1" />
+                        <Button variant="outline"
+                          onClick={() => setManualReais(
+                            (manual.requestable_cents / 100).toFixed(2).replace('.', ','))}>
+                          Solicitar tudo
+                        </Button>
+                      </div>
+                      <p className="text-xs text-white/55">
+                        O valor digitado é o bruto que sai do seu saldo. Dele desconta{' '}
+                        {brl(manual.fee_cents)} da taxa de operação do gateway de
+                        pagamento; o restante cai no seu Pix.
+                      </p>
+                      <Button block loading={manualBusy}
+                        disabled={!(Math.round(Number(manualReais.replace(',', '.')) * 100) >= manual.min_cents)
+                          || Math.round(Number(manualReais.replace(',', '.')) * 100) > manual.requestable_cents}
+                        onClick={doManualWithdraw}>
+                        Solicitar saque
+                      </Button>
+                    </div>
+                  )}
+                  {manualMsg && <div className="mt-3"><Alert tone={manualMsg.tone}>{manualMsg.text}</Alert></div>}
+                  {manual.requests.length > 0 && (
+                    <ul className="mt-3 divide-y divide-white/10 text-sm">
+                      {manual.requests.slice(0, 5).map((r) => (
+                        <li key={r.id} className="flex flex-wrap items-center gap-2 py-2">
+                          <span className="min-w-0 flex-1 text-white/70">
+                            Saque solicitado · {r.status === 'aguardando' ? 'aguardando aprovação'
+                              : r.status === 'aprovado' ? 'Pix enviado'
+                              : r.status === 'recusado' ? 'não aprovado' : 'cancelado'}
+                            {r.requested_at ? ` · ${new Date(r.requested_at).toLocaleDateString('pt-BR')}` : ''}
+                            {r.decision_note ? ` · ${r.decision_note}` : ''}
+                          </span>
+                          <b>{money(r.net_cents)}</b>
+                          <span className="text-xs text-white/55">bruto {money(r.amount_cents)} − {brl(r.fee_cents)} taxa do gateway</span>
+                          {r.status === 'aguardando' && (
+                            <Button size="sm" variant="outline" loading={manualBusy}
+                              onClick={() => cancelManual(r.id)}>Cancelar</Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {woovi && (woovi.recharge_provider === 'woovi' || woovi.disponivel_cents > 0) && (
                 <div className="mt-4 rounded-2xl bg-white/[0.06] p-3">
                   <p className="flex flex-wrap items-center gap-2 font-display font-extrabold">
                     {carteiraStatus(woovi.status)}

@@ -182,8 +182,11 @@ export async function closeDueCycles(db: Db, now: Date = new Date()): Promise<Cl
       select
         (select ${LEDGER_SUM_SQL} from public.financial_transactions
           where courier_id = $1 and created_at < $2) as unpaid_cents,
-        (select coalesce(sum(amount_cents), 0)::bigint from public.payouts
-          where courier_id = $1 and status in ('scheduled', 'processing')) as frozen_cents,
+        ((select coalesce(sum(amount_cents), 0)::bigint from public.payouts
+          where courier_id = $1 and status in ('scheduled', 'processing'))
+         + (select coalesce(sum(amount_cents), 0)::bigint
+              from public.manual_withdraw_requests
+             where courier_id = $1 and status = 'aguardando')) as frozen_cents,
         (select max(cycle_end_at) from public.payouts
           where courier_id = $1 and status <> 'failed') as last_cycle_end`,
       [courier_id, lastClose.toISOString()]);

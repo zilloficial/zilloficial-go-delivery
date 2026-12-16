@@ -35,7 +35,16 @@ interface CourierRow {
   wallet_cents: number; due_cents: number; due_payouts: DuePayout[];
   accumulating_cents: number; accumulating_deliveries: number; total_cents: number;
 }
+interface ManualWithdrawRequest {
+  id: string; courier_id: string; courier_name: string;
+  amount_cents: number; fee_cents: number; net_cents: number; status: string;
+  requested_at: string | null; decided_at: string | null;
+  decision_note: string | null;
+  pix_key: string | null; pix_key_type: string | null;
+  pix_holder_name: string | null;
+}
 interface PayoutsView {
+  manual_withdraw_requests?: ManualWithdrawRequest[];
   close_weekday: number; close_weekday_label: string;
   cycle_start_at: string; next_close_at: string;
   totals: { due_cents: number; due_couriers: number; accumulating_cents: number; wallet_cents: number };
@@ -98,6 +107,18 @@ export function PayoutsTab() {
             : ' Fila zerada: ninguém esperando repasse. 🎉'),
       });
       setConfirming(null);
+      void load(true);
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(null);
+  };
+
+  const decideManual = async (r: ManualWithdrawRequest, approve: boolean) => {
+    setBusy(r.id); setMsg(null);
+    try {
+      await apiPost(`/admin/monetization/manual-withdraw/${r.id}/${approve ? 'approve' : 'reject'}`, {});
+      setMsg({ tone: 'green', text: approve
+        ? `Saque de ${brl(r.amount_cents)} de ${r.courier_name} aprovado e baixado.`
+        : `Saque de ${r.courier_name} recusado; o valor voltou ao saldo dele.` });
       void load(true);
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(null);
@@ -191,6 +212,53 @@ export function PayoutsTab() {
           </Button>
         </div>
       </Card>
+
+      {(data.manual_withdraw_requests ?? []).some((r) => r.status === 'aguardando') && (
+        <Card className="p-5">
+          <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
+            <Wallet className="h-5 w-5 text-brand-orange" /> Saques solicitados (Pix manual)
+            <Badge tone="orange">
+              {(data.manual_withdraw_requests ?? []).filter((r) => r.status === 'aguardando').length} aguardando
+            </Badge>
+          </h3>
+          <p className="mt-1 text-sm text-brand-muted">
+            Gateway InfinitePay: o motoboy solicitou, você manda o Pix líquido
+            (bruto − R$ 1,00 da taxa do gateway, como na Woovi) e aprova aqui —
+            aprovar significa que o Pix já foi enviado.
+          </p>
+          <ul className="mt-3 divide-y divide-black/5">
+            {(data.manual_withdraw_requests ?? []).filter((r) => r.status === 'aguardando').map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold">{r.courier_name} · mandar Pix de {brl(r.net_cents)}</p>
+                  <p className="text-sm text-brand-muted">
+                    Bruto {brl(r.amount_cents)} − {brl(r.fee_cents)} taxa do gateway
+                    = líquido {brl(r.net_cents)}
+                  </p>
+                  <p className="text-sm text-brand-muted">
+                    Pix {r.pix_key_type === 'cpf' && r.pix_key ? maskCPF(r.pix_key) : r.pix_key ?? '—'}
+                    {r.pix_holder_name ? ` · ${r.pix_holder_name}` : ''}
+                    {r.requested_at ? ` · solicitado ${dateTime(r.requested_at)}` : ''}
+                  </p>
+                </div>
+                {r.pix_key && (
+                  <Button size="sm" variant="outline" onClick={() => {
+                    void navigator.clipboard.writeText(onlyDigits(r.pix_key!) || r.pix_key!)
+                      .then(() => setCopied(r.id)).catch(() => undefined);
+                  }}>
+                    <Copy className="h-4 w-4" /> {copied === r.id ? 'Copiado' : 'Copiar Pix'}
+                  </Button>
+                )}
+                <Button size="sm" loading={busy === r.id} onClick={() => decideManual(r, true)}>
+                  <Check className="h-4 w-4" /> Aprovar — Pix já enviado
+                </Button>
+                <Button size="sm" variant="outline" loading={busy === r.id}
+                  onClick={() => decideManual(r, false)}>Recusar</Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <WooviCard />
 

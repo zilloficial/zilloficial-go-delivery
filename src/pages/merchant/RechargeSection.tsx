@@ -233,7 +233,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   );
 
   const infinitepay = opts?.infinitepay;
-  const infinitepayMode = !!infinitepay;
+  const infinitepayMode = opts?.provider === 'infinitepay' && !!infinitepay;
   const paymentsBlocked = !!infinitepay && (!infinitepay.configured || !infinitepay.enabled);
 
   const pay = async () => {

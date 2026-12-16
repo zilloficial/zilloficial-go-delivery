@@ -73,7 +73,7 @@ describe('WooviCard (Admin > Repasses)', () => {
     vi.mocked(apiGet).mockResolvedValue(VIEW);
     vi.mocked(apiPut).mockResolvedValue({ ...VIEW, recharge_provider: 'woovi' });
     render(<WooviCard />);
-    const select = await screen.findByDisplayValue('InfinitePay (atual)');
+    const select = await screen.findByDisplayValue(/InfinitePay — recarga automática/);
     fireEvent.change(select, { target: { value: 'woovi' } });
     await waitFor(() => expect(apiPut).toHaveBeenCalledWith(
       '/admin/monetization/woovi', { recharge_provider: 'woovi' }));

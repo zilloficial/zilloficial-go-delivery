@@ -28,6 +28,9 @@ import {
 import { pagination, parseBody, uuidParam } from './helpers';
 import { adminPayoutsView, confirmManualPayout } from '../payouts';
 import {
+  adminManualWithdrawView, approveManualWithdraw, rejectManualWithdraw,
+} from '../manual-withdraw';
+import {
   deleteWooviCharge, fallbackWooviPayoutToManual, handleWooviRechargeRefund,
   processWooviAll, processWooviDebits, wooviAdminView,
 } from '../woovi';
@@ -1240,7 +1243,10 @@ export function monetizationRoutes(app: FastifyInstance): void {
   // acumulando por motoboy e confirma o Pix feito no app InfinitePay.
   app.get('/admin/monetization/payouts', admin, async (req) => {
     await requireSuperadmin(req);
-    return tx(req.user!.id, (db) => adminPayoutsView(db));
+    return tx(req.user!.id, async (db) => ({
+      ...(await adminPayoutsView(db)),
+      manual_withdraw_requests: await adminManualWithdrawView(db),
+    }));
   });
 
   // Woovi: card em Repasses (provedor de recarga, modo de saque, taxa,
@@ -1324,6 +1330,34 @@ export function monetizationRoutes(app: FastifyInstance): void {
     const result = await tx(req.user!.id, async (db) => {
       await rateLimit(db, `payout-confirm:${req.user!.id}`, 60);
       return confirmManualPayout(db, id, req.user!.id, b.note ?? null);
+    });
+    return { ok: true, ...result };
+  });
+
+  // Saque manual solicitado pelo motoboy (InfinitePay): aprovar =
+  // Pix manual já enviado pelo Admin. Recusar devolve o valor.
+  app.post('/admin/monetization/manual-withdraw/:id/approve', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      note: z.string().trim().max(300).optional(),
+    }), req);
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `manual-withdraw-approve:${req.user!.id}`, 60);
+      return approveManualWithdraw(db, id, req.user!.id, b.note ?? null);
+    });
+    return { ok: true, ...result };
+  });
+
+  app.post('/admin/monetization/manual-withdraw/:id/reject', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      note: z.string().trim().max(300).optional(),
+    }), req);
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `manual-withdraw-reject:${req.user!.id}`, 60);
+      return rejectManualWithdraw(db, id, req.user!.id, b.note ?? null);
     });
     return { ok: true, ...result };
   });
