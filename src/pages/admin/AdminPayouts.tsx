@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Bike, CalendarClock, Check, Copy, Landmark, PiggyBank, RefreshCw, TriangleAlert, Wallet,
+  Bike, CalendarClock, Check, Copy, Landmark, PiggyBank, RefreshCw, Search, TriangleAlert, Wallet,
 } from 'lucide-react';
 import { Alert, Badge, Button, Card, Field, Select, Skeleton } from '@/components/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
@@ -8,6 +8,9 @@ import { errorMessage } from '@/lib/errors';
 import { brl, dateTime, maskCPF, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { Pagination, usePagination } from '@/components/Pagination';
+import {
+  accumulatingOnly, applyConfirmedPayout, dueQueue, remainingDue, searchHistory,
+} from '@/lib/payoutFlow';
 
 /**
  * Repasses semanais (etapa B): o ciclo fecha no dia configurado e congela
@@ -50,7 +53,10 @@ const pixLabel = (c: CourierRow) => {
 
 export function PayoutsTab() {
   const [data, setData] = useState<PayoutsView | null>(null);
-  const historyPage = usePagination(data?.history ?? []);
+  const [dueSearch, setDueSearch] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
+  const filteredHistory = searchHistory(data?.history ?? [], historySearch);
+  const historyPage = usePagination(filteredHistory, [historySearch]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
@@ -59,14 +65,15 @@ export function PayoutsTab() {
   const [weekday, setWeekday] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setError(null);
     try {
       const view = await apiGet<PayoutsView>('/admin/monetization/payouts');
       setData(view);
       setWeekday(view.close_weekday);
     } catch (e) { setError(errorMessage(e)); }
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -75,15 +82,22 @@ export function PayoutsTab() {
     try {
       const res = await apiPost<{ already_confirmed: boolean }>(
         `/admin/monetization/payouts/${payout.id}/confirm`, {});
+      // Risca da lista na hora: sai da fila, entra no histórico e o
+      // contador de restantes atualiza sem recarregar a tela.
+      const next = data ? applyConfirmedPayout(data, payout.id, new Date().toISOString()) : data;
+      if (next) setData(next);
+      const remaining = next ? remainingDue(next.couriers) : { couriers: 0, cents: 0 };
       setMsg({
         tone: 'green',
-        text: res.already_confirmed
+        text: (res.already_confirmed
           ? `Repasse de ${courier.name} já estava confirmado — nada foi debitado de novo.`
-          : `Repasse de ${brl(payout.amount_cents)} para ${courier.name} confirmado. `
-            + 'O ciclo fechado zerou e o que ele já ganhou na semana atual continua na carteira.',
+          : `Repasse de ${brl(payout.amount_cents)} para ${courier.name} confirmado e riscado da lista.`)
+          + (remaining.couriers
+            ? ` Restam ${remaining.couriers} motoboy(s), ${brl(remaining.cents)} a repassar.`
+            : ' Fila zerada: ninguém esperando repasse. 🎉'),
       });
       setConfirming(null);
-      await load();
+      void load(true);
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(null);
   };
@@ -120,7 +134,7 @@ export function PayoutsTab() {
         <TriangleAlert className="mx-auto h-8 w-8 text-brand-orange" />
         <p className="mt-2 font-bold">Não foi possível carregar os repasses</p>
         <p className="mt-1 text-sm text-brand-muted">{error}</p>
-        <Button className="mt-4" onClick={load}><RefreshCw className="h-4 w-4" /> Tentar novamente</Button>
+        <Button className="mt-4" onClick={() => load()}><RefreshCw className="h-4 w-4" /> Tentar novamente</Button>
       </Card>
     );
   }
@@ -132,6 +146,10 @@ export function PayoutsTab() {
       <p className={cn('mt-1 text-xs', dark ? 'text-white/60' : 'text-brand-muted')}>{hint}</p>
     </div>
   );
+
+  const queue = dueQueue(data.couriers, dueSearch);
+  const accumulating = accumulatingOnly(data.couriers, dueSearch);
+  const remaining = remainingDue(data.couriers);
 
   return (
     <div className="space-y-5">
@@ -173,18 +191,43 @@ export function PayoutsTab() {
         </div>
       </Card>
 
-      {data.couriers.length === 0 ? (
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
+          <Bike className="h-5 w-5 text-brand-orange" /> A repassar
+          <Badge tone={remaining.couriers ? 'orange' : 'green'}>
+            {remaining.couriers
+              ? `${remaining.couriers} restante(s) · ${brl(remaining.cents)}`
+              : 'Fila zerada'}
+          </Badge>
+        </h3>
+        <label className="relative ml-auto w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+          <input value={dueSearch} onChange={(e) => setDueSearch(e.target.value)}
+            placeholder="Pesquisar motoboy pelo nome"
+            className="min-h-11 w-full rounded-full border border-black/10 bg-white pl-9 pr-4 text-sm outline-none focus:border-brand-orange" />
+        </label>
+      </div>
+      <p className="-mt-3 text-sm text-brand-muted">
+        Copie a chave, pague no app do banco e toque em <b>Pagamento feito</b>:
+        o motoboy sai da lista e entra no histórico na hora. O GO não enxerga o Pix
+        feito no seu banco, então esse toque é a confirmação — copiar sozinho não marca pago.
+      </p>
+
+      {queue.length === 0 ? (
         <Card className="p-5">
           <p className="flex items-center gap-2 font-display font-extrabold">
-            <Bike className="h-5 w-5 text-brand-orange" /> Nenhum motoboy com saldo
+            <Bike className="h-5 w-5 text-brand-orange" />
+            {dueSearch ? 'Nenhum motoboy a repassar com esse nome' : 'Ninguém esperando repasse'}
           </p>
           <p className="mt-1 text-sm text-brand-muted">
-            Quando um motoboy concluir entregas, ele aparece aqui com o valor devido e o acumulando.
+            {dueSearch
+              ? 'Confira a busca ou veja no histórico abaixo se ele já recebeu.'
+              : 'Quando o ciclo fechar, os motoboys aparecem aqui para você ir riscando a lista.'}
           </p>
         </Card>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
-          {data.couriers.map((c) => (
+          {queue.map((c) => (
             <Card key={c.courier_id} className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -230,13 +273,13 @@ export function PayoutsTab() {
                     </button>
                   </>
                 ) : (
-                  <>
-                    <Badge tone="red">Pix pendente</Badge>
-                    <span className="font-semibold text-red-600">
-                      Sem chave Pix — ele ativa em Ganhos &gt; Pix para receber. Envie um aviso em Avisos.
-                    </span>
-                  </>
+                  <span className="font-semibold text-red-600">
+                    Sem chave Pix — ele ativa em Ganhos &gt; Pix para receber. Envie um aviso em Avisos.
+                  </span>
                 )}
+                {c.pix_key
+                  ? <Badge tone="green">Pix ativo</Badge>
+                  : <Badge tone="red">Pix pendente</Badge>}
                 {c.payout_terms_accepted_at
                   ? <Badge tone="green">Termos aceitos</Badge>
                   : <Badge tone="yellow">Termos pendentes</Badge>}
@@ -258,16 +301,25 @@ export function PayoutsTab() {
                       </p>
                     </div>
                     {p.method === 'manual_pix' && confirming !== p.id && (
-                      <Button size="sm" className="min-h-11" disabled={!c.pix_key}
-                        onClick={() => { setConfirming(p.id); setMsg(null); }}>
-                        Confirmar repasse feito
-                      </Button>
+                      <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                        <Button variant="outline" className="min-h-12 flex-1 text-base sm:flex-none"
+                          disabled={!c.pix_key} onClick={() => copyPix(c)}>
+                          {copied === c.courier_id
+                            ? <><Check className="h-5 w-5 text-emerald-600" /> Chave copiada</>
+                            : <><Copy className="h-5 w-5" /> Copiar chave Pix</>}
+                        </Button>
+                        <Button className="min-h-12 flex-1 text-base sm:flex-none"
+                          disabled={!c.pix_key}
+                          onClick={() => { setConfirming(p.id); setMsg(null); }}>
+                          <Check className="h-5 w-5" /> Pagamento feito
+                        </Button>
+                      </div>
                     )}
                   </div>
                   {confirming === p.id && (
                     <div className="mt-3 rounded-2xl bg-white p-4">
                       <p className="text-sm">
-                        Você já pagou o Pix de <b>{brl(p.amount_cents)}</b> para{' '}
+                        Confirma que pagou <b>{brl(p.amount_cents)}</b> para{' '}
                         <b>{c.name}</b> na chave <b className="break-all">{pixLabel(c)}</b>?
                         Ao confirmar, esse ciclo zera na carteira dele. Os{' '}
                         <b>{brl(c.accumulating_cents)}</b> da semana atual continuam contando.
@@ -275,7 +327,7 @@ export function PayoutsTab() {
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button loading={busy === p.id} className="min-h-11"
                           onClick={() => confirm(p, c)}>
-                          <Check className="h-4 w-4" /> Sim, Pix pago — confirmar
+                          <Check className="h-5 w-5" /> Pagamento feito — riscar da lista
                         </Button>
                         <Button variant="outline" className="min-h-11"
                           onClick={() => setConfirming(null)}>
@@ -291,13 +343,49 @@ export function PayoutsTab() {
         </div>
       )}
 
+      {accumulating.length > 0 && (
+        <Card className="p-5">
+          <h3 className="font-display text-lg font-extrabold">Acumulando nesta semana</h3>
+          <p className="mt-1 text-sm text-brand-muted">
+            Ainda sem ciclo fechado — entram na fila quando a semana fechar.
+          </p>
+          <ul className="mt-2 divide-y divide-black/5">
+            {accumulating.map((c) => (
+              <li key={c.courier_id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+                <span className="min-w-0 flex-1">
+                  <b className="block truncate">{c.name}</b>
+                  <span className="block text-xs text-brand-muted">
+                    {c.accumulating_deliveries} entrega(s) nesta semana
+                  </span>
+                </span>
+                {c.pix_key
+                  ? <Badge tone="green">Pix ativo</Badge>
+                  : <Badge tone="red">Pix pendente</Badge>}
+                <span className="font-display font-extrabold">{brl(c.accumulating_cents)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <Card className="p-5">
-        <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
-          <PiggyBank className="h-5 w-5 text-brand-orange" /> Histórico de repasses
-        </h3>
-        {data.history.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
+            <PiggyBank className="h-5 w-5 text-brand-orange" /> Histórico de repasses
+          </h3>
+          <label className="relative ml-auto w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+            <input value={historySearch} onChange={(e) => setHistorySearch(e.target.value)}
+              placeholder="Pesquisar quem já recebeu"
+              className="min-h-11 w-full rounded-full border border-black/10 bg-white pl-9 pr-4 text-sm outline-none focus:border-brand-orange" />
+          </label>
+        </div>
+        {filteredHistory.length === 0 ? (
           <p className="mt-2 flex items-center gap-2 text-sm text-brand-muted">
-            <Wallet className="h-4 w-4" /> Nenhum repasse feito ainda.
+            <Wallet className="h-4 w-4" />
+            {historySearch
+              ? 'Nenhum repasse encontrado para esse nome.'
+              : 'Nenhum repasse feito ainda.'}
           </p>
         ) : (
           <ul className="mt-2 divide-y divide-black/5">

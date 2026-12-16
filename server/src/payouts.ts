@@ -426,7 +426,7 @@ export async function adminPayoutsView(db: Db, now: Date = new Date()) {
     select po.*, p.full_name as courier_name
       from public.payouts po join public.profiles p on p.id = po.courier_id
      where po.status in ('done', 'failed')
-     order by coalesce(po.confirmed_at, po.updated_at) desc limit 50`))
+     order by coalesce(po.confirmed_at, po.updated_at) desc limit 200`))
     .map((r) => ({ ...payoutView(r), courier_id: String(r.courier_id), courier_name: String(r.courier_name ?? '') }));
 
   return {
