@@ -201,14 +201,14 @@ r = await call('DELETE', `/admin/zones/${zoneId}`, undefined, sa);
 ok(r.status === 200, 'superadmin apaga a zona', r);
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
 ok(!r.data.quote.zone_name && r.data.quote.total_cents === zoneBaseTotal, 'sem a zona, preço volta ao geral', r.data.quote);
+await call('POST', `/admin/merchants/${me.data.user.id}/credits`, { amount_cents: 10000, description: 'Créditos rota' }, sa);
 r = await call('POST', '/deliveries', {
   quote_id: routeQuote.id,
   pickup: { name: 'Mercado Teste', address: 'Av. Brasil, 100' },
   recipient: { name: 'Cliente Um', phone: '66999990001' },
   dropoff: { address: 'Rua A', number: '10', district: 'Centro' },
   package: { category: 'food', size: 'small' },
-  payment_method: 'pix',
-  third_party_pix_acknowledged: true,
+  payment_method: 'app_credits',
   stops: [
     { recipient_name: 'Cliente Um', recipient_phone: '66999990001', address: 'Rua A', number: '10', district: 'Centro', lat: -12.56, lng: -55.72 },
     { recipient_name: 'Cliente Dois', recipient_phone: '66999990002', address: 'Rua B', number: '20', district: 'Centro', lat: -12.58, lng: -55.73 },
@@ -227,30 +227,30 @@ const shopId = me.data.user.id;
 r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: 10000 }, ops);
 ok(r.status === 403, 'equipe (não superadmin) não adiciona créditos', r);
 r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: 10000, description: 'Recarga teste' }, sa);
-ok(r.status === 200 && r.data.balance_cents === 10000, 'superadmin adiciona R$ 100 em créditos', r);
+ok(r.status === 200 && r.data.balance_cents === 20000, 'superadmin adiciona R$ 100 em créditos', r);
 r = await call('GET', '/merchant/credits', undefined, shop2);
-ok(r.data.balance_cents === 10000 && r.data.transactions.length === 1, 'lojista vê saldo e extrato de créditos', r);
-const deliveryBody = (quoteId, method, ack) => ({
+ok(r.data.balance_cents === 20000 && r.data.transactions.length >= 2, 'lojista vê saldo e extrato de créditos', r);
+const deliveryBody = (quoteId, method) => ({
   quote_id: quoteId,
   pickup: { name: 'Padaria Teste', address: 'Av. Brasil, 100' },
   recipient: { name: 'Cliente Credito', phone: '66999990003' },
   dropoff: { address: 'Rua C', number: '30', district: 'Centro' },
   package: { category: 'food', size: 'small' },
-  payment_method: method, third_party_pix_acknowledged: ack,
+  payment_method: method,
 });
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.56, lng: -55.72 } }, shop2);
 const creditQuote = r.data.quote;
-r = await call('POST', '/deliveries', deliveryBody(creditQuote.id, 'pix', false), shop2);
-ok(r.status === 422 && r.data.error === 'third_party_pix_not_acknowledged', 'Pix para terceiro sem confirmação de ciência é recusado', r);
+r = await call('POST', '/deliveries', deliveryBody(creditQuote.id, 'pix'), shop2);
+ok(r.status === 400, 'corrida com Pix avulso é recusada (só créditos do app)', r);
 r = await call('POST', '/deliveries', deliveryBody(creditQuote.id, 'app_credits'), shop2);
-ok(r.status === 201 && r.data.delivery_id && r.data.credit_balance_cents === 10000 - creditQuote.total_cents,
+ok(r.status === 201 && r.data.delivery_id && r.data.credit_balance_cents === 20000 - routeQuote.total_cents - creditQuote.total_cents,
   'lojista chama pagando com créditos e o saldo debita', r);
 const creditDeliveryId = r.data.delivery_id;
 r = await call('POST', `/deliveries/${creditDeliveryId}/cancel`, { reason: 'Teste de estorno' }, shop2);
 ok(r.status === 200 && r.data.refund === 'credits', 'cancelar antes da coleta devolve o crédito', r);
 r = await call('GET', '/merchant/credits', undefined, shop2);
-ok(r.data.balance_cents === 10000, 'saldo volta ao valor cheio após o estorno', r);
-r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: -9900 }, sa);
+ok(r.data.balance_cents === 20000, 'saldo volta ao valor cheio após o estorno', r);
+r = await call('POST', `/admin/merchants/${shopId}/credits`, { amount_cents: -19900 }, sa);
 ok(r.status === 200 && r.data.balance_cents === 100, 'superadmin remove créditos', r);
 r = await call('POST', '/deliveries/quote', { pickup: { lat: -12.545, lng: -55.711 }, dropoff: { lat: -12.58, lng: -55.73 } }, shop2);
 const poorQuote = r.data.quote;

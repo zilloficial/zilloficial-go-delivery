@@ -141,15 +141,19 @@ const normalInvite=await post('/admin/invites',{email:'dash@example.test',full_n
   permissions:['dashboard'],is_superadmin:false},admin,undefined,'',201);
 await post('/admin/invites/'+normalInvite.id+'/renew',{},teamAdmin);
 // Bloqueio derruba também o access token já emitido.
-const blockedData={role:'courier',email:'blocked@example.test',full_name:'Conta Bloqueio',phone:'66999999999',cpf:'52998224725'};
+// CPF distinto do motoboy de teste acima: profiles_cpf_role_uniq é único por perfil.
+const blockedData={role:'courier',email:'blocked@example.test',full_name:'Conta Bloqueio',phone:'66999999999',cpf:'11122233396'};
 const blockedUser=await post('/admin/people',{password,data:blockedData},admin);
 const blockedToken=(await post('/auth/login',{email:blockedData.email,password})).access_token;
 await send('GET','/me',blockedToken);
 await post('/admin/users/'+blockedUser.id+'/block',{blocked:true,reason:'Teste'},admin);
-await send('GET','/me',blockedToken,undefined,401);
+// GET /me é allowBlocked de propósito (front mostra a tela de conta bloqueada
+// com o motivo); qualquer outra rota rejeita o token já emitido com 403.
+assert.ok((await send('GET','/me',blockedToken)).profile.blocked_at);
+await send('GET','/courier/me',blockedToken,undefined,403);
 await post('/admin/users/'+blockedUser.id+'/block',{blocked:false},admin);
 // Membro admin desativado perde o acesso com o token já emitido.
-await send('PATCH','/admin/members/'+teamAccept.user.id,
-  {permissions:['team'],is_superadmin:false,active:false},admin);
+await send('PATCH','/admin/members/'+teamAccept.user.id,admin,
+  {permissions:['team'],is_superadmin:false,active:false});
 await send('GET','/admin/me',teamAdmin,undefined,401);
 console.log('Autorização/IDOR/arquivos OK');

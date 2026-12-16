@@ -17,7 +17,7 @@ export const RELOAD_COOLDOWN_MS = 30_000;
 
 export function isChunkLoadError(err: unknown): boolean {
   const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err ?? '');
-  return /chunk|dynamically imported module|importing a module script failed|failed to fetch.*\.js|loading css chunk|rendered more hooks|rendered fewer hooks/i.test(msg);
+  return /chunk|dynamically imported module|importing a module script failed|failed to fetch.*\.js|loading css chunk|rendered more hooks|rendered fewer hooks|failed to load module script|mime type.*text\/html|expected a javascript/i.test(msg);
 }
 
 export function shouldAutoReload(lastAt: number | null, now: number): boolean {
@@ -56,6 +56,10 @@ export async function autoReloadOnce(now = Date.now(), force = false): Promise<b
     sessionStorage.setItem(RELOAD_KEY, String(now));
   } catch { /* sessionStorage indisponível: recarrega mesmo assim */ }
   await clearAppCaches();
-  window.location.reload();
+  // replace com cache-bust: reload() comum pode servir o HTML velho do
+  // cache HTTP/PWA e cair no mesmo chunk quebrado (loop de "Algo travou").
+  const url = new URL(window.location.href);
+  url.searchParams.set('go-reload', String(now));
+  window.location.replace(url.toString());
   return true;
 }

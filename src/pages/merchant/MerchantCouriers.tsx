@@ -101,7 +101,7 @@ export default function MerchantCouriers() {
           ? 'fixed inset-0 z-[70] overflow-hidden bg-white'
           : 'relative overflow-hidden rounded-[2rem] shadow-soft ring-1 ring-black/5 lg:h-full lg:min-h-[540px]'}>
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} markers={markers} zones={zones}
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} padding={80} markers={markers} zones={zones}
               className={fullscreen ? 'h-full w-full' : 'h-[52dvh] min-h-[380px] md:h-[58dvh] lg:h-full'} />
           ) : loading ? <Skeleton className="h-[52dvh] min-h-[380px] lg:h-full" /> : (
             <div className="grid h-[52dvh] min-h-[380px] place-items-center bg-brand-bg p-6 text-center lg:h-full">

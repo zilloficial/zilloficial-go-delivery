@@ -280,8 +280,8 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   });
 
   return (
-    <section id="recarregar" aria-label="Recarregue sua carteira" className="mt-8 scroll-mt-24">
-      <div className="rounded-[2rem] bg-brand-black p-5 text-white md:p-7">
+    <section id="recarregar" aria-label="Recarregue sua carteira" className="mt-10 scroll-mt-24 md:mt-12">
+      <div className="rounded-[2rem] bg-brand-black p-6 text-white shadow-soft md:p-8">
         <h2 className="font-display text-2xl font-extrabold leading-tight">Recarregue sua carteira</h2>
         <p className="mt-1 text-sm text-white/65">
           {opts.fee_enabled

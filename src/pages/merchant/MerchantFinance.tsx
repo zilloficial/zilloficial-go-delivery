@@ -117,16 +117,16 @@ export default function MerchantFinance() {
   return (
     <div className="min-h-dvh bg-white">
       <GoHero wide title="Minha Carteira" subtitle={caps && !caps.payments ? 'Pagamentos ainda não configurados' : caps?.payments_environment === 'sandbox' ? 'Ambiente de testes (sandbox)' : 'Saldo, recargas e extrato das suas entregas'} />
-      <Page wide>
+      <Page wide className="pt-6 md:pt-8">
         {/* Saldo / reservado / última recarga / recarregar */}
-        <section aria-label="Resumo da carteira" className="rounded-[2rem] bg-brand-black p-5 text-white md:p-7">
+        <section aria-label="Resumo da carteira" className="rounded-[2rem] bg-brand-black p-6 text-white shadow-soft md:p-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="grid h-12 w-12 place-items-center rounded-2xl bg-go-gradient"><Wallet className="h-6 w-6" /></div>
               <div>
                 <p className="text-sm text-white/60">Saldo disponível</p>
                 <p className="font-display text-4xl font-extrabold leading-none">{balance != null ? brl(balance) : '—'}</p>
-                <p className="mt-1.5 text-xs text-white/50">
+                <p className="mt-2 text-xs leading-relaxed text-white/50">
                   Use o saldo para chamar entregadores sem Pix ou cartão.
                   {totalBalance != null && reserved ? <> Saldo total: {brl(totalBalance)}.</> : null}
                 </p>
@@ -136,13 +136,13 @@ export default function MerchantFinance() {
               <Plus className="h-5 w-5" /> Recarregar carteira
             </Button>
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl bg-white/[0.06] p-3.5">
+          <div className="mt-6 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
+            <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Reservado em entregas</p>
               <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{reserved != null ? brl(reserved) : '—'}</p>
               <p className="text-[11px] text-white/45">Corridas em andamento</p>
             </div>
-            <div className="rounded-2xl bg-white/[0.06] p-3.5">
+            <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Última recarga</p>
               <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">
                 {lastRecharge ? `+${brl(lastRecharge.credits_cents)}` : '—'}
@@ -153,11 +153,11 @@ export default function MerchantFinance() {
                   : 'Nenhuma recarga ainda'}
               </p>
             </div>
-            <div className="rounded-2xl bg-white/[0.06] p-3.5">
+            <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Gasto hoje</p>
               <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(totals.today)}</p>
             </div>
-            <div className="rounded-2xl bg-white/[0.06] p-3.5">
+            <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Gasto no mês</p>
               <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(totals.month)}</p>
               <p className="text-[11px] text-white/45">Semana: {brl(totals.week)}</p>
@@ -168,14 +168,14 @@ export default function MerchantFinance() {
         <RechargeSection onWallet={onWallet} />
 
         {/* Extrato da carteira */}
-        <h2 className="mb-2 mt-8 flex items-center gap-2 font-display text-lg font-extrabold">
+        <h2 className="mb-3 mt-10 flex items-center gap-2 font-display text-lg font-extrabold md:mt-12">
           <History className="h-5 w-5 text-brand-orange" /> Extrato da carteira
         </h2>
         <div className="no-scrollbar overflow-x-auto">
           <Chips value={entryFilter} onChange={setEntryFilter} options={WALLET_FILTERS} />
         </div>
         {entries.length ? (
-          <div className="card mt-3 divide-y divide-black/5 p-2">
+          <div className="card mt-4 divide-y divide-black/5 p-2 md:p-3">
             {entries.map((t) => {
               const Icon = ENTRY_ICON[t.entry];
               return (
@@ -198,7 +198,7 @@ export default function MerchantFinance() {
             })}
           </div>
         ) : (
-          <div className="card mt-3 p-5">
+          <div className="card mt-4 p-6">
             <p className="text-sm text-brand-muted">
               {entryFilter === 'all'
                 ? 'Nenhuma movimentação ainda. Recargas, débitos de corrida e estornos aparecem aqui.'
@@ -208,7 +208,7 @@ export default function MerchantFinance() {
         )}
 
         {/* Histórico de pagamentos */}
-        <h2 className="mb-2 mt-8 font-display text-lg font-extrabold">Histórico de pagamentos</h2>
+        <h2 className="mb-3 mt-10 font-display text-lg font-extrabold md:mt-12">Histórico de pagamentos</h2>
         <div className="no-scrollbar overflow-x-auto">
           <Chips value={period} onChange={setPeriod} options={[{ value: 'today', label: 'Hoje' }, { value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'custom', label: 'Período' }]} />
         </div>
@@ -218,12 +218,12 @@ export default function MerchantFinance() {
             <Field label="Até"><Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
           </div>
         )}
-        <div className="mt-4 flex gap-2">
+        <div className="mt-5 flex gap-2">
           <Button variant="outline" size="sm" disabled={!list.length} onClick={() => downloadCSV(`go-delivery-${from}-${to}.csv`, header, exportRows)}><FileSpreadsheet className="h-4 w-4" />CSV</Button>
           <Button variant="outline" size="sm" disabled={!list.length} onClick={() => downloadPDF(`go-delivery-${period}.pdf`, 'Relatório de entregas', label, header, exportRows, `Total pago: ${brl(listTotal)}`)}><FileDown className="h-4 w-4" />PDF</Button>
         </div>
-        {loading ? <Skeleton className="mt-4 h-40" /> : list.length === 0 ? <EmptyState art="cupom" title="Sem pagamentos no período" /> : (
-          <div className="card mt-4 divide-y divide-black/5 p-2">
+        {loading ? <Skeleton className="mt-5 h-40" /> : list.length === 0 ? <EmptyState art="cupom" title="Sem pagamentos no período" /> : (
+          <div className="card mt-5 divide-y divide-black/5 p-2 md:p-3">
             {list.map((r) => (
               <div key={r.id} className="flex items-center gap-3 p-3">
                 <div className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg"><Receipt className="h-5 w-5 text-brand-muted" /></div>

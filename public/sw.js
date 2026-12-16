@@ -3,7 +3,7 @@
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
  */
-const VERSION = 'go-v4';
+const VERSION = 'go-v5';
 const SHELL = ['/offline.html', '/offline.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(req).catch(() => caches.match('/offline.html')));
     return;
   }
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/mascote/')) {
     e.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }

@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Clock, CreditCard, FileText, MapPin, Package, Pill, QrCode, Route, ShoppingBag, Store, Trash2, TriangleAlert, Utensils, Wallet } from 'lucide-react';
+import { Clock, FileText, MapPin, Package, Pill, Route, ShoppingBag, Store, Trash2, TriangleAlert, Utensils, Wallet } from 'lucide-react';
 import { Alert, Button, Chips, Field, Input, Sheet, Spinner, Steps, Textarea } from '@/components/ui';
 import { LocationPicker } from '@/components/map/LocationPicker';
 import { MapView, type RouteInfo } from '@/components/map/MapView';
 import { reverseGeocode } from '@/components/map/AddressSearch';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { useCapabilities } from '@/hooks/useCapabilities';
 import { brl, isValidPhone, km, maskPhone, minutes, onlyDigits } from '@/lib/format';
 import type { LatLng } from '@/lib/geo';
 import { fareForDistance, normalizePricing, type DistancePricing, type RawPricing } from '@/lib/pricing';
@@ -26,7 +25,6 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   preferredCourier?: { id: string; name: string } | null;
 }) {
   const nav = useNavigate();
-  const { caps } = useCapabilities();
   const storePoint = { lat: address.lat, lng: address.lng };
   const [step, setStep] = useState(0);
   const [err, setErr] = useState<Record<string, string>>({});
@@ -50,13 +48,11 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
   // resumo
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoting, setQuoting] = useState(false);
-  const [payment, setPayment] = useState<'pix' | 'credit_card' | 'app_credits'>('app_credits');
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [walletOpts, setWalletOpts] = useState<(RechargeOptions & {
     balance_cents: number; reserved_cents: number; available_cents?: number;
   }) | null>(null);
   const [creating, setCreating] = useState(false);
-  const [thirdPartyPixAck, setThirdPartyPixAck] = useState(false);
   // traçar rota tocando no mapa
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
   const [pricing, setPricing] = useState<DistancePricing | null>(null);
@@ -169,8 +165,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         recipient: { name: dest.name.trim(), phone: onlyDigits(dest.phone) },
         dropoff: { address: dest.street, number: dest.number, complement: dest.complement || undefined, district: dest.district, city: dest.city || undefined, state: dest.state || undefined, reference: dest.reference || undefined },
         package: { category, size, notes: notes || undefined, order_number: orderNumber || undefined },
-        payment_method: payment,
-        third_party_pix_acknowledged: thirdPartyPixAck,
+        payment_method: 'app_credits',
         stops: extraStops.length ? [
           { recipient_name: dest.name.trim(), recipient_phone: onlyDigits(dest.phone), address: dest.street, number: dest.number, district: dest.district, lat: destPoint!.lat, lng: destPoint!.lng },
           ...extraStops.map((x) => ({ recipient_name: x.name.trim(), recipient_phone: x.phone ? onlyDigits(x.phone) : undefined, address: x.street, number: x.number || undefined, district: x.district || undefined, lat: x.point!.lat, lng: x.point!.lng })),
@@ -376,20 +371,10 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                     </div>
                   </div>
                   <Field label="Forma de pagamento">
-                    <Chips value={payment} onChange={setPayment} options={[
+                    <Chips value="app_credits" onChange={() => undefined} options={[
                       { value: 'app_credits', label: `Créditos do app${creditBalance != null ? ` · ${brl(creditBalance)}` : ''}`, icon: <Wallet className="h-4 w-4" /> },
-                      { value: 'pix', label: 'Pix', icon: <QrCode className="h-4 w-4" /> },
-                      { value: 'credit_card', label: 'Cartão de crédito', icon: <CreditCard className="h-4 w-4" /> },
                     ]} />
                   </Field>
-                  {payment === 'pix' && dest.name.trim().toLowerCase() !== merchant.trade_name.trim().toLowerCase() && (
-                    <label className="flex items-start gap-3 rounded-2xl border border-black/10 p-3 text-sm">
-                      <input type="checkbox" className="mt-0.5 h-5 w-5 accent-[#FF5A00]" checked={thirdPartyPixAck}
-                        onChange={(e) => setThirdPartyPixAck(e.target.checked)} />
-                      <span>Confirmo que <b>{dest.name.trim() || 'o destinatário'}</b> está ciente de que vai receber o Pix desta entrega.</span>
-                    </label>
-                  )}
-                  {payment !== 'app_credits' && !caps?.payments && <Alert>Pagamento avulso ainda não configurado. Use os créditos da carteira — recarregue com Pix ou cartão na Minha Carteira.</Alert>}
                   {callBlocked && (
                     <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
                       <b>Saldo insuficiente para chamar entregadores.</b>{' '}
@@ -428,7 +413,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
         {step > 0 && <Button variant="outline" size="lg" onClick={() => setStep((s) => s - 1)} disabled={creating}>Voltar</Button>}
         {step < 3 && <Button size="lg" block onClick={next}>Continuar</Button>}
         {step === 3 && (quote
-          ? <Button size="lg" block loading={creating} disabled={callBlocked || (payment === 'app_credits' ? creditBalance == null : !caps?.payments || (payment === 'pix' && dest.name.trim().toLowerCase() !== merchant.trade_name.trim().toLowerCase() && !thirdPartyPixAck))} onClick={confirm}>
+          ? <Button size="lg" block loading={creating} disabled={callBlocked || creditBalance == null} onClick={confirm}>
               {callBlocked ? 'Saldo insuficiente — recarregue para chamar' : 'Confirmar e buscar motoboy'}
             </Button>
           : !quoting && <Button size="lg" block onClick={() => goQuote()}>Tentar novamente</Button>)}

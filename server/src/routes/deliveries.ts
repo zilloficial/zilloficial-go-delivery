@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
-import { asaas, centsToValue, todayInBrazil } from '../asaas';
-import { asaasConfigured, asaasEnvironment } from '../config';
+import { asaasConfigured } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { computeRouteMulti, validLatLng } from '../geo';
@@ -56,8 +55,8 @@ const CreateBody = z.object({
     order_number: z.string().max(60).optional(),
     notes: z.string().max(500).optional(),
   })).max(20).optional(),
-  payment_method: z.enum(['pix', 'credit_card', 'app_credits']),
-  third_party_pix_acknowledged: z.boolean().optional(),
+  // Corrida só com créditos do app (recarga Pix/cartão é no checkout InfinitePay).
+  payment_method: z.literal('app_credits').optional().default('app_credits'),
   preferred_courier_id: z.string().uuid().optional(),
 });
 
@@ -149,9 +148,8 @@ export function deliveryRoutes(app: FastifyInstance): void {
     return { quote: { ...quote, platform_fee_cents: price.platform_fee_cents, courier_payout_cents: price.courier_payout_cents, route_source: route.source, legs: route.legs ?? [], stops_count: stopPoints.length, zone_name: zone?.name ?? null } };
   });
 
-  // Cria a entrega a partir da cotação. Com Asaas: gera a cobrança (busca só
-  // começa no webhook de confirmação). Sem Asaas: payment fica 'pending' e
-  // capabilities.payments=false — a entrega aguarda pagamento.
+  // Cria a entrega a partir da cotação, pagando com créditos do app:
+  // reserva o saldo e a busca começa na hora.
   app.post('/deliveries', { preHandler: requireAuth('merchant') }, async (req, reply) => {
     const uid = req.user!.id;
     const b = parseBody(CreateBody, req);
@@ -197,23 +195,10 @@ export function deliveryRoutes(app: FastifyInstance): void {
             || Math.abs(s.lng - Number(q.lng)) > 1e-5) throw stopsMismatch();
         }
       }
-      const profile = await one<{ full_name: string; cpf: string | null; phone: string | null; email: string | null }>(
-        db, 'select full_name, cpf, phone, email from public.profiles where id = $1', [uid]);
-      const merchant = await one<{ trade_name: string; cnpj: string | null; asaas_customer_id: string | null }>(
-        db, 'select trade_name, cnpj, asaas_customer_id from public.merchants where id = $1', [uid]);
-      // Pix para terceiro: só com confirmação explícita de que o destinatário
-      // está ciente de que vai receber o Pix.
-      const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-      const thirdParty = norm(b.recipient.name) !== norm(merchant?.trade_name ?? '')
-        && norm(b.recipient.name) !== norm(profile?.full_name ?? '');
-      if (b.payment_method === 'pix' && thirdParty && b.third_party_pix_acknowledged !== true) {
-        throw new ApiError(422, 'third_party_pix_not_acknowledged',
-          'Confirme que o destinatário está ciente de que vai receber o Pix.');
-      }
-      return { quote, profile, merchant };
+      return { quote };
     });
     if ('existing' in prepared && prepared.existing) return prepared.existing;
-    const { quote, profile, merchant } = prepared as Exclude<typeof prepared, { existing: unknown }>;
+    const { quote } = prepared as Exclude<typeof prepared, { existing: unknown }>;
     // Sem promoções: a entrega nasce pelo valor cheio da cotação, com a
     // comissão que valia na cotação (modelo vigente naquele momento;
     // 0 no assinatura/GO). Desconto legado volta para a comissão.
@@ -223,43 +208,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const platformFeeCents = Math.min(totalCents, Number(quote.platform_fee_cents ?? 0) + legacyDiscount);
     const courierPayoutCents = totalCents - platformFeeCents;
 
-    // Asaas: cliente do lojista (criado uma vez)
-    let customerId: string | null = merchant?.asaas_customer_id ?? null;
-    if (b.payment_method !== 'app_credits' && asaasConfigured() && !customerId) {
-      const created = await asaas<{ id: string }>('/customers', {
-        method: 'POST',
-        body: {
-          name: merchant?.trade_name ?? profile?.full_name,
-          cpfCnpj: merchant?.cnpj ?? profile?.cpf,
-          email: profile?.email,
-          mobilePhone: profile?.phone,
-          externalReference: uid,
-          notificationDisabled: true,
-        },
-      });
-      customerId = created.id;
-      await tx(uid, (db) => query(db, 'update public.merchants set asaas_customer_id = $2 where id = $1', [uid, customerId]));
-    }
-
     const delivery = await tx(uid, async (db) => {
-      // Modelo de créditos ativo: saldo disponível menor que a corrida
-      // bloqueia chamar entregadores, qualquer que seja o payment_method
-      // (regra do dono: recarregar primeiro). app_credits já barra e
-      // reserva abaixo; aqui vale para pix/cartão também. Sem o modelo
-      // ativo, comportamento atual intacto.
-      const monetization = await getMonetizationConfig(db);
-      if (monetization.recharge_fee_enabled && b.payment_method !== 'app_credits') {
-        await query(db,
-          `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [uid]);
-        const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
-          'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [uid]);
-        const available = Number(wallet?.balance_cents ?? 0) - Number(wallet?.reserved_cents ?? 0);
-        if (available < totalCents) {
-          const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-          throw new ApiError(422, 'insufficient_credits',
-            `Saldo insuficiente: você tem ${fmt(Math.max(available, 0))} em créditos disponíveis e a corrida custa ${fmt(totalCents)}. Recarregue para chamar entregadores.`);
-        }
-      }
       const d = await one<{ id: string; code: string }>(db,
         `insert into public.deliveries(
            merchant_id, quote_id, pickup_name, pickup_phone, pickup_address, pickup_lat, pickup_lng, pickup_notes,
@@ -276,7 +225,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
          b.dropoff.state?.toUpperCase() ?? null, b.dropoff.reference ?? null, quote.dropoff_lat, quote.dropoff_lng,
          b.package.category, b.package.size, b.package.notes ?? null, b.package.order_number ?? null, b.proof_method,
          quote.distance_m, quote.duration_s, quote.route_polyline, totalCents, platformFeeCents,
-         courierPayoutCents, JSON.stringify(quote.pricing_snapshot), b.payment_method,
+         courierPayoutCents, JSON.stringify(quote.pricing_snapshot), 'app_credits',
          null, 0, b.preferred_courier_id ?? null]);
       await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
       // Paradas ordenadas: 01 = destino principal, depois as extras na ordem.
@@ -312,7 +261,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
       await query(db,
         `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role) values ($1, 'created', $2, 'merchant')`,
         [d!.id, uid]);
-      if (b.payment_method === 'app_credits') {
+      {
         // Reserva atômica (lock na carteira): verifica o saldo DISPONÍVEL
         // (total − reservado) e reserva o valor; débito definitivo só na
         // conclusão, cancelamento libera. Sem uso simultâneo do mesmo saldo.
@@ -354,77 +303,18 @@ export function deliveryRoutes(app: FastifyInstance): void {
         await query(db, `select public.start_search($1, 'payment_confirmed')`, [d!.id]);
         return { ...d!, creditPayment: pay, creditBalanceAfter: balance - reservedAfter, creditReserved: reservedAfter, creditTotal: balance };
       }
-      return d!;
     });
 
-    if (b.payment_method === 'app_credits') {
-      const d = delivery as typeof delivery & {
-        creditPayment: PaymentRow; creditBalanceAfter: number; creditReserved: number; creditTotal: number;
-      };
-      return reply.code(201).send({
-        delivery_id: delivery.id, payment: publicPayment(d.creditPayment),
-        credit_balance_cents: d.creditBalanceAfter,
-        available_cents: d.creditBalanceAfter,
-        reserved_cents: d.creditReserved,
-        total_balance_cents: d.creditTotal,
-      });
-    }
-
-    if (!asaasConfigured()) {
-      const payment = await tx(uid, async (db) => {
-        const p = await one<PaymentRow>(db,
-          `insert into public.payments(delivery_id, merchant_id, environment, method, amount_cents, idempotency_key)
-           values ($1, $2, $3, $4, $5, $6) returning *`,
-          [delivery.id, uid, asaasEnvironment(), b.payment_method, totalCents, `create:${delivery.id}`]);
-        await query(db,
-          `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
-           values ($1, 'delivery.create', 'deliveries', $2, $3::jsonb)`,
-          [uid, delivery.id, JSON.stringify({ total_cents: totalCents, payments_configured: false })]);
-        return p;
-      });
-      return reply.code(201).send({ delivery_id: delivery.id, payment: publicPayment(payment) });
-    }
-
-    // Cobrança no Asaas (cartão é pago na página segura do Asaas)
-    let charge: { id: string; invoiceUrl?: string };
-    try {
-      charge = await asaas('/payments', {
-        method: 'POST',
-        body: {
-          customer: customerId,
-          billingType: b.payment_method === 'pix' ? 'PIX' : 'CREDIT_CARD',
-          value: centsToValue(totalCents),
-          dueDate: todayInBrazil(),
-          description: `GO Delivery — entrega ${delivery.code}`,
-          externalReference: delivery.id,
-        },
-      });
-    } catch (e) {
-      await tx(uid, async (db) => {
-        await query(db, `update public.deliveries set status = 'payment_failed' where id = $1`, [delivery.id]);
-        await query(db,
-          `insert into public.delivery_status_history(delivery_id, event, actor_role, reason)
-           values ($1, 'payment_failed', 'system', $2)`, [delivery.id, (e as Error).message]);
-      });
-      throw e;
-    }
-    let pix: { encodedImage?: string; payload?: string } = {};
-    if (b.payment_method === 'pix') pix = await asaas(`/payments/${charge.id}/pixQrCode`);
-
-    const payment = await tx(uid, async (db) => {
-      const p = await one<PaymentRow>(db,
-        `insert into public.payments(delivery_id, merchant_id, environment, provider_payment_id, method,
-           amount_cents, pix_qr_code_base64, pix_copy_paste, invoice_url, idempotency_key)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
-        [delivery.id, uid, asaasEnvironment(), charge.id, b.payment_method, totalCents,
-         pix.encodedImage ?? null, pix.payload ?? null, charge.invoiceUrl ?? null, `create:${delivery.id}`]);
-      await query(db,
-        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
-         values ($1, 'delivery.create', 'deliveries', $2, $3::jsonb)`,
-        [uid, delivery.id, JSON.stringify({ total_cents: totalCents })]);
-      return p;
+    const d = delivery as typeof delivery & {
+      creditPayment: PaymentRow; creditBalanceAfter: number; creditReserved: number; creditTotal: number;
+    };
+    return reply.code(201).send({
+      delivery_id: delivery.id, payment: publicPayment(d.creditPayment),
+      credit_balance_cents: d.creditBalanceAfter,
+      available_cents: d.creditBalanceAfter,
+      reserved_cents: d.creditReserved,
+      total_balance_cents: d.creditTotal,
     });
-    return reply.code(201).send({ delivery_id: delivery.id, payment: publicPayment(payment) });
   });
 
   app.get('/deliveries', { preHandler: requireAuth() }, async (req) => {

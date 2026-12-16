@@ -162,12 +162,12 @@ function drawZones(map: maplibregl.Map, zones: MapZone[]) {
 }
 
 export function MapView({
-  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, children, onCenterChanged, onMapClick, zones = [],
+  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, maxFitZoom = 15, children, onCenterChanged, onMapClick, zones = [],
 }: {
   center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[]; zones?: MapZone[];
   /** Pontos coleta→entrega: desenha a rota real pelas ruas (OSRM via maplibre-gl-directions). */
   routePoints?: LatLng[]; onRouteInfo?: (info: RouteInfo) => void;
-  className?: string; zoom?: number; fit?: boolean; padding?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void; onMapClick?: (p: LatLng) => void;
+  className?: string; zoom?: number; fit?: boolean; padding?: number; /** Teto do zoom ao enquadrar: marcadores próximos não fecham demais (cidade/bairro visível). */ maxFitZoom?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void; onMapClick?: (p: LatLng) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -374,10 +374,10 @@ export function MapView({
   const fitKey = fitPoints.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|');
   useEffect(() => {
     if (!map || !fit || fitPoints.length === 0) return;
-    if (fitPoints.length === 1) { map.panTo([fitPoints[0].lng, fitPoints[0].lat]); return; }
+    if (fitPoints.length === 1) { map.easeTo({ center: [fitPoints[0].lng, fitPoints[0].lat], zoom: Math.min(map.getZoom(), maxFitZoom), duration: 400 }); return; }
     const b = new maplibregl.LngLatBounds();
     fitPoints.forEach((p) => b.extend([p.lng, p.lat]));
-    map.fitBounds(b, { padding, duration: 400 });
+    map.fitBounds(b, { padding, maxZoom: maxFitZoom, duration: 400 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, fitKey]);
 
@@ -401,6 +401,6 @@ export function CenterButton({ onClick }: { onClick: () => void }) {
 /** Recentraliza o mapa quando `target` muda (usado no painel do motoboy). */
 export function PanTo({ target, nonce }: { target: LatLng | null; nonce: number }) {
   const map = useContext(MapCtx);
-  useEffect(() => { if (map && target) { map.panTo([target.lng, target.lat]); map.setZoom(16); } }, [map, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (map && target) { map.panTo([target.lng, target.lat]); map.setZoom(15); } }, [map, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

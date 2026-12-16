@@ -2,7 +2,7 @@ import { useFeatureReleased, usePendingUpdateCount } from '@/hooks/useAppVersion
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Bike, Check, Download, Home, MoreVertical, Package, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X } from 'lucide-react';
+import { Bell, Bike, Check, Download, Home, LogOut, MoreVertical, Package, PanelLeftClose, PanelLeftOpen, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X } from 'lucide-react';
 import { homeFor, useAuth, type Role } from '@/context/AuthProvider';
 import { useOnline } from '@/hooks/useOnline';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -273,33 +273,65 @@ export function Page({ children, className, wide }: { children: ReactNode; class
   return <main className={cn('mx-auto w-full max-w-xl px-5 pb-32 md:max-w-3xl md:px-8 md:pb-16 lg:max-w-5xl', wide && 'md:max-w-7xl lg:max-w-7xl md:pb-12', className)}>{children}</main>;
 }
 
-/** Lojista desktop/tablet: barra lateral preta GO a partir de md; mobile igual. */
+/** Lojista desktop/tablet: barra lateral preta GO a partir de md; mobile igual.
+ *  Recolhível (mesmo padrão do Admin): recolhida vira trilho de ícones com o
+ *  botão de reabrir sempre visível. Rodapé é Sair (logout). */
 export function MerchantShell() {
   const updates = usePendingUpdateCount();
+  const { signOut } = useAuth();
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('go-merchant-sidebar-collapsed') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('go-merchant-sidebar-collapsed', collapsed ? '1' : '0'); } catch { /* sem storage */ }
+  }, [collapsed]);
   const items: NavItem[] = [
     ...merchantNav.slice(0, 1),
     { to: '/lojista/entregadores', label: 'Entregadores', icon: <Users className="h-5 w-5" /> },
     ...merchantNav.slice(1),
     { to: '/lojista/notificacoes', label: 'Notificações', icon: <Bell className="h-5 w-5" /> },
   ];
+  const toggle = (
+    <button type="button" onClick={() => setCollapsed((v) => !v)}
+      aria-label={collapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+      aria-expanded={!collapsed}
+      title={collapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white">
+      {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+    </button>
+  );
   return (
-    <div className="md:pl-60">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-brand-black p-5 text-white md:flex">
-        <Logo dark size={32} />
-        <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-brand-orange">Lojista</p>
-        <nav className="mt-8 space-y-1">
+    <div className={cn('transition-[padding] duration-200', collapsed ? 'md:pl-20' : 'md:pl-60')}>
+      <aside className={cn('fixed inset-y-0 left-0 z-30 hidden flex-col bg-brand-black text-white transition-[width] duration-200 md:flex',
+        collapsed ? 'w-20 items-center px-2 py-5' : 'w-60 p-5')}>
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-3">{toggle}</div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2"><Logo dark size={32} />{toggle}</div>
+            <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-brand-orange">Lojista</p>
+          </>
+        )}
+        <nav className="mt-8 w-full space-y-1">
           {items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.end}
-              className={({ isActive }) => cn('flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition',
+              aria-label={collapsed ? i.label : undefined}
+              title={collapsed ? i.label : undefined}
+              className={({ isActive }) => cn('relative flex min-h-11 items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition',
+                collapsed && 'justify-center px-0',
                 isActive ? 'bg-go-gradient text-white' : 'text-white/70 hover:bg-white/10 hover:text-white')}>
-              {i.icon}{i.label}
-              {i.to.endsWith('/perfil') && <UpdateBadge count={updates} className="ml-auto" />}
+              {i.icon}{collapsed ? <span className="sr-only">{i.label}</span> : i.label}
+              {i.to.endsWith('/perfil') && (
+                <UpdateBadge count={updates} className={collapsed ? 'absolute -right-1 -top-1' : 'ml-auto'} />
+              )}
             </NavLink>
           ))}
         </nav>
-        <Link to="/lojista?nova=1" className="mt-auto flex items-center justify-center gap-2 rounded-2xl bg-go-gradient px-4 py-3.5 font-bold text-white">
-          <Bike className="h-5 w-5" /> Chamar motoboy
-        </Link>
+        <button type="button" onClick={signOut} aria-label="Sair" title={collapsed ? 'Sair' : undefined}
+          className={cn('mt-auto flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-white/10 px-4 py-3.5 font-bold text-white transition hover:bg-white/20',
+            collapsed && 'w-11 px-0')}>
+          <LogOut className="h-5 w-5" />{collapsed ? <span className="sr-only">Sair</span> : 'Sair'}
+        </button>
       </aside>
       <Outlet />
     </div>
