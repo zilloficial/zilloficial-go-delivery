@@ -8,7 +8,9 @@
     <meta name="theme-color" content="#101010" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
 
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="GO Delivery" />
@@ -82,23 +84,7 @@
         </div>
       </div>
     </div>
-    <script>
-      setTimeout(function () {
-        if (!document.getElementById('go-boot')) return; // app montou
-        var KEY = 'go:boot-reload-at';
-        var last = 0;
-        try { last = Number(sessionStorage.getItem(KEY)) || 0; } catch (e) {}
-        if (Date.now() - last > 60000) {
-          try { sessionStorage.setItem(KEY, String(Date.now())); } catch (e) {}
-          var url = new URL(window.location.href);
-          url.searchParams.set('go-reload', String(Date.now()));
-          window.location.replace(url.toString());
-        } else {
-          var msg = document.getElementById('go-boot-msg');
-          if (msg) msg.innerHTML = 'A conexão está lenta. <a href="" onclick="location.reload();return false" style="color:#FF5A00;font-weight:700">Tocar para tentar de novo</a>';
-        }
-      }, 10000);
-    </script>
+    <script src="/boot.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

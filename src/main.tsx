@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { installExternalLinkGuard } from './lib/externalLink';
 
 const root = createRoot(document.getElementById('root')!);
 let denied = false;
@@ -40,7 +41,17 @@ export function emitResume() {
   lastResumeAt = now;
   window.dispatchEvent(new CustomEvent('go:resume'));
   void checkAccess();
+  // Voltou e a raiz está vazia/só com o splash (app morto em segundo
+  // plano, restauração quebrada): recarrega uma vez em vez de deixar o
+  // dono numa tela branca. A trava anti-loop mora no recovery.
+  const rootEl = document.getElementById('root');
+  if (rootEl && (!rootEl.firstElementChild || rootEl.querySelector('#go-boot'))) {
+    void import('./lib/recovery').then((m) => m.autoReloadOnce());
+  }
 }
+// Link universal (WhatsApp/Maps/Waze) no app instalado: entrega direto ao
+// aplicativo nativo, sem a folha em branco do Safari ao voltar.
+installExternalLinkGuard();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') emitResume();
 });
@@ -58,7 +69,13 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       sw?.addEventListener('statechange', () => { if (sw.state === 'installed' && navigator.serviceWorker.controller) announce(sw); });
     });
     let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return;
+      reloaded = true;
+      const url = new URL(window.location.href);
+      url.searchParams.set('go-reload', String(Date.now()));
+      window.location.replace(url.toString());
+    });
     setInterval(() => reg.update().catch(() => undefined), 60 * 60 * 1000);
   });
 }

@@ -1,3 +1,5 @@
+import { openExternal } from './externalLink';
+
 export interface LatLng { lat: number; lng: number }
 
 /** Decodifica polyline do Google (encoded polyline algorithm). */
@@ -58,10 +60,10 @@ export function geoErrorMessage(e: GeolocationPositionError): string {
 }
 
 export function openGoogleMaps(p: LatLng) {
-  window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=two-wheeler`, '_blank', 'noopener');
+  openExternal(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=two-wheeler`);
 }
 export function openWaze(p: LatLng) {
-  window.open(`https://waze.com/ul?ll=${p.lat},${p.lng}&navigate=yes`, '_blank', 'noopener');
+  openExternal(`https://waze.com/ul?ll=${p.lat},${p.lng}&navigate=yes`);
 }
 export function whatsappLink(phone: string, text = '') {
   const d = phone.replace(/\D/g, '');

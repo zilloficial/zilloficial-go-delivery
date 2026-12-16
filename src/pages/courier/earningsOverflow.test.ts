@@ -20,8 +20,10 @@ describe('Ganhos sem overflow horizontal', () => {
 });
 
 describe('boot sem tela branca', () => {
-  it('index.html tem splash e watchdog de recarregamento único', () => {
+  it('index.html tem splash e watchdog externo (CSP bloqueia script inline)', () => {
     expect(html).toContain('id="go-boot"');
-    expect(html).toContain('go:boot-reload-at');
+    expect(html).toContain('<script src="/boot.js"></script>');
+    const boot = readFileSync(path.join(process.cwd(), 'public/boot.js'), 'utf8');
+    expect(boot).toContain('go:boot-reload-at');
   });
 });

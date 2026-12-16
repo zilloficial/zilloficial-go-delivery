@@ -93,14 +93,8 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
   const ready = useFeatureReleased('1.2.0');
   const path = useLocation().pathname.replace(/\/+$/, '');
   const welcome = path === '/boas-vindas' || path === '/entrar' || path.startsWith('/cadastro');
-  useEffect(() => {
-    if (legacy === ready || (!legacy && !welcome)) return;
-    const manifest = document.createElement('link');
-    manifest.rel = 'manifest';
-    manifest.href = '/manifest.json';
-    document.head.appendChild(manifest);
-    return () => manifest.remove();
-  }, [welcome, legacy, ready]);
+  // O manifesto é fixo no index.html: injetar via JS só em algumas telas
+  // fazia o atalho instalado de outra tela abrir no Safari, sem standalone.
   const [evt, setEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [platform, setPlatform] = useState<'android' | 'iphone'>('android');
   const [standalone, setStandalone] = useState(true);

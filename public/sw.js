@@ -3,8 +3,8 @@
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
  */
-const VERSION = 'go-v6';
-const SHELL = ['/offline.html', '/offline.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
+const VERSION = 'go-v7';
+const SHELL = ['/offline.html', '/offline.js', '/boot.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));
@@ -33,9 +33,21 @@ self.addEventListener('fetch', (e) => {
     // cache, espera a rede e só então cai na página offline.
     e.respondWith((async () => {
       const cache = await caches.open(VERSION);
-      const shell = await cache.match('/index.html');
-      const network = fetch(req).then((res) => {
-        if (res.ok) cache.put('/index.html', res.clone()).catch(() => undefined);
+      // Shell só vale se for o index do app: a página de erro da
+      // hospedagem durante deploy volta HTTP 200 e, cacheada como
+      // shell, deixava toda abertura seguinte branca.
+      const isAppShell = async (res) => {
+        if (!res || !res.ok) return false;
+        try { return (await res.clone().text()).includes('id="root"'); } catch { return false; }
+      };
+      const cached = await cache.match('/index.html');
+      const shell = (await isAppShell(cached)) ? cached : undefined;
+      if (cached && !shell) cache.delete('/index.html').catch(() => undefined);
+      const network = fetch(req).then(async (res) => {
+        if (await isAppShell(res)) cache.put('/index.html', res.clone()).catch(() => undefined);
+        // Rede devolveu página que não é o app (deploy/502): se há shell
+        // bom em cache, serve ele em vez da página branca de erro.
+        if (shell && !(await isAppShell(res))) return shell;
         return res;
       });
       if (!shell) return network.catch(() => caches.match('/offline.html'));

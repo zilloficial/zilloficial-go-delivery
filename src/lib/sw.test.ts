@@ -60,7 +60,7 @@ describe('sw.js fetch — sem tela branca nem cache envenenado', () => {
     const handlers: Record<string, (e: unknown) => void> = {};
     const puts: string[] = [];
     const cache = {
-      match: async (k: string) => (k === '/index.html' ? new Response('<html>shell</html>') : undefined),
+      match: async (k: string) => (k === '/index.html' ? new Response('<html><div id="root">shell</div></html>') : undefined),
       put: async (k: unknown) => { puts.push(String((k as Request)?.url ?? k)); },
       addAll: async () => undefined,
     };
@@ -90,6 +90,22 @@ describe('sw.js fetch — sem tela branca nem cache envenenado', () => {
     const res = await responded!;
     expect(await res.text()).toContain('shell');
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('página de erro da hospedagem (HTTP 200) não envenena o shell nem aparece', async () => {
+    const { handlers, puts } = loadFetch();
+    vi.stubGlobal('fetch', async () => new Response('<html><body>502 Bad Gateway</body></html>', {
+      status: 200, headers: { 'content-type': 'text/html' },
+    }));
+    let responded: Promise<Response> | undefined;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'navigate', url: 'https://godelivery.shardweb.app/entregador' },
+      respondWith: (p: Promise<Response>) => { responded = p; },
+    });
+    const res = await responded!;
+    expect(await res.text()).toContain('shell'); // serve o app em cache
+    expect(puts).toEqual([]); // e não cacheia a página de erro
     vi.unstubAllGlobals();
   });
 

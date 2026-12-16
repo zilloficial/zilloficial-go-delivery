@@ -79,21 +79,34 @@ export function UpdateToast() {
     setUpdating(true);
     try { localStorage.setItem(UPDATED_KEY, noticeKey); } catch { /* sem storage */ }
     markUpdateApplied(published.seq);
+    const reloadFresh = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('go-reload', String(Date.now()));
+      window.location.replace(url.toString());
+    };
     try {
-      // Service worker novo esperando: ativa e o main.tsx recarrega no controllerchange.
-      if (waiting) { waiting.postMessage({ type: 'SKIP_WAITING' }); return; }
+      // Service worker novo esperando: ativa e o main.tsx recarrega no
+      // controllerchange. Se ele não disparar (acontece no PWA do
+      // iPhone), recarrega mesmo assim após o prazo — nunca tela parada.
+      if (waiting) {
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+        setTimeout(reloadFresh, 3000);
+        return;
+      }
       const regs = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistrations() : [];
       await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
       const reg = regs[0];
-      if (reg?.waiting) { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); return; }
-      // Sem SW novo: limpa os caches do app shell e recarrega (o SW em si
-      // continua registrado para não derrubar as notificações push).
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
+      if (reg?.waiting) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        setTimeout(reloadFresh, 3000);
+        return;
       }
+      // Sem SW novo: NÃO apaga os caches (apagar removia o shell de
+      // reserva e, se a rede falhasse no reload, era tela branca).
+      // Recarrega com cache-bust; o SW network-first traz o index novo
+      // e só troca o shell se ele for o app de verdade.
     } catch { /* segue para o reload */ }
-    location.reload();
+    reloadFresh();
   };
 
   // Fixo no topo, mas com um espaçador da mesma altura no fluxo: a tela
