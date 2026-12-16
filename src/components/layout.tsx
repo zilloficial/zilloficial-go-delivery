@@ -2,7 +2,7 @@ import { useFeatureReleased, usePendingUpdateCount } from '@/hooks/useAppVersion
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Bike, Check, Download, Home, LogOut, MoreVertical, Package, PanelLeftClose, PanelLeftOpen, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X } from 'lucide-react';
+import { Bell, Check, Download, Home, LogOut, MoreVertical, Package, PanelLeftClose, PanelLeftOpen, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X } from 'lucide-react';
 import { homeFor, useAuth, type Role } from '@/context/AuthProvider';
 import { useOnline } from '@/hooks/useOnline';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -10,6 +10,7 @@ import { missingConfig } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Logo, Mascot } from './brand';
 import goSimbolo from '@/assets/go-simbolo';
+import mascoteCapacete from '@/assets/mascote-capacete';
 import { Button, Spinner } from './ui';
 
 export function FullScreenLoader() {
@@ -255,8 +256,14 @@ export const courierNav: NavItem[] = [
   { to: '/entregador/ganhos', label: 'Ganhos', icon: <Wallet className="h-5 w-5" /> },
   { to: '/entregador/perfil', label: 'Perfil', icon: <User className="h-5 w-5" /> },
 ];
-/** Botão central destacado da navegação do motoboy: buscar entregas / ficar online. */
-export const courierAction = { to: '/entregador', label: 'Buscar entregas', icon: <Bike className="h-7 w-7" /> };
+/** Botão central destacado da navegação do motoboy: buscar entregas / ficar online.
+ *  Arte do mascote GO (capacete) preenchendo a bolinha laranja, a pedido do dono. */
+export const courierAction = {
+  to: '/entregador',
+  label: 'Buscar entregas',
+  icon: <img src={mascoteCapacete} alt="" aria-hidden="true" draggable={false}
+    className="h-[3.25rem] w-[3.25rem] select-none object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />,
+};
 
 export function PageHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   return (

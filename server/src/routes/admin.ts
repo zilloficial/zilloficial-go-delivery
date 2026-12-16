@@ -743,7 +743,7 @@ export function adminRoutes(app: FastifyInstance): void {
     return { id: row?.id };
   });
   app.get('/admin/settings', admin, async (req) => ({
-    settings: await adminTx(req, 'settings', (db) => query(db, `select key, value, updated_at from public.app_settings where key not in ('settlement_hours','code_ttl_minutes','code_max_attempts','code_max_sends') order by key`)),
+    settings: await adminTx(req, 'settings', (db) => query(db, `select key, value, updated_at from public.app_settings where key not in ('settlement_hours','code_ttl_minutes','code_max_attempts','code_max_sends','call_sound') order by key`)),
   }));
   app.put('/admin/settings/:key', admin, async (req) => {
     const key = String((req.params as { key: string }).key).slice(0, 60);

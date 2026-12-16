@@ -61,7 +61,7 @@ export function useFeatureReleased(minVersion: string): boolean {
 
 const APPLIED_SEQ_KEY = 'go-delivery.applied-seq';
 
-function readAppliedSeq(): number | null {
+export function readAppliedSeq(): number | null {
   try {
     const v = localStorage.getItem(APPLIED_SEQ_KEY);
     const n = v == null ? NaN : Number(v);

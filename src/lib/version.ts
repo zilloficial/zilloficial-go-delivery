@@ -101,12 +101,30 @@ export function shouldNotifyUpdate(
  * última sequência aplicada. Sem sequência (servidor antigo) ou sem
  * registro local, há atualização = 1.
  */
+/**
+ * Banner "Nova versão disponível" para o usuário comum: só depois que o
+ * superadmin publica em Admin › Versão do app. Build novo no servidor,
+ * sozinho, não avisa ninguém: quem roda o build liberado não vê nada, e
+ * quem já aplicou a sequência liberada (ou já pegou build mais novo antes
+ * da liberação) também não. No Admin nunca aparece — lá quem manda é a
+ * tela Versão do app, só do superadmin.
+ */
+export function shouldShowUpdateBanner(
+  published: { version: string; build_id?: string | null; seq?: number | null } | null | undefined,
+  opts: { isAdminRoute?: boolean; appliedSeq?: number | null; appVersion?: string; buildId?: string } = {},
+): boolean {
+  if (opts.isAdminRoute) return false;
+  if (published?.seq != null && opts.appliedSeq != null && opts.appliedSeq >= published.seq) return false;
+  return shouldNotifyUpdate(published, opts.appVersion, opts.buildId);
+}
+
 export function pendingUpdateCount(
   published: { version: string; build_id?: string | null; seq?: number | null } | null | undefined,
   appliedSeq: number | null | undefined,
   appVersion: string = APP_VERSION,
   buildId: string = BUILD_ID,
 ): number {
+  if (published?.seq != null && appliedSeq != null && appliedSeq >= published.seq) return 0;
   if (!shouldNotifyUpdate(published, appVersion, buildId)) return 0;
   if (published?.seq != null && appliedSeq != null)
     return Math.max(1, published.seq - appliedSeq);

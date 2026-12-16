@@ -30,10 +30,13 @@ export const BUCKETS: Record<string, BucketConfig> = {
     publicRead: false,
   },
   'delivery-proofs': { maxBytes: 8 * 1024 * 1024, mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], publicRead: false },
+  // Toque de chamada trocado pelo Admin; leitura pública (é só um som).
+  'call-sounds': { maxBytes: 3 * 1024 * 1024, mimeTypes: ['audio/mpeg', 'audio/ogg', 'audio/wav'], publicRead: true },
 };
 
 const EXT_BY_MIME: Record<string, string> = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
+  'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
 };
 
 /** Confere os magic bytes (o MIME declarado pelo cliente não é confiável). */
@@ -42,6 +45,10 @@ export function sniffMime(buf: Buffer): string | null {
   if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
   if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
   if (buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+  if (buf.length >= 3 && buf.subarray(0, 3).toString('ascii') === 'ID3') return 'audio/mpeg';
+  if (buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return 'audio/mpeg';
+  if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS') return 'audio/ogg';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WAVE') return 'audio/wav';
   return null;
 }
 

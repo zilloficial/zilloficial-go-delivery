@@ -9,6 +9,7 @@ import { startEventListener } from './events';
 import { vapidPublicKey } from './push';
 import { accountRoutes } from './routes/account';
 import { adminRoutes } from './routes/admin';
+import { callSoundRoutes } from './routes/callSound';
 import { authRoutes } from './routes/auth';
 import { courierRoutes } from './routes/courier';
 import { deliveryRoutes } from './routes/deliveries';
@@ -88,6 +89,7 @@ async function main(): Promise<void> {
   fileRoutes(app);
   eventRoutes(app);
   adminRoutes(app);
+  callSoundRoutes(app);
   releaseRoutes(app);
 
   fs.mkdirSync(config.uploadDir, { recursive: true });

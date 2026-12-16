@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_VERSION, BUILD_ID, compareVersions, hasUpdateAvailable, isFeatureReleased, isRealBuildId,
-  isNewerVersion, isValidVersion, parseVersion, pendingUpdateCount, shouldNotifyUpdate,
+  isNewerVersion, isValidVersion, parseVersion, pendingUpdateCount, shouldNotifyUpdate, shouldShowUpdateBanner,
 } from './version';
 
 describe('versão do app', () => {
@@ -65,6 +65,27 @@ describe('versão do app', () => {
     // já roda o build publicado: badge some
     expect(pendingUpdateCount(published, 2, '1.3.0', 'build-e')).toBe(0);
     expect(pendingUpdateCount(null, 2, '1.3.0', 'build-b')).toBe(0);
+  });
+
+  it('sem liberação do superadmin, usuário comum não vê botão de atualizar', () => {
+    // build novo no servidor, ainda não publicado: quem roda o build
+    // liberado não é avisado de nada
+    const liberada = { version: '1.3.5', build_id: 'build-a', seq: 5 };
+    expect(shouldShowUpdateBanner(liberada, { appliedSeq: 5, appVersion: '1.3.0', buildId: 'build-a' })).toBe(false);
+    expect(pendingUpdateCount(liberada, 5, '1.3.0', 'build-a')).toBe(0);
+    // quem já pegou build mais novo antes da liberação também não vê banner
+    expect(shouldShowUpdateBanner(liberada, { appliedSeq: 5, appVersion: '1.3.0', buildId: 'build-b' })).toBe(false);
+    // no Admin o banner nunca aparece (estado fica na tela Versão do app)
+    expect(shouldShowUpdateBanner({ version: '1.3.6', build_id: 'build-b', seq: 6 },
+      { isAdminRoute: true, appliedSeq: 5, appVersion: '1.3.0', buildId: 'build-a' })).toBe(false);
+  });
+
+  it('depois que o superadmin publica, usuário atrasado vê o botão', () => {
+    const publicada = { version: '1.3.6', build_id: 'build-b', seq: 6 };
+    expect(shouldShowUpdateBanner(publicada, { appliedSeq: 5, appVersion: '1.3.0', buildId: 'build-a' })).toBe(true);
+    expect(pendingUpdateCount(publicada, 5, '1.3.0', 'build-a')).toBe(1);
+    // já atualizou para a liberada: some
+    expect(shouldShowUpdateBanner(publicada, { appliedSeq: 6, appVersion: '1.3.0', buildId: 'build-b' })).toBe(false);
   });
 
   it('feature-flag só libera depois de publicar', () => {

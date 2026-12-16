@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Button } from './ui';
-import { markUpdateApplied, usePendingUpdateCount, usePublishedVersion } from '@/hooks/useAppVersion';
-import { compareVersions, shouldNotifyUpdate } from '@/lib/version';
+import { markUpdateApplied, readAppliedSeq, usePendingUpdateCount, usePublishedVersion } from '@/hooks/useAppVersion';
+import { compareVersions, shouldShowUpdateBanner } from '@/lib/version';
 
 const DISMISS_KEY = 'go-delivery.update-dismissed';
 const UPDATED_KEY = 'go-delivery.updated-to';
@@ -38,8 +38,12 @@ export function UpdateToast() {
   } catch { /* sem storage */ }
   // Já clicou em Atualizar para este build/versão: não avisa de novo,
   // mesmo se o reload ainda cair num build em cache.
-  const visible = !!published && shouldNotifyUpdate(published)
-    && dismissed !== noticeKey && !alreadyUpdated;
+  // Só depois que o superadmin publica: build novo no servidor não avisa
+  // ninguém, e no Admin o banner nunca aparece (lá é a tela Versão do app).
+  const visible = !!published && shouldShowUpdateBanner(published, {
+    isAdminRoute: location.pathname.startsWith('/admin'),
+    appliedSeq: readAppliedSeq(),
+  }) && dismissed !== noticeKey && !alreadyUpdated;
 
   // Publica a altura do banner numa variável CSS: cabeçalhos fixos
   // (landing, mapa do motoboy, admin, offline) descem esse tanto e

@@ -13,7 +13,9 @@ import { useZones } from '@/hooks/useZones';
 import { ApiError, apiGet, apiPost, subscribeEvents, unwrapList } from '@/lib/api';
 import { courierConnected } from '@/lib/connection';
 import { errorMessage } from '@/lib/errors';
-import { alertNewOffer } from '@/lib/push';
+import {
+  callSoundUnlocked, shouldRing, startCallSound, stopCallSound, testCallSound, unlockCallSound,
+} from '@/lib/callSound';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, km, minutes } from '@/lib/format';
 import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
@@ -149,7 +151,6 @@ export default function CourierHome() {
     localStorage.setItem('go-courier-panel-open', open ? '0' : '1');
     return !open;
   });
-  const seen = useRef(new Set<string>());
   const avatarUrl = useSignedUrl('avatars', profile?.avatar_path);
 
   const loadOffers = useCallback(async () => {
@@ -164,8 +165,6 @@ export default function CourierHome() {
       data = [];
     }
     const list = unwrapList<Offer>(data, 'offers');
-    if (list.some((o) => !seen.current.has(o.offer_id))) alertNewOffer();
-    list.forEach((o) => seen.current.add(o.offer_id));
     setOffers(list);
     // Corridas aguardando aceite (aba Pendentes), inclusive as de timer vencido.
     const pend = await apiGet<unknown>('/courier/pending-deliveries').catch(() => []);
@@ -227,10 +226,25 @@ export default function CourierHome() {
     return () => clearInterval(t);
   }, [offers.length]);
 
+  // Toque exclusivo de chamada: toca alto em loop enquanto houver oferta
+  // ou corrida pendente sem aceite; para ao aceitar/recusar/expirar, ficar
+  // offline ou entrar em entrega. Polling repetido não reinicia o toque.
+  const [soundReady, setSoundReady] = useState(callSoundUnlocked());
+  useEffect(() => {
+    const ring = shouldRing({
+      online, hasActiveDelivery: !!activeId,
+      offerCount: offers.length, pendingCount, blocked: false,
+    });
+    if (ring) startCallSound(); else stopCallSound();
+  }, [online, activeId, offers.length, pendingCount]);
+  useEffect(() => () => stopCallSound(), []);
+
   if (loading || !courier) return <FullScreenLoader />;
   if (!activeId && courier.approval_status !== 'approved') return <Navigate to="/entregador/cadastro" replace />;
 
   const toggle = async () => {
+    // Gesto do usuário: desbloqueia o toque de chamada para poder tocar alto.
+    void unlockCallSound().then(setSoundReady);
     setBusy(true); setMsg(null);
     try {
       if (online) await apiPost('/courier/me/online', { online: false });
@@ -244,6 +258,7 @@ export default function CourierHome() {
   };
   const offer = offers[0];
   const accept = async () => {
+    stopCallSound();
     setBusy(true); setMsg(null);
     try {
       const r = await apiPost<{ delivery_id: string }>(`/courier/offers/${offer.offer_id}/accept`);
@@ -251,7 +266,7 @@ export default function CourierHome() {
     } catch (e) { setMsg(errorMessage(e)); loadOffers(); }
     setBusy(false);
   };
-  const reject = async () => { await apiPost(`/courier/offers/${offer.offer_id}/reject`).catch(() => undefined); loadOffers(); };
+  const reject = async () => { stopCallSound(); await apiPost(`/courier/offers/${offer.offer_id}/reject`).catch(() => undefined); loadOffers(); };
 
   const me = tracking.position ?? fallbackPos;
   const markers: MapMarker[] = [];
@@ -380,6 +395,22 @@ export default function CourierHome() {
             </span>
             <ChevronRight className="h-5 w-5" />
           </Link>
+        )}
+        {online && !activeId && !soundReady && (
+          <div className="mt-3 flex items-center gap-3 rounded-2xl bg-orange-50 p-4">
+            <div className="flex-1">
+              <p className="font-semibold">Ative o toque de chamada</p>
+              <p className="text-xs text-brand-muted">
+                Toque em testar para o som de corrida poder tocar alto. Atenção: se o volume do
+                celular estiver no zero ou no silencioso, nenhum aplicativo consegue furar isso —
+                deixe o volume alto.
+              </p>
+            </div>
+            <Button variant="outline" size="sm"
+              onClick={() => { void testCallSound().then(setSoundReady); }}>
+              Testar som
+            </Button>
+          </div>
         )}
         {(msg || tracking.error || (online && tracking.stale)) && (
           <div className="mt-3"><Alert tone={msg ? 'red' : 'orange'} icon={<AlertTriangle className="h-4 w-4" />}>

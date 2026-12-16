@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import chamadaPadrao from '@/assets/chamada-padrao';
 import { Copy, Link2, MessageCircle, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { Alert, Badge, Button, Field, Input, Sheet, Skeleton } from '@/components/ui';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api';
+import { api, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime, isValidEmail } from '@/lib/format';
 import { normalizePricing, pricingPayload, type RawPricing } from '@/lib/pricing';
@@ -77,6 +78,65 @@ const SETTINGS: { key: string; label: string; unit: string }[] = [
   { key: 'max_offers_per_round', label: 'Motoboys chamados por rodada', unit: 'motoboys' },
   { key: 'courier_location_max_age_s', label: 'Localização considerada recente', unit: 'segundos' },
 ];
+
+// Toque exclusivo de chamada de corrida: troca vale na hora, sem deploy.
+function CallSoundCard() {
+  const [info, setInfo] = useState<{ url: string; custom: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const load = useCallback(() => {
+    apiGet<{ url: string; custom: boolean }>('/call-sound').then(setInfo).catch(() => undefined);
+  }, []);
+  useEffect(load, [load]);
+  const upload = async (file: File | undefined) => {
+    if (!file || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      await api('/admin/call-sound', { method: 'POST', formData: form });
+      setMsg({ tone: 'green', text: 'Som de chamada trocado. Já vale para os motoboys.' });
+      load();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+  const reset = async () => {
+    if (!confirm('Voltar ao som padrão de chamada?')) return;
+    setBusy(true); setMsg(null);
+    try {
+      await apiDelete('/admin/call-sound');
+      setMsg({ tone: 'green', text: 'Som padrão restaurado.' });
+      load();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+  return (
+    <div className="card mt-4 max-w-4xl p-4">
+      <p className="font-display text-base font-extrabold">Som de chamada de corrida</p>
+      <p className="mt-1 text-sm text-brand-muted">
+        Toque exclusivo que toca alto no celular do motoboy quando chega corrida
+        (avisos, repasse e mensalidade não usam este som). Atual:{' '}
+        <b>{info?.custom ? 'som trocado por você' : 'som padrão'}</b>.
+        Envie mp3, ogg ou wav de até 3 MB — vale na hora, sem atualizar o app.
+        Atenção: volume no zero ou silencioso no aparelho do motoboy nenhum
+        aplicativo consegue furar.
+      </p>
+      {info && <audio controls src={info.url || chamadaPadrao} className="mt-3 w-full" />}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <label className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-xl bg-brand-orange px-4 py-2 text-sm font-bold text-white ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+          {busy ? 'Enviando…' : 'Trocar som da chamada'}
+          <input type="file" accept="audio/mpeg,audio/ogg,audio/wav,.mp3,.ogg,.wav" className="hidden" disabled={busy}
+            onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        {info?.custom && (
+          <Button variant="outline" onClick={reset} disabled={busy}>Voltar ao som padrão</Button>
+        )}
+      </div>
+      {msg && <div className="mt-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+    </div>
+  );
+}
+
 export function AdminSettings() {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
@@ -98,6 +158,7 @@ export function AdminSettings() {
         ))}
       </div>
       {msg && <div className="mt-3 max-w-4xl"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+      <CallSoundCard />
     </AdminPage>
   );
 }

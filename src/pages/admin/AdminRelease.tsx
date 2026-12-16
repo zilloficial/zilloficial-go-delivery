@@ -57,19 +57,19 @@ export function AdminRelease() {
         build_id: BUILD_ID,
       });
       setState(r.release);
-      setMsg({ tone: 'green', text: `Atualizado! Versão ${r.release.published_version} publicada para os usuários.` });
+      setMsg({ tone: 'green', text: `Publicado! Versão ${r.release.published_version} liberada — agora lojistas e motoboys veem o botão Atualizar.` });
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(false);
   };
 
   return (
-    <AdminPage title="Versão do aplicativo" subtitle="Confira as modificações e, quando estiver tudo certo, clique em atualizar.">
+    <AdminPage title="Versão do aplicativo" subtitle="A atualização só aparece para lojistas e motoboys depois que você publicar aqui.">
       {!state && !msg ? <Skeleton className="h-48 max-w-3xl" /> : (
         <div className="max-w-3xl space-y-4">
           {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
           <div className="card space-y-4 p-5">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-bold">Versão dos usuários</h2>
+              <h2 className="font-bold">Versão liberada para todos</h2>
               <Badge tone="green">v{state?.published_version ?? '—'}</Badge>
             </div>
             <p className="text-xs text-brand-muted">
@@ -94,18 +94,19 @@ export function AdminRelease() {
                     <li>Imagens de abertura por dispositivo e instalação nas boas-vindas.</li>
                   </ul>
                 </div>}
+                <p className="text-sm font-semibold">Nova versão aguardando sua publicação</p>
                 <Button size="lg" block loading={busy} disabled={busy} onClick={update}>
-                  <RefreshCw className="h-5 w-5" />Atualizar
+                  <RefreshCw className="h-5 w-5" />Publicar atualização para todos
                 </Button>
                 <p className="text-xs text-brand-muted">
                   {(state.pending_count ?? 1) > 1
-                    ? `Há ${state.pending_count} atualizações disponíveis. `
-                    : 'Há uma atualização disponível. '}
-                  Um clique publica e avisa lojistas e motoboys para atualizarem.
+                    ? `Há ${state.pending_count} atualizações aguardando. `
+                    : 'Há uma atualização aguardando. '}
+                  Enquanto você não publicar, nenhum lojista ou motoboy vê botão ou aviso de atualizar. Publicou, aí sim aparece o botão Atualizar para eles.
                 </p>
               </>
             ) : (
-              <p className="text-xs text-brand-muted">Nenhuma atualização disponível no momento.</p>
+              <p className="text-xs text-brand-muted">Nenhuma versão nova aguardando publicação. Todos estão na versão liberada.</p>
             )}
             {info?.is_superadmin && state?.previous_version && <div className="space-y-2 border-t pt-4">
               <Button variant="outline" block disabled={busy} onClick={rollback}>Voltar à versão anterior · v{state.previous_version}</Button>
