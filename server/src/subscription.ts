@@ -783,6 +783,7 @@ export function subscriptionCheckoutCustomer(prepared: PreparedSubscriptionPayme
     name: prepared.courier.full_name,
     email: prepared.courier.email,
     phone: prepared.courier.phone,
+    tax_id: prepared.courier.cpf,
   };
 }
 

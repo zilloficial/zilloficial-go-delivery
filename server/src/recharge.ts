@@ -191,7 +191,7 @@ export interface PreparedRecharge {
   method: 'pix' | 'credit_card';
   /** Quem cobra: InfinitePay (produção) ou modo de teste local. */
   provider: 'infinitepay' | 'test' | string;
-  merchant: { trade_name: string; cnpj: string | null; business_phone: string | null; asaas_customer_id: string | null };
+  merchant: { trade_name: string; legal_name?: string | null; cnpj: string | null; business_phone: string | null; asaas_customer_id: string | null };
   profile: { full_name: string; cpf: string | null; email: string | null; phone: string | null };
   existing?: Record<string, unknown>;
 }
@@ -205,8 +205,8 @@ export async function prepareRecharge(
   input: { package_id?: string; amount_cents?: number; credits_cents?: number; coupon_code?: string },
   opts: { idempotencyKey?: string | null } = {},
 ): Promise<PreparedRecharge> {
-  const merchant = await one<{ trade_name: string; cnpj: string | null; business_phone: string | null; asaas_customer_id: string | null }>(db,
-    'select trade_name, cnpj, business_phone, asaas_customer_id from public.merchants where id = $1', [merchantId]);
+  const merchant = await one<{ trade_name: string; legal_name: string | null; cnpj: string | null; business_phone: string | null; asaas_customer_id: string | null }>(db,
+    'select trade_name, legal_name, cnpj, business_phone, asaas_customer_id from public.merchants where id = $1', [merchantId]);
   if (!merchant) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
   const profile = await one<{ full_name: string; cpf: string | null; email: string | null; phone: string | null }>(db,
     'select full_name, cpf, email, phone from public.profiles where id = $1', [merchantId]);
@@ -276,10 +276,16 @@ export interface RechargeCharge {
 
 /** Comprador da recarga = responsável da loja (código vai para ele). */
 export function rechargeCheckoutCustomer(prepared: PreparedRecharge) {
+  // Documento cadastrado: CNPJ da loja quando existe (nome = razão
+  // social/fantasia), senão o CPF do responsável. Sem cadastro, vazio.
+  const hasCnpj = Boolean(prepared.merchant.cnpj?.replace(/\D/g, ''));
   return {
-    name: prepared.profile.full_name || prepared.merchant.trade_name,
+    name: hasCnpj
+      ? (prepared.merchant.legal_name || prepared.merchant.trade_name)
+      : (prepared.profile.full_name || prepared.merchant.trade_name),
     email: prepared.profile.email,
     phone: prepared.profile.phone ?? prepared.merchant.business_phone,
+    tax_id: prepared.merchant.cnpj ?? prepared.profile.cpf,
   };
 }
 

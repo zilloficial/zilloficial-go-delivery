@@ -13,7 +13,7 @@ delete process.env.GO_TEST_PAYMENTS;
 
 const {
   createInfinitePayLink, derivePublicBaseUrl, infinitepayWebhookUrl,
-  maskHandle, normalizePhoneE164, validatePaymentCheck,
+  maskHandle, normalizePhoneE164, normalizeTaxId, validatePaymentCheck,
 } = await import('../dist/infinitepay.js');
 const { confirmInfinitePayPayment } = await import('../dist/infinitepay-payments.js');
 const { assertCanCharge } = await import('../dist/monetization.js');
@@ -375,12 +375,18 @@ test('telefone do comprador normaliza para E.164 (+55)', () => {
 
 test('customer das duas cobranças é quem paga, nunca a titular/Admin', async () => {
   const recarga = rechargeCheckoutCustomer({
-    merchant: { trade_name: 'Loja Teste', business_phone: '6633330000' },
-    profile: { full_name: 'Responsável Teste', email: 'loja@exemplo.com', phone: '(66) 99999-0000' },
+    merchant: { trade_name: 'Loja Teste', legal_name: 'Loja Teste LTDA', cnpj: '11222333000181', business_phone: '6633330000' },
+    profile: { full_name: 'Responsável Teste', cpf: '52998224725', email: 'loja@exemplo.com', phone: '(66) 99999-0000' },
   });
   assert.deepEqual(recarga, {
-    name: 'Responsável Teste', email: 'loja@exemplo.com', phone: '(66) 99999-0000',
+    name: 'Loja Teste LTDA', email: 'loja@exemplo.com', phone: '(66) 99999-0000',
+    tax_id: '11222333000181',
   });
+  // Sem CNPJ, puxa o CPF cadastrado do responsável.
+  assert.equal(rechargeCheckoutCustomer({
+    merchant: { trade_name: 'Loja Teste', legal_name: null, cnpj: null, business_phone: null },
+    profile: { full_name: 'Responsável Teste', cpf: '52998224725', email: null, phone: null },
+  }).tax_id, '52998224725');
   // Sem telefone do responsável, cai para o telefone da loja.
   assert.equal(rechargeCheckoutCustomer({
     merchant: { trade_name: 'Loja Teste', business_phone: '6633330000' },
@@ -388,10 +394,11 @@ test('customer das duas cobranças é quem paga, nunca a titular/Admin', async (
   }).phone, '6633330000');
 
   const mensalidade = subscriptionCheckoutCustomer({
-    courier: { full_name: 'Motoboy Teste', email: 'moto@exemplo.com', phone: '66988887777' },
+    courier: { full_name: 'Motoboy Teste', cpf: '52998224725', email: 'moto@exemplo.com', phone: '66988887777' },
   });
   assert.deepEqual(mensalidade, {
     name: 'Motoboy Teste', email: 'moto@exemplo.com', phone: '66988887777',
+    tax_id: '52998224725',
   });
 
   // Payload final dos dois links leva o telefone E.164 do pagador.
@@ -406,6 +413,7 @@ test('customer das duas cobranças é quem paga, nunca a titular/Admin', async (
     });
     assert.match(calls[0].body.customer.phone_number, /^\+55669\d{8}$/);
     assert.equal(calls[0].body.customer.email, customer.email);
+    assert.equal(calls[0].body.customer.tax_id, customer.tax_id);
   }
 });
 
@@ -425,4 +433,37 @@ test('telefone inválido/ausente não quebra a cobrança', async () => {
     assert.equal(link.checkout_url, 'https://checkout.infinitepay.io/abc');
     assert.equal(calls[0].body.customer?.phone_number, undefined);
   }
+});
+
+test('tax_id: CPF/CNPJ cadastrado só dígitos; ausente/inválido não inventa', async () => {
+  assert.equal(normalizeTaxId('529.982.247-25'), '52998224725');
+  assert.equal(normalizeTaxId('11.222.333/0001-81'), '11222333000181');
+  assert.equal(normalizeTaxId('11111111111'), undefined);
+  assert.equal(normalizeTaxId('123'), undefined);
+  assert.equal(normalizeTaxId(null), undefined);
+  // Sem documento cadastrado, customer vai sem tax_id.
+  const calls = mockFetch(() => ({ data: { url: 'https://checkout.infinitepay.io/abc' } }));
+  await createInfinitePayLink({
+    orderNsu: 'x', amountCents: 10000, description: 'd',
+    redirectUrl: 'https://a.exemplo.com', webhookUrl: infinitepayWebhookUrl(),
+    customer: { name: 'Sem Doc', email: 'a@exemplo.com', phone: '66999990000', tax_id: null },
+  });
+  assert.equal(calls[0].body.customer.tax_id, undefined);
+});
+
+test('provedor recusa tax_id: tenta de novo sem documento, cobrança não quebra', async () => {
+  let n = 0;
+  const calls = mockFetch(() => (++n === 1
+    ? { status: 400, data: { message: 'campo desconhecido' } }
+    : { data: { url: 'https://checkout.infinitepay.io/sem-doc' } }));
+  const link = await createInfinitePayLink({
+    orderNsu: 'x', amountCents: 10000, description: 'd',
+    redirectUrl: 'https://a.exemplo.com', webhookUrl: infinitepayWebhookUrl(),
+    customer: { name: 'Com Doc', email: 'a@exemplo.com', phone: '66999990000', tax_id: '52998224725' },
+  });
+  assert.equal(link.checkout_url, 'https://checkout.infinitepay.io/sem-doc');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.customer.tax_id, '52998224725');
+  assert.equal(calls[1].body.customer.tax_id, undefined);
+  assert.equal(calls[1].body.customer.phone_number, '+5566999990000');
 });

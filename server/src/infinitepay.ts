@@ -36,6 +36,8 @@ export interface InfinitePayCustomer {
   name?: string | null;
   email?: string | null;
   phone?: string | null;
+  /** CPF (11) ou CNPJ (14) cadastrado de quem paga, só dígitos. */
+  tax_id?: string | null;
 }
 
 /**
@@ -58,13 +60,30 @@ export function normalizePhoneE164(phone: string | null | undefined): string | u
   return undefined;
 }
 
-function customerPayload(customer?: InfinitePayCustomer): Record<string, string> | undefined {
+/**
+ * CPF/CNPJ cadastrado, só dígitos (11 ou 14). A doc oficial do Checkout
+ * Integrado lista customer como name/email/phone_number; o campo de
+ * documento do checkout é opcional e o tax_id vai para pré-preenchê-lo.
+ * Ausente/inválido -> undefined: nunca inventa documento.
+ */
+export function normalizeTaxId(taxId: string | null | undefined): string | undefined {
+  const digits = (taxId ?? '').replace(/\D/g, '');
+  if (digits.length !== 11 && digits.length !== 14) return undefined;
+  if (/^(\d)\1+$/.test(digits)) return undefined;
+  return digits;
+}
+
+function customerPayload(
+  customer?: InfinitePayCustomer, includeTaxId = true,
+): Record<string, string> | undefined {
   if (!customer) return undefined;
   const out: Record<string, string> = {};
   if (customer.name?.trim()) out.name = customer.name.trim().slice(0, 120);
   if (customer.email?.includes('@')) out.email = customer.email.trim().slice(0, 160);
   const phone = normalizePhoneE164(customer.phone);
   if (phone) out.phone_number = phone;
+  const taxId = includeTaxId ? normalizeTaxId(customer.tax_id) : undefined;
+  if (taxId) out.tax_id = taxId;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -147,8 +166,7 @@ export async function createInfinitePayLink(input: CreateLinkInput): Promise<Cre
     throw new ApiError(400, 'invalid_amount', 'Valor da cobrança inválido.');
   }
   const expiresAt = input.expiresAt ?? new Date(Date.now() + 3600_000);
-  const customer = customerPayload(input.customer);
-  const { status, data } = await infinitepayRequest('/links', {
+  const requestLink = (customer?: Record<string, string>) => infinitepayRequest('/links', {
     handle: infinitepayHandle(),
     items: [{ description: input.description, price: input.amountCents, quantity: 1 }],
     order_nsu: input.orderNsu,
@@ -163,6 +181,13 @@ export async function createInfinitePayLink(input: CreateLinkInput): Promise<Cre
       assured_installments: 0,
     },
   });
+  let { status, data } = await requestLink(customerPayload(input.customer));
+  // tax_id não é campo documentado: se o provedor recusar a requisição
+  // (4xx, nenhum link criado), tenta de novo sem o documento para a
+  // cobrança nunca quebrar por causa do pré-preenchimento.
+  if (status >= 400 && status < 500 && normalizeTaxId(input.customer?.tax_id)) {
+    ({ status, data } = await requestLink(customerPayload(input.customer, false)));
+  }
   if (status < 200 || status >= 300) throw providerError(status, data);
   // Doc: campo `url`. Aceita checkout_url/link defensivamente.
   const url = [data.url, data.checkout_url, data.link]
