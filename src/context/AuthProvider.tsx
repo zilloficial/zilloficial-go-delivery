@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  apiGet, apiPost, clearTokens, hasSession, isConfigured, onAuthChange, setTokens, type TokenPair,
+  apiGet, apiPost, clearTokens, getRefreshToken, hasSession, isConfigured, onAuthChange, setTokens, type TokenPair,
 } from '@/lib/api';
 
 export type Role = 'merchant' | 'courier' | 'admin';
@@ -78,7 +78,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    try { await apiPost('/auth/logout'); } catch { /* sair localmente mesmo se o servidor falhar */ }
+    // Sair é a única forma de deslogar: revoga o refresh no servidor
+    // (antes o token nem era enviado e a sessão seguia viva lá) e
+    // limpa o aparelho. auth:false para um 401 não disparar refresh.
+    try {
+      await apiPost('/auth/logout', { refresh_token: getRefreshToken() ?? undefined }, { auth: false });
+    } catch { /* sair localmente mesmo se o servidor falhar */ }
     clearTokens();
     setSession(null);
     setProfile(null);

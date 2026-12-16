@@ -58,7 +58,13 @@ function verifyJwt(token: string): Record<string, unknown> | null {
 // ------------------------------------------------- refresh/reset (hash SHA-256)
 export const sha256Hex = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const newOpaqueToken = () => crypto.randomBytes(32).toString('hex');
-const REFRESH_TTL_DAYS = 30;
+// Sessão persistente (decisão do dono): o usuário só desloga se tocar em
+// Sair. Refresh de 365 dias com rotação deslizante — cada uso (abrir o app
+// com access vencido, 401 transparente) emite um novo de 365 dias, então na
+// prática a sessão não expira por inatividade. Derrubam a sessão apenas:
+// Sair (revoga), troca de senha (session_version + revogação), conta
+// bloqueada/desativada e reuso de refresh revogado (proteção anti-roubo).
+export const REFRESH_TTL_DAYS = 365;
 
 export interface TokenPair {
   access_token: string;

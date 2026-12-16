@@ -61,6 +61,30 @@ describe('cliente da API própria', () => {
     expect(api.hasSession()).toBe(false);
   });
 
+  it('sessão persistente: rede fora no refresh NÃO desloga', async () => {
+    const api = await loadApi();
+    api.setTokens({ access_token: 'velho', refresh_token: 'ref-1' });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/refresh')) throw new TypeError('Failed to fetch');
+      return jsonResponse({ error: 'not_authenticated' }, 401);
+    }));
+    await expect(api.apiGet('/me')).rejects.toMatchObject({ status: 401 });
+    expect(api.hasSession()).toBe(true);
+    expect(api.getRefreshToken()).toBe('ref-1');
+  });
+
+  it('sessão persistente: 502 de deploy no refresh NÃO desloga', async () => {
+    const api = await loadApi();
+    api.setTokens({ access_token: 'velho', refresh_token: 'ref-1' });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/refresh')) return jsonResponse({ error: 'bad_gateway' }, 502);
+      return jsonResponse({ error: 'not_authenticated' }, 401);
+    }));
+    await expect(api.apiGet('/me')).rejects.toMatchObject({ status: 401 });
+    expect(api.hasSession()).toBe(true);
+    expect(api.getRefreshToken()).toBe('ref-1');
+  });
+
   it('erro da API vira ApiError {code,message,status}', async () => {
     const api = await loadApi();
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'already_taken', message: 'Outro entregador aceitou primeiro.' }, 409)));

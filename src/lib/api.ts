@@ -84,15 +84,22 @@ export function refreshTokens(): Promise<boolean> {
         method: 'POST',
         headers: { ...deviceHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token }),
+        signal: AbortSignal.timeout(25_000),
       });
-      if (!res.ok) throw new Error('refresh recusado');
+      if (!res.ok) {
+        // Sessão persistente: só uma recusa definitiva do servidor
+        // (401/403 — refresh revogado, conta bloqueada, senha trocada)
+        // desloga. Rede fora, 502 de deploy ou 5xx NÃO apagam os tokens:
+        // a próxima tentativa renova e o usuário nem percebe.
+        if (res.status === 401 || res.status === 403) clearTokens();
+        return false;
+      }
       const data = (await res.json()) as Partial<TokenPair>;
-      if (!data.access_token) throw new Error('refresh sem access_token');
+      if (!data.access_token) return false; // resposta estranha: mantém a sessão
       setTokens({ access_token: data.access_token, refresh_token: data.refresh_token ?? refresh_token });
       return true;
     } catch {
-      clearTokens();
-      return false;
+      return false; // sem rede: mantém os tokens, tenta de novo depois
     } finally {
       refreshPromise = null;
     }
