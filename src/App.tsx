@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
 import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole } from '@/components/layout';
 import { MapsProvider } from '@/components/map/MapView';
@@ -7,7 +7,7 @@ import { UpdateToast } from '@/components/UpdateToast';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PushPromptOnce } from '@/components/PushPrompt';
 import { CourierTrackingMount } from '@/components/CourierTrackingMount';
-import { isConfigured } from '@/lib/api';
+import { apiPost, isConfigured } from '@/lib/api';
 import { applyRouteMeta } from '@/lib/seo';
 import Landing from '@/pages/public/Landing';
 import { Privacy, Terms } from '@/pages/public/Legal';
@@ -63,8 +63,19 @@ const RequireSuperAdmin = lazyRetry(() => import('@/pages/admin/AdminLayout').th
 const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade'];
 
 function AppRoutes() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
   useEffect(() => { applyRouteMeta(pathname); }, [pathname]);
+  // Veio do toque num push (?notif=<id>): marca como lida e limpa o parâmetro.
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const notif = params.get('notif');
+    if (!notif) return;
+    apiPost('/notifications/read-all', { ids: [notif] }).catch(() => undefined);
+    params.delete('notif');
+    const rest = params.toString();
+    navigate(pathname + (rest ? `?${rest}` : ''), { replace: true });
+  }, [search, pathname, navigate]);
   if (!isConfigured && !PUBLIC_WITHOUT_BACKEND.includes(pathname)) return <ConfigMissing />;
   return (
     <>

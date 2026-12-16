@@ -76,14 +76,23 @@ async function ensureConfigured(): Promise<boolean> {
   return (await vapidPublicKey()) !== null;
 }
 
-/** Tela certa ao tocar na notificação, conforme o papel de quem recebe. */
+/** Tela certa ao tocar na notificação, conforme o papel de quem recebe.
+ *  Espelhado no front em notificationLink (src/lib/notificationLink.ts). */
 export function pushUrl(type: string, role: string | null, data: unknown): string {
   const deliveryId = (data as { delivery_id?: string } | null)?.delivery_id;
   if (type === 'new_offer') return '/entregador';
-  if (type.startsWith('delivery_') && deliveryId) {
+  if (type.startsWith('delivery_')) {
+    if (!deliveryId) return role === 'courier' ? '/entregador/entregas' : '/lojista/entregas';
     return role === 'courier' ? `/entregador/entrega/${deliveryId}` : `/lojista/entregas/${deliveryId}`;
   }
-  if (type === 'payout_done') return '/entregador/ganhos';
+  // Mensalidade vencida/vencendo/cobrança/nível: direto em regularizar.
+  if (type.startsWith('subscription_')) return '/entregador/assinatura';
+  if (type === 'payout_done' || type === 'payout_closed' || type === 'challenge_completed') {
+    return '/entregador/ganhos';
+  }
+  if (type === 'recharge_confirmed') return '/lojista/financeiro';
+  if (type === 'account_update') return role === 'courier' ? '/entregador/perfil' : '/lojista/perfil';
+  if (type === 'broadcast') return role === 'courier' ? '/entregador/notificacoes' : '/lojista/notificacoes';
   if (role === 'courier') return '/entregador';
   if (role === 'merchant') return '/lojista';
   return '/app';

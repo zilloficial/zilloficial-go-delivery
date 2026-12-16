@@ -1,0 +1,24 @@
+/** Destino ao tocar numa notificação: abre direto no ponto mencionado.
+ *  Espelhado no servidor em pushUrl (server/src/push.ts) para o push. */
+export function notificationLink(
+  type: string,
+  role: string | null | undefined,
+  data: Record<string, unknown> | null | undefined,
+): string | null {
+  const deliveryId = typeof data?.delivery_id === 'string' ? data.delivery_id : null;
+  if (type === 'new_offer') return '/entregador';
+  if (type.startsWith('delivery_')) {
+    if (!deliveryId) return role === 'courier' ? '/entregador/entregas' : '/lojista/entregas';
+    return role === 'courier' ? `/entregador/entrega/${deliveryId}` : `/lojista/entregas/${deliveryId}`;
+  }
+  // Mensalidade/assinatura (vencida, vencendo, cobrança, nível Grátis/Pro):
+  // direto na tela de regularizar.
+  if (type.startsWith('subscription_')) return '/entregador/assinatura';
+  if (type === 'payout_done' || type === 'payout_closed' || type === 'challenge_completed') {
+    return '/entregador/ganhos';
+  }
+  if (type === 'recharge_confirmed') return '/lojista/financeiro';
+  if (type === 'account_update') return role === 'courier' ? '/entregador/perfil' : '/lojista/perfil';
+  if (type === 'broadcast') return null; // aviso: ler na central já é o destino
+  return role === 'courier' ? '/entregador' : role === 'merchant' ? '/lojista' : null;
+}

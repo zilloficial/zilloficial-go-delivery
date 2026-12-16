@@ -37,5 +37,11 @@ export function useNotifications(onNew?: (n: AppNotification) => void) {
     setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString() })));
   };
 
-  return { items, loading, unread: items.filter((n) => !n.read_at).length, markAllRead, reload: load };
+  /** Tocou numa notificação: marca como lida na hora (otimista + servidor). */
+  const markRead = useCallback((id: string) => {
+    setItems((prev) => prev.map((n) => (n.id === id && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n)));
+    apiPost('/notifications/read-all', { ids: [id] }).catch(() => undefined);
+  }, []);
+
+  return { items, loading, unread: items.filter((n) => !n.read_at).length, markAllRead, markRead, reload: load };
 }
