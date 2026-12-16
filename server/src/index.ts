@@ -22,6 +22,7 @@ import { monetizationRoutes } from './routes/monetization';
 import { publicRoutes } from './routes/public';
 import { releaseRoutes } from './routes/releases';
 import { supportRoutes } from './routes/support';
+import { aiRoutes } from './routes/ai';
 import { webhookRoutes } from './routes/webhooks';
 import { startWorkers } from './workers';
 
@@ -97,6 +98,7 @@ async function main(): Promise<void> {
   communityRoutes(app);
   releaseRoutes(app);
   supportRoutes(app);
+  aiRoutes(app);
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await runMigrations((m) => app.log.info(m));

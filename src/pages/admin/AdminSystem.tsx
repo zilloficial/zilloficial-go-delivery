@@ -139,6 +139,70 @@ function CallSoundCard() {
   );
 }
 
+// Controles de gasto com IA: desligada por padrão, sem provedor real ligado.
+// Pausar/reativar e tetos são só do superadmin (servidor confere).
+interface AiInfo {
+  provider_configured: boolean;
+  controls: { enabled: boolean; paused: boolean; daily_budget_cents: number; monthly_budget_cents: number; user_daily_calls: number; per_minute: number };
+  suggested: { daily_budget_cents: number; monthly_budget_cents: number };
+  spent_today_cents: number; spent_month_cents: number;
+  alerts: { period: string; threshold: number; status: string }[];
+}
+function AiControlsCard() {
+  const [info, setInfo] = useState<AiInfo | null>(null);
+  const [daily, setDaily] = useState('');
+  const [monthly, setMonthly] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const load = useCallback(() => {
+    apiGet<AiInfo>('/admin/ai').then((r) => {
+      setInfo(r);
+      setDaily(String(r.controls.daily_budget_cents / 100));
+      setMonthly(String(r.controls.monthly_budget_cents / 100));
+    }).catch(() => undefined);
+  }, []);
+  useEffect(load, [load]);
+  const save = async (body: Record<string, unknown>, ok: string) => {
+    setBusy(true); setMsg(null);
+    try { await apiPut('/admin/ai/settings', body); setMsg({ tone: 'green', text: ok }); load(); }
+    catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+  if (!info) return null;
+  const paused = info.controls.paused || !info.controls.enabled;
+  return (
+    <div className="card mt-4 max-w-4xl p-4">
+      <p className="font-display text-base font-extrabold">IA — controle de gastos</p>
+      <p className="mt-1 text-sm text-brand-muted">
+        Estado: <b>{paused ? 'desligada/pausada' : 'ligada'}</b>
+        {' '}· provedor: <b>{info.provider_configured ? 'simulado (dev/teste)' : 'nenhum ligado'}</b>
+        {' '}· gasto hoje <b>{brl(info.spent_today_cents)}</b> · no mês <b>{brl(info.spent_month_cents)}</b>
+        {' '}(BRL, America/Cuiaba). Sem orçamento configurado, toda chamada é bloqueada.
+        Sugerido para começar: {brl(info.suggested.daily_budget_cents)}/dia e {brl(info.suggested.monthly_budget_cents)}/mês — sugestão não é o valor configurado.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Teto por dia (R$)"><Input inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value.replace(/[^0-9.,]/g, ''))} /></Field>
+        <Field label="Teto por mês (R$)"><Input inputMode="decimal" value={monthly} onChange={(e) => setMonthly(e.target.value.replace(/[^0-9.,]/g, ''))} /></Field>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="outline" loading={busy} onClick={() => save({
+          daily_budget_cents: Math.round(Number(daily.replace(',', '.')) * 100) || 0,
+          monthly_budget_cents: Math.round(Number(monthly.replace(',', '.')) * 100) || 0,
+        }, 'Tetos salvos.')}>Salvar tetos</Button>
+        {paused
+          ? <Button loading={busy} onClick={() => save({ enabled: true, paused: false }, 'IA reativada (ainda sem provedor real ligado).')}>Reativar IA</Button>
+          : <Button variant="outline" loading={busy} onClick={() => save({ paused: true }, 'IA pausada. Nenhuma chamada chega ao provedor.')}>Pausar IA agora</Button>}
+      </div>
+      {info.alerts.length > 0 && (
+        <p className="mt-2 text-xs text-brand-muted">
+          Alertas recentes: {info.alerts.map((a) => `${a.threshold}% (${a.status})`).join(' · ')}
+        </p>
+      )}
+      {msg && <div className="mt-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+    </div>
+  );
+}
+
 export function AdminSettings() {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
@@ -161,6 +225,7 @@ export function AdminSettings() {
       </div>
       {msg && <div className="mt-3 max-w-4xl"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
       <CallSoundCard />
+      <AiControlsCard />
     </AdminPage>
   );
 }

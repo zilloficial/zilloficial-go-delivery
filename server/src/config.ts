@@ -73,6 +73,10 @@ export const config = {
   publicAppUrl: (env('PUBLIC_APP_URL') ?? 'https://godelivery.shardweb.app').replace(/\/$/, ''),
   superadminEmail: env('SUPERADMIN_EMAIL') ?? '',
   superadminSetupCode: optionalSecret('SUPERADMIN_SETUP_CODE'),
+  // IA: desligada por padrão. AI_PROVIDER=simulated só em dev/teste;
+  // provedor real futuro usa chave só aqui no servidor, nunca no front.
+  aiProvider: env('AI_PROVIDER') ?? '',
+  aiServiceToken: optionalSecret('AI_SERVICE_TOKEN'),
 };
 
 export function asaasEnvironment(): 'sandbox' | 'production' {
