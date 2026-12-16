@@ -9,6 +9,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { missingConfig } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Logo, Mascot } from './brand';
+import goSimbolo from '@/assets/go-simbolo.png';
 import { Button, Spinner } from './ui';
 
 export function FullScreenLoader() {
@@ -305,7 +306,13 @@ export function MerchantShell() {
       <aside className={cn('fixed inset-y-0 left-0 z-30 hidden flex-col bg-brand-black text-white transition-[width] duration-200 md:flex',
         collapsed ? 'w-20 items-center px-2 py-5' : 'w-60 p-5')}>
         {collapsed ? (
-          <div className="flex flex-col items-center gap-3">{toggle}</div>
+          <div className="flex flex-col items-center gap-3">
+            <Link to="/lojista" aria-label="GO Delivery — início" title="GO Delivery — início"
+              className="grid h-11 w-11 place-items-center rounded-xl transition hover:bg-white/10">
+              <img src={goSimbolo} alt="" className="h-11 w-auto" draggable={false} />
+            </Link>
+            {toggle}
+          </div>
         ) : (
           <>
             <div className="flex items-center justify-between gap-2"><Logo dark size={32} />{toggle}</div>
