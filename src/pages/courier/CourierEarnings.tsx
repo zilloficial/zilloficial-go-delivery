@@ -128,6 +128,9 @@ export default function CourierEarnings() {
       if (res.woovi) setWoovi(res.woovi);
       if (res.saque_status === 'erro') {
         // Recusa do gateway aparece com o motivo — nunca como sucesso.
+        // Fecha a confirmação: o saldo já voltou (view atualizada) e
+        // o painel de confirmar mostraria valores velhos/negativos.
+        setConfirmingWithdraw(false);
         setWithdrawMsg({
           tone: 'red',
           text: `O saque foi recusado pelo gateway de pagamento${res.saque_erro ? `: ${res.saque_erro}` : ''}. Seu saldo continua na carteira e a equipe GO confere no painel.`,
@@ -346,7 +349,7 @@ export default function CourierEarnings() {
                   </p>
                   {woovi.saque_status && (
                     <p className="mt-2 text-sm text-white/70">
-                      Último saque: <b>{woovi.saque_status}</b>
+                      Último saque: <b>{woovi.saque_status === 'erro' ? 'recusado' : woovi.saque_status}</b>
                       {woovi.saque_amount_cents != null ? <> de {money(woovi.saque_amount_cents)}</> : null}
                     </p>
                   )}
@@ -406,7 +409,7 @@ export default function CourierEarnings() {
                             </b>
                           </p>
                           <p className="text-white/60">
-                            Restam {money(woovi.disponivel_cents - bruto)} de saldo.
+                            Restam {money(Math.max(0, woovi.disponivel_cents - bruto))} de saldo.
                             O GO Delivery não cobra comissão por corrida; sua mensalidade
                             é fixa e a taxa do gateway só desconta no saque.
                           </p>

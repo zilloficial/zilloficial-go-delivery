@@ -1127,6 +1127,69 @@ export async function allocateWooviCredits(
   return amountCents - remaining;
 }
 
+/**
+ * Devolve os créditos alocados a um saque do motoboy recusado pelo
+ * gateway: o dinheiro continua na subconta, então o saldo volta a
+ * ser sacável (nada de saldo zerado com o valor preso num saque em
+ * erro). Pressupõe transação. O retry do Admin re-aloca antes de
+ * chamar o gateway (ensureWithdrawalAllocation).
+ */
+export async function releaseWithdrawalAllocations(
+  db: Db, withdrawalId: string,
+): Promise<number> {
+  const allocations = await query<{ delivery_id: string; amount_cents: number }>(db,
+    `select delivery_id, amount_cents from public.woovi_withdrawal_allocations
+      where withdrawal_id = $1 for update`,
+    [withdrawalId]).catch(() => []);
+  let released = 0;
+  for (const alloc of allocations) {
+    released += Number(alloc.amount_cents);
+    await query(db,
+      `update public.woovi_delivery_credits
+          set amount_cents = amount_cents + $2, status = 'creditado',
+              withdrawal_id = case when withdrawal_id = $3::uuid then null
+                                   else withdrawal_id end,
+              updated_at = now()
+        where delivery_id = $1`,
+      [alloc.delivery_id, Number(alloc.amount_cents), withdrawalId]);
+  }
+  if (allocations.length) {
+    await query(db,
+      'delete from public.woovi_withdrawal_allocations where withdrawal_id = $1',
+      [withdrawalId]);
+  }
+  return released;
+}
+
+/**
+ * Retry de saque em erro: garante a alocação antes de chamar o
+ * gateway, na mesma transação do claim. A recusa liberou os créditos
+ * (motoboy pode ter sacado por um saque novo); se o saldo livre não
+ * cobre o valor, devolve false e o retry NÃO chama o gateway —
+ * nunca paga duas vezes o mesmo valor. Alocação antiga ainda presa
+ * (erro anterior a esta correção) é reaproveitada.
+ */
+async function ensureWithdrawalAllocation(
+  db: Db, withdrawal: WithdrawalRow,
+): Promise<boolean> {
+  const amount = Number(withdrawal.amount_cents);
+  const existing = await one<{ total: number }>(db,
+    `select coalesce(sum(amount_cents), 0)::bigint as total
+       from public.woovi_withdrawal_allocations where withdrawal_id = $1`,
+    [withdrawal.id]).catch(() => null);
+  if (Number(existing?.total ?? 0) >= amount) return true;
+  if (Number(existing?.total ?? 0) > 0) {
+    await releaseWithdrawalAllocations(db, withdrawal.id);
+  }
+  const allocated = await allocateWooviCredits(
+    db, withdrawal.courier_id, amount, { withdrawalId: withdrawal.id });
+  if (allocated < amount) {
+    await releaseWithdrawalAllocations(db, withdrawal.id);
+    return false;
+  }
+  return true;
+}
+
 export interface CourierWithdrawResult {
   withdrawal_id: string;
   amount_cents: number;
@@ -1354,21 +1417,48 @@ export async function processWooviWithdrawals(
     [!!opts.force, opts.withdrawalId ?? null, limit]));
 
   for (const withdrawal of candidates) {
-    const claimed = await runTx((db) => one<{ attempts: number }>(db,
-      `update public.woovi_withdrawals
-          set status = 'processando', attempts = attempts + 1,
-              last_attempt_at = now(), updated_at = now()
-        where id = $1 and status in ('pendente', 'erro')
-        returning attempts`,
-      [withdrawal.id]));
+    const claimed = await runTx(async (db) => {
+      const claim = await one<{ attempts: number }>(db,
+        `update public.woovi_withdrawals
+            set status = 'processando', attempts = attempts + 1,
+                last_attempt_at = now(), updated_at = now()
+          where id = $1 and status in ('pendente', 'erro')
+          returning attempts`,
+        [withdrawal.id]);
+      if (!claim) return null;
+      // Retry do Admin de saque do motoboy em erro: a recusa liberou
+      // os créditos; re-aloca atomicamente aqui. Sem saldo livre
+      // (já sacou por outro saque) não chama o gateway de novo.
+      if (withdrawal.status === 'erro' && withdrawal.kind === 'courier'
+        && !await ensureWithdrawalAllocation(db, withdrawal)) {
+        await query(db,
+          `update public.woovi_withdrawals
+              set status = 'erro', next_attempt_at = null, updated_at = now(),
+                  last_error = 'Saldo já sacado ou insuficiente para repetir este saque; confira no painel.'
+            where id = $1`,
+          [withdrawal.id]);
+        return { attempts: claim.attempts, blocked: true };
+      }
+      return { attempts: claim.attempts, blocked: false };
+    });
     if (!claimed) continue;
     result.attempted += 1;
+    if (claimed.blocked) { result.errors += 1; continue; }
     const finish = (status: string, error: string | null, nextAttemptAt: Date | null) =>
-      runTx((db) => query(db,
-        `update public.woovi_withdrawals
-            set status = $2, last_error = $3, next_attempt_at = $4, updated_at = now()
-          where id = $1 and status = 'processando'`,
-        [withdrawal.id, status, error, nextAttemptAt?.toISOString() ?? null]));
+      runTx(async (db) => {
+        await query(db,
+          `update public.woovi_withdrawals
+              set status = $2, last_error = $3, next_attempt_at = $4, updated_at = now()
+            where id = $1 and status = 'processando'`,
+          [withdrawal.id, status, error, nextAttemptAt?.toISOString() ?? null]);
+        // Recusa definitiva do saque do motoboy: o dinheiro ficou na
+        // subconta, então os créditos voltam ao saldo sacável na
+        // mesma transação. Semanal mantém a alocação do ciclo (um
+        // valor, um caminho: retry ou fallback manual do Admin).
+        if (status === 'erro' && withdrawal.kind === 'courier') {
+          await releaseWithdrawalAllocations(db, withdrawal.id);
+        }
+      });
     const retryAt = () => new Date(Date.now() + wooviBackoffMs(claimed.attempts));
 
     if (withdrawal.sub_status !== 'ativa' || !withdrawal.pix_key) {
@@ -1445,6 +1535,11 @@ export async function handleWooviMovementFailed(
     `update public.woovi_withdrawals
         set status = 'erro', last_error = $2, updated_at = now() where id = $1`,
     [withdrawal.id, sanitizeWooviError(errorText)]);
+  // Falhou antes de pagar: créditos do saque do motoboy voltam ao
+  // saldo sacável (o caminho pago libera abaixo, com a baixa).
+  if (!wasPaid && withdrawal.kind === 'courier') {
+    await releaseWithdrawalAllocations(db, withdrawal.id);
+  }
   if (wasPaid) {
     const amount = Number(withdrawal.amount_cents);
     await query(db,

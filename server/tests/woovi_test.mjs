@@ -603,3 +603,74 @@ test('view do motoboy: sem saques de outros; erro do próprio saque visível', a
   assert.match(view.saque_erro, /Pagamento nao permitido/);
   assert.ok(!JSON.stringify(view).includes(CPF), 'CPF inteiro nunca exposto');
 });
+
+// ------------------------------------- recusa do gateway 2026-12-16
+const COURIER_WITHDRAWAL = {
+  id: WITHDRAWAL, kind: 'courier', payout_id: null, courier_id: COURIER,
+  amount_cents: 900, correlation_id: 'go-woovi-saque-motoboy-teste',
+  status: 'pendente', attempts: 0, pix_key: CPF, sub_status: 'ativa',
+};
+const recusaDb = (withdrawal, extra = []) => mockDb([
+  cfgRoute,
+  ['update public.woovi_withdrawals\n          set status = \'pendente\'', []],
+  ['insert into public.woovi_withdrawals', []],
+  ['from public.woovi_withdrawals w', [withdrawal]],
+  ['set status = \'processando\', attempts', [{ attempts: 1 }]],
+  ['select count(*)::int as n from public.woovi_withdrawals', [{ n: 1 }]],
+  ['select available_cents from public.wallets', [{ available_cents: 900 }]],
+  ...extra,
+]);
+
+test('recusa do gateway: créditos voltam ao saldo sacável', async () => {
+  mockFetch(() => ({
+    status: 400,
+    data: { error: 'Por questões de segurança fale com o suporte para realizar o pagamento' },
+  }));
+  const db = recusaDb(COURIER_WITHDRAWAL, [
+    ['select delivery_id, amount_cents from public.woovi_withdrawal_allocations',
+      [{ delivery_id: DELIVERY, amount_cents: 900 }]],
+  ]);
+  const result = await woovi.processWooviWithdrawals({}, runTxFor(db));
+  assert.equal(result.errors, 1);
+  const restore = updates(db, 'woovi_delivery_credits')
+    .find((c) => c.text.includes('amount_cents = amount_cents + $2'));
+  assert.ok(restore, 'crédito restaurado na recusa');
+  assert.equal(restore.params[1], 900);
+  assert.match(restore.text, /status = 'creditado'/);
+  assert.ok(db.calls.some((c) => c.text
+    .includes('delete from public.woovi_withdrawal_allocations')),
+  'alocação liberada');
+});
+
+test('retry do Admin: re-aloca e paga; sem saldo livre não chama o gateway', async () => {
+  // Saldo livre cobre: re-aloca atomicamente e o saque sai.
+  const calls = mockFetch(() => ({
+    data: { transaction: { status: 'CREATED', value: 800 } },
+  }));
+  const db = recusaDb({ ...COURIER_WITHDRAWAL, status: 'erro' }, [
+    ['coalesce(sum(amount_cents), 0)::bigint as total\n       from public.woovi_withdrawal_allocations', [{ total: 0 }]],
+    ['from public.woovi_delivery_credits\n      where courier_id = $1 and status = \'creditado\'',
+      [{ delivery_id: DELIVERY, amount_cents: 900 }]],
+  ]);
+  const ok = await woovi.processWooviWithdrawals({ force: true }, runTxFor(db));
+  assert.equal(ok.done, 1);
+  assert.ok(db.calls.some((c) => c.text
+    .includes('insert into public.woovi_withdrawal_allocations')),
+  'retry re-alocou antes de chamar o gateway');
+  assert.equal(calls.find((c) => c.url.includes('/withdraw')).body.value, 800);
+
+  // Motoboy já sacou por outro saque: retry bloqueia, gateway nem é chamado.
+  const calls2 = mockFetch(() => ({ data: {} }));
+  const db2 = recusaDb({ ...COURIER_WITHDRAWAL, status: 'erro' }, [
+    ['coalesce(sum(amount_cents), 0)::bigint as total\n       from public.woovi_withdrawal_allocations', [{ total: 0 }]],
+    ['from public.woovi_delivery_credits\n      where courier_id = $1 and status = \'creditado\'', []],
+  ]);
+  const blocked = await woovi.processWooviWithdrawals({ force: true }, runTxFor(db2));
+  assert.equal(blocked.done, 0);
+  assert.equal(blocked.errors, 1);
+  assert.equal(calls2.filter((c) => c.url.includes('/withdraw')).length, 0,
+    'nunca paga duas vezes o mesmo valor');
+  assert.ok(updates(db2, 'woovi_withdrawals')
+    .some((c) => String(c.params[0]) === WITHDRAWAL
+      && c.text.includes('Saldo já sacado ou insuficiente')));
+});
