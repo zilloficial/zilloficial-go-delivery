@@ -25,7 +25,9 @@
   .card { @apply rounded-3xl bg-white shadow-soft border border-black/[0.04]; }
   .label { @apply mb-1.5 block text-sm font-medium text-brand-black; }
   .input {
-    @apply h-12 w-full rounded-2xl border border-black/10 bg-brand-bg px-4 text-base outline-none md:text-[15px] transition
+    /* text-brand-black explícito: fundo é claro, mas em painel escuro
+       (Ganhos do motoboy) o texto herdava branco e sumia no campo. */
+    @apply h-12 w-full rounded-2xl border border-black/10 bg-brand-bg px-4 text-base text-brand-black outline-none md:text-[15px] transition
       placeholder:text-brand-muted/70 focus:border-brand-orange focus:bg-white focus:ring-4 focus:ring-brand-orange/15;
   }
   .text-gradient { @apply bg-go-gradient bg-clip-text text-transparent; }

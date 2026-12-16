@@ -19,6 +19,18 @@ describe('Ganhos sem overflow horizontal', () => {
   });
 });
 
+describe('campo de valor legível no painel escuro', () => {
+  // Print do dono (2026-12-16): "9,00" digitado no saque aparecia branco
+  // no fundo claro — .input não tinha cor de texto e herdava o branco
+  // da tela Ganhos. Vale também pro campo CPF do painel Pix.
+  it('.input fixa texto escuro sobre o fundo claro', () => {
+    const bloco = css.match(/\.input \{[^}]*\}/)?.[0] ?? '';
+    expect(bloco).toContain('bg-brand-bg');
+    expect(bloco).toContain('text-brand-black');
+    expect(bloco).toContain('placeholder:text-brand-muted/70');
+  });
+});
+
 describe('boot sem tela branca', () => {
   it('index.html tem splash e watchdog externo (CSP bloqueia script inline)', () => {
     expect(html).toContain('id="go-boot"');
