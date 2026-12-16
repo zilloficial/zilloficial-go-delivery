@@ -442,7 +442,7 @@ export function adminRoutes(app: FastifyInstance): void {
 
   app.get('/admin/merchants', admin, async (req) => ({
     merchants: await adminTx(req, 'merchants', (db) => query(db,
-      `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.what_sells, m.business_phone, m.logo_path, m.created_at,
+      `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.what_sells, m.cnae_primary, m.cnae_primary_desc, m.cnae_secondary, m.cnae_status, m.business_phone, m.logo_path, m.created_at,
          (select d.storage_path from public.merchant_documents d where d.merchant_id = m.id and d.doc_type = 'storefront') as storefront_path,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
            'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,

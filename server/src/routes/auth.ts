@@ -11,7 +11,7 @@ import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { digits, parseBody } from './helpers';
 import { isValidCpf } from '../cpf';
-import { isValidCNPJ } from './merchant';
+import { assertStoreCnae, isValidCNPJ, saveCnaeCheck } from './merchant';
 
 const SignupBody = z.object({
   email: z.string().email().max(254),
@@ -61,6 +61,9 @@ export function authRoutes(app: FastifyInstance): void {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
       }
     });
+    // Loja com CNAE principal de entregador: bloqueia na hora, antes de criar conta.
+    const cnae = b.metadata.role === 'merchant' && b.metadata.cnpj
+      ? await assertStoreCnae(b.metadata.cnpj) : null;
     const passwordHash = await hashPassword(b.password);
     const metadata = { ...b.metadata, user_agent: b.metadata.user_agent ?? req.headers['user-agent']?.slice(0, 300) };
     let result;
@@ -75,6 +78,7 @@ export function authRoutes(app: FastifyInstance): void {
         [email, passwordHash, config.requireEmailConfirmation],
       );
       await query(db, 'select public.provision_user($1, $2::jsonb)', [user!.id, JSON.stringify(metadata)]);
+      if (cnae) await saveCnaeCheck(db, user!.id, cnae);
       if (metadata.role === 'courier') await remember(db, req, user!.id);
       const role = metadata.role as Role;
       const tokens = config.requireEmailConfirmation

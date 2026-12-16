@@ -359,7 +359,7 @@ export function AdminCouriers() {
 interface MerchantRow {
   document_status:string; document_notes:string|null; document_revision:string;
   logo_path: string | null;
-  id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; what_sells: string | null; storefront_path: string | null; business_phone: string | null; created_at: string;
+  id: string; trade_name: string; legal_name: string | null; cnpj: string | null; segment: string | null; what_sells: string | null; cnae_primary: string | null; cnae_primary_desc: string | null; cnae_secondary: {code:string;description:string}[] | null; cnae_status: string | null; storefront_path: string | null; business_phone: string | null; created_at: string;
   profile: P; address: { street: string; number: string; district: string; city: string; state: string } | null;
   deliveries_done: number; deliveries_total_cents: number;
 }
@@ -377,6 +377,17 @@ function StorefrontHero({shop,onReplaced}:{shop:MerchantRow;onReplaced:()=>void}
     <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm"><span className="font-semibold">O que vende: </span>{shop.what_sells?.trim() ? shop.what_sells : 'não informado'}</p>
   </div>;
 }
+function fmtCnae(code:string){return code.length===7?`${code.slice(0,4)}-${code[4]}/${code.slice(5)}`:code;}
+function CnaeBlock({shop}:{shop:MerchantRow}){
+  if(!shop.cnae_primary&&!shop.cnae_status) return null;
+  return <div className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">
+    <p><span className="font-semibold">CNAE principal: </span>{shop.cnae_primary?`${fmtCnae(shop.cnae_primary)} — ${shop.cnae_primary_desc??''}`:'não consultado'}</p>
+    {!!shop.cnae_secondary?.length&&<p className="mt-1"><span className="font-semibold">Secundários: </span>{shop.cnae_secondary.map(c=>`${fmtCnae(c.code)} ${c.description}`).join(' · ')}</p>}
+    {shop.cnae_status==='flagged'&&<p className="mt-2 font-semibold text-red-600">Atenção: CNAE de entregas neste CNPJ — pela regra atual, loja assim não entra. Confira antes de aprovar.</p>}
+    {shop.cnae_status==='unknown'&&<p className="mt-2 font-semibold text-red-600">CNAE não conferido (consulta falhou) — confira o cartão CNPJ antes de aprovar.</p>}
+  </div>;
+}
+
 function ReviewShop({shop,done}:{shop:MerchantRow;done:()=>void}){
   const [docs,setDocs]=useState<{doc_type:string;storage_path:string;mime?:string|null;created_at?:string|null}[]>([]);
   const [notes,setNotes]=useState('');
@@ -517,6 +528,7 @@ export function AdminMerchants() {
             </div>
             <p className="mt-3 rounded-xl bg-brand-bg p-3 text-sm">{addr ? `${addr.street}, ${addr.number} - ${addr.district}, ${addr.city}/${addr.state}` : 'Sem endereço de coleta'}</p>
             <StorefrontHero shop={sel} onReplaced={load} />
+            <CnaeBlock shop={sel} />
             <h3 className="mb-2 mt-5 font-bold">Fotos e documentos enviados</h3>
             <div className="grid grid-cols-2 gap-3">
               {sel.logo_path

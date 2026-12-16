@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
-import { one, query, tx } from '../db';
+import { one, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
 import { sanitizePath } from '../uploads';
 import { digits, pagination, parseBody } from './helpers';
+import { checkCnpjCnae, CNAE_BLOCK_MESSAGE, type CnaeCheck } from '../cnae';
 
 export function isValidCNPJ(v: string): boolean {
   const c = digits(v);
@@ -18,6 +19,21 @@ export function isValidCNPJ(v: string): boolean {
   return calc(12) === Number(c[12]) && calc(13) === Number(c[13]);
 }
 
+// CNAE de entregador não cadastra loja: bloqueia na hora se qualquer CNAE
+// (principal ou secundário) for de entrega/transporte. Consulta falhou ->
+// 'unknown', Admin confere.
+export async function assertStoreCnae(cnpj: string): Promise<CnaeCheck> {
+  const check = await checkCnpjCnae(cnpj);
+  if (check.blocked) throw new ApiError(422, 'cnae_entregador', CNAE_BLOCK_MESSAGE);
+  return check;
+}
+export async function saveCnaeCheck(db: Db, uid: string, check: CnaeCheck): Promise<void> {
+  await query(db, `update public.merchants set cnae_primary=$2, cnae_primary_desc=$3,
+    cnae_secondary=$4::jsonb, cnae_status=$5, cnae_checked_at=now() where id=$1`,
+    [uid, check.primary?.code ?? null, check.primary?.description ?? null,
+     JSON.stringify(check.secondary), check.status]);
+}
+
 export function merchantRoutes(app: FastifyInstance): void {
   app.post('/merchant/me/documents', { preHandler: requireAuth('merchant') }, async req => {
     const uid=req.user!.id;
@@ -26,6 +42,7 @@ export function merchantRoutes(app: FastifyInstance): void {
       what_sells:z.string().trim().min(3).max(300).optional(),
       files:z.object({registration:z.string(),cnpj:z.string(),address:z.string(),identity:z.string(),storefront:z.string()})
     }),req);
+    const cnae=await assertStoreCnae(b.cnpj);
     await tx(uid,async db=>{
       const merchant=await one<{what_sells:string|null}>(db,"select what_sells from public.merchants where id=$1 and document_status in ('pending','rejected') for update",[uid]);
       if (!merchant)
@@ -45,6 +62,7 @@ export function merchantRoutes(app: FastifyInstance): void {
       if (!storefront || !storefront.mime.startsWith('image/'))
         throw new ApiError(400,'storefront_not_image','A foto da fachada precisa ser uma imagem.');
       await query(db,'update public.merchants set cnpj=$2,what_sells=$3 where id=$1',[uid,b.cnpj,whatSells]);
+      await saveCnaeCheck(db,uid,cnae);
       await query(db,'delete from public.merchant_documents where merchant_id=$1',[uid]);
       for (const [type,path] of Object.entries(b.files))
         await query(db,'insert into public.merchant_documents(merchant_id,doc_type,storage_path) values ($1,$2,$3)',[uid,type,path]);
@@ -104,6 +122,7 @@ export function merchantRoutes(app: FastifyInstance): void {
         throw new ApiError(400, 'invalid_path', 'Logo inválida.');
       }
     }
+    const cnae = b.cnpj ? await assertStoreCnae(b.cnpj) : null;
     const merchant = await tx(req.user!.id, async (db) => {
       const current = await one<{ trade_name: string; legal_name: string | null; document_status: string }>(db,
         'select trade_name, legal_name, document_status from public.merchants where id = $1', [req.user!.id]);
@@ -134,6 +153,7 @@ export function merchantRoutes(app: FastifyInstance): void {
          b.business_phone !== undefined, b.business_phone ?? null,
          b.what_sells !== undefined, b.what_sells ?? null]);
     });
+    if (cnae) await tx(req.user!.id, (db) => saveCnaeCheck(db, req.user!.id, cnae));
     return { merchant };
   });
 
