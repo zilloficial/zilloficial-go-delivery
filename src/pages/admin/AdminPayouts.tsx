@@ -9,7 +9,7 @@ import { brl, dateTime, maskCPF, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { Pagination, usePagination } from '@/components/Pagination';
 import {
-  accumulatingOnly, applyConfirmedPayout, dueQueue, remainingDue, searchHistory,
+  accumulatingOnly, applyConfirmedPayout, cycleLabel, dueQueue, remainingDue, searchHistory,
 } from '@/lib/payoutFlow';
 import { WooviCard } from './WooviCard';
 
@@ -44,10 +44,6 @@ interface PayoutsView {
 }
 
 const WEEKDAYS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
-const dayBR = (isoDate: string) => {
-  const [y, m, d] = isoDate.slice(0, 10).split('-');
-  return `${d}/${m}/${y}`;
-};
 const pixLabel = (c: CourierRow) => {
   if (!c.pix_key) return null;
   return c.pix_key_type === 'cpf' && onlyDigits(c.pix_key).length === 11
@@ -303,7 +299,7 @@ export function PayoutsTab() {
                         </span>
                       </p>
                       <p className="text-xs text-brand-muted">
-                        Ciclo {dayBR(p.period_start)} a {dayBR(p.period_end)}
+                        {cycleLabel(p.period_start, p.period_end)}
                         {p.method === 'asaas' ? ' · repasse automático antigo (Asaas)' : ''}
                         {p.method === 'woovi_subaccount'
                           ? ` · saque automático Woovi de ${brl(p.woovi_amount_cents ?? p.amount_cents)} (menos a taxa)`
@@ -311,9 +307,14 @@ export function PayoutsTab() {
                         {p.method === 'misto'
                           ? ` · ${brl(p.woovi_amount_cents ?? 0)} pela Woovi + ${brl(p.manual_amount_cents ?? 0)} manual`
                           : ''}
-                        {p.manual_confirmed_at ? ' · parte manual já paga' : ''}
+                        {p.manual_confirmed_at
+                          ? ` · parte manual já paga · aguardando saque Woovi de ${brl(p.woovi_amount_cents ?? 0)}`
+                          : ''}
                       </p>
                     </div>
+                    {p.manual_confirmed_at && (
+                      <Badge tone="yellow">Aguardando saque Woovi</Badge>
+                    )}
                     {(p.method === 'manual_pix' || p.method === 'misto') && !p.manual_confirmed_at && confirming !== p.id && (
                       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                         <Button variant="outline" className="min-h-12 flex-1 text-base sm:flex-none"
@@ -426,7 +427,7 @@ export function PayoutsTab() {
                 <span className="min-w-0 flex-1">
                   <b className="block truncate">{h.courier_name}</b>
                   <span className="block text-xs text-brand-muted">
-                    Ciclo {dayBR(h.period_start)} a {dayBR(h.period_end)} · {h.deliveries_count} entrega(s)
+                    {cycleLabel(h.period_start, h.period_end)} · {h.deliveries_count} entrega(s)
                     {h.confirmed_at ? ` · pago em ${dateTime(h.confirmed_at)}` : ''}
                   </span>
                 </span>

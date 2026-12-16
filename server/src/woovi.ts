@@ -248,9 +248,12 @@ export async function processWooviSubaccounts(
   };
   if (!result.enabled) return result;
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  // 'erro' (chave inválida, escopo) não retenta sozinho no worker:
+  // só pelo botão do Admin (includeReview). 'pendente' com backoff
+  // continua automático.
   const statuses = opts.includeReview
     ? ['pendente', 'erro', 'revisao']
-    : ['pendente', 'erro'];
+    : ['pendente'];
 
   // Processando antigo: o processo pode ter morrido depois de a Woovi
   // aceitar. Volta para pendente; a consulta à lista antes de criar
@@ -342,6 +345,7 @@ export async function processWooviSubaccounts(
  */
 export async function backfillWooviSubaccounts(
   runTx: RunTx = defaultRunTx,
+  opts: { includeReview?: boolean } = {},
 ): Promise<ProcessWooviResult & { eligible: number }> {
   const eligible = await runTx(async (db) => {
     const rows = await query<{ courier_id: string }>(db,
@@ -353,7 +357,7 @@ export async function backfillWooviSubaccounts(
     return rows.length;
   });
   const processed = await processWooviSubaccounts(
-    { limit: 200, includeReview: true }, runTx);
+    { limit: 200, includeReview: opts.includeReview ?? true }, runTx);
   return { ...processed, eligible };
 }
 
@@ -373,6 +377,11 @@ export interface WooviAdminView extends WooviStatus {
   };
   /** Quantos o botão de criar/retry vai tentar (contagem antes). */
   actionable: number;
+  /** Subcontas em erro/revisão com o motivo (sem CPF/chave). */
+  subcontas_erro: Array<{
+    courier_name: string; status: string;
+    last_error: string | null; updated_at: string | null;
+  }>;
   /** Últimos saques: bruto, taxa e líquido. */
   saques_recentes: Array<{
     id: string; kind: string; courier_name: string; status: string;
@@ -424,6 +433,12 @@ export async function wooviAdminView(db: Db): Promise<WooviAdminView> {
     saques_ciclo_cents: n(money?.saques_ciclo_cents),
     divida_cents: n(money?.divida_cents),
   };
+  const subErros = await query<Record<string, unknown>>(db, `
+    select p.full_name as courier_name, s.status, s.last_error, s.updated_at
+      from public.courier_woovi_subaccounts s
+      join public.profiles p on p.id = s.courier_id
+     where s.status in ('erro', 'revisao')
+     order by s.updated_at desc limit 20`);
   const recentes = await query<Record<string, unknown>>(db, `
     select w.id, w.kind, p.full_name as courier_name, w.status,
            w.amount_cents, w.fee_cents, w.created_at, w.paid_at, w.last_error
@@ -447,6 +462,14 @@ export async function wooviAdminView(db: Db): Promise<WooviAdminView> {
         last_error: (r.last_error as string | null) ?? null,
       };
     }),
+    subcontas_erro: subErros.map((r) => ({
+      courier_name: String(r.courier_name ?? ''),
+      status: String(r.status),
+      last_error: r.last_error
+        ? sanitizeWooviError(String(r.last_error)) : null,
+      updated_at: r.updated_at instanceof Date ? r.updated_at.toISOString()
+        : typeof r.updated_at === 'string' ? r.updated_at : null,
+    })),
     recharge_provider: cfg?.recharge_provider ?? 'infinitepay',
     withdraw_mode: cfg?.woovi_withdraw_mode ?? 'weekly',
     withdraw_fee_policy: cfg?.woovi_withdraw_fee_policy ?? 'courier',
@@ -1028,14 +1051,18 @@ const WITHDRAWAL_SQL = `
  * saque (nunca saca saldo não creditado).
  */
 export async function ensureWeeklyWithdrawals(db: Db): Promise<number> {
+  // Mínimo atual do Admin: se ele subiu depois do fechamento, a parte
+  // Woovi abaixo do mínimo acumula — não cria saque abaixo dele.
+  const cfg = await getMonetizationConfig(db).catch(() => null);
+  const minCents = cfg?.woovi_withdraw_min_cents ?? 15000;
   const payouts = await query<{ id: string; courier_id: string; woovi_amount_cents: number }>(db,
     `select p.id, p.courier_id, p.woovi_amount_cents from public.payouts p
-      where p.status = 'scheduled' and p.woovi_amount_cents > 0
+      where p.status = 'scheduled' and p.woovi_amount_cents >= $1
         and not exists (select 1 from public.woovi_withdrawals w where w.payout_id = p.id)
         and not exists (select 1 from public.woovi_withdrawal_allocations a
                          join public.woovi_delivery_credits c on c.delivery_id = a.delivery_id
                         where a.payout_id = p.id and c.status <> 'creditado')
-      limit 200`);
+      limit 200`, [minCents]);
   let created = 0;
   for (const payout of payouts) {
     const row = await one(db,
@@ -1498,11 +1525,24 @@ export async function fallbackWooviPayoutToManual(
       where (payout_id = $1 or delivery_id = any($2::uuid[]))
         and status in ('pendente', 'erro', 'creditado')`,
     [payoutId, allocations.map((a) => a.delivery_id)]);
-  await query(db,
-    `update public.payouts
-        set woovi_amount_cents = 0, method = 'manual_pix', updated_at = now()
-      where id = $1`,
-    [payoutId]);
+  // Se a parte manual já foi confirmada, o que resta a pagar é só a
+  // parte Woovi: amount vira o restante e manual_confirmed_at limpa,
+  // senão confirmar de novo debitaria a parte manual duas vezes (ou
+  // travaria no already_confirmed e o restante nunca sairia).
+  if (payout.manual_confirmed_at) {
+    await query(db,
+      `update public.payouts
+          set woovi_amount_cents = 0, method = 'manual_pix',
+              amount_cents = $2, manual_confirmed_at = null, updated_at = now()
+        where id = $1`,
+      [payoutId, wooviAmount]);
+  } else {
+    await query(db,
+      `update public.payouts
+          set woovi_amount_cents = 0, method = 'manual_pix', updated_at = now()
+        where id = $1`,
+      [payoutId]);
+  }
   await query(db,
     `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
      values ($1, 'woovi.payout_manual_fallback', 'payouts', $2, $3::jsonb)`,
@@ -1517,7 +1557,10 @@ export async function processWooviAll(
   opts: { force?: boolean } = {},
   runTx: RunTx = defaultRunTx,
 ) {
-  const subaccounts = await backfillWooviSubaccounts(runTx);
+  // Worker (sem force): só pendentes automáticos; erro/revisão só
+  // no retry manual do Admin (force).
+  const subaccounts = await backfillWooviSubaccounts(runTx,
+    { includeReview: !!opts.force });
   const credits = await processWooviCredits({ force: opts.force }, runTx);
   const debits = await processWooviDebits({ force: opts.force }, runTx);
   const withdrawals = await processWooviWithdrawals({ force: opts.force }, runTx);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyConfirmedPayout, dueQueue, remainingDue, searchHistory,
+  applyConfirmedPayout, cycleLabel, dueQueue, remainingDue, searchHistory,
   type PayoutFlowCourier, type PayoutFlowView,
 } from './payoutFlow';
 
@@ -59,5 +59,16 @@ describe('confirmar risca da lista', () => {
     const twice = applyConfirmedPayout(once, 'p1', '2026-12-15T12:01:00Z');
     expect(twice.history.filter((h) => h.id === 'p1')).toHaveLength(1);
     expect(twice.totals).toEqual(once.totals);
+  });
+});
+
+describe('rótulo do ciclo', () => {
+  it('dd/mm a dd/mm, sem undefined', () => {
+    expect(cycleLabel('2026-12-09', '2026-12-15')).toBe('Ciclo 09/12 a 15/12');
+    expect(cycleLabel('2026-12-09T04:00:00.000Z', '2026-12-15T04:00:00.000Z'))
+      .toBe('Ciclo 09/12 a 15/12');
+    expect(cycleLabel(null, undefined)).toBe('Ciclo — a —');
+    expect(cycleLabel('Wed Dec 09 2026', 'Tue Dec 15 2026'))
+      .toBe('Ciclo 09/12 a 15/12');
   });
 });

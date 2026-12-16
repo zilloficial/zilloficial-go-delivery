@@ -100,3 +100,22 @@ export function applyConfirmedPayout<V extends PayoutFlowView>(
     },
   };
 }
+
+/**
+ * Rótulo do ciclo "dd/mm a dd/mm". Aceita YYYY-MM-DD, ISO completo e
+ * até o formato antigo quebrado ("Wed Dec 09...") sem mostrar
+ * "undefined/undefined" na tela.
+ */
+export function cycleDayLabel(value: string | null | undefined): string {
+  if (!value) return '—';
+  const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}`;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}`;
+}
+export const cycleLabel = (
+  start: string | null | undefined, end: string | null | undefined,
+): string => `Ciclo ${cycleDayLabel(start)} a ${cycleDayLabel(end)}`;

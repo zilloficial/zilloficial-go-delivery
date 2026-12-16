@@ -31,6 +31,10 @@ export interface WooviAdminView {
     saques_ciclo_cents: number; divida_cents: number;
   };
   actionable: number;
+  subcontas_erro?: {
+    courier_name: string; status: string;
+    last_error: string | null; updated_at: string | null;
+  }[];
   saques_recentes: {
     id: string; kind: string; courier_name: string; status: string;
     bruto_cents: number; taxa_cents: number | null; liquido_cents: number;
@@ -192,6 +196,32 @@ export function WooviCard() {
         {stat('Dívida/conferência', brl(c.divida_cents),
           c.divida_cents > 0 ? 'Estorno após saque: conferir' : 'Nada pendente')}
       </div>
+
+      {(view.subcontas_erro?.length ?? 0) > 0 && (
+        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4">
+          <p className="font-display font-extrabold text-red-700">
+            Subconta com erro — motivo
+          </p>
+          <ul className="mt-1 divide-y divide-red-100">
+            {view.subcontas_erro!.map((e, i) => (
+              <li key={`${e.courier_name}-${i}`} className="py-2 text-sm">
+                <b>{e.courier_name}</b>
+                <span className="text-brand-muted">
+                  {' '}· {e.status === 'revisao' ? 'em revisão' : 'erro'}
+                  {e.updated_at ? ` · ${dateTime(e.updated_at)}` : ''}
+                </span>
+                <span className="block text-red-700">
+                  {e.last_error ?? 'Sem detalhe do provedor.'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-brand-muted">
+            Erro não retenta sozinho: corrija a chave Pix do motoboy e
+            use o botão de retry abaixo.
+          </p>
+        </div>
+      )}
 
       <div className="mt-4">
         {!confirmingRetry ? (

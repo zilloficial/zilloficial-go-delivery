@@ -52,6 +52,23 @@ describe('WooviCard (Admin > Repasses)', () => {
       '/admin/monetization/woovi/process', {}));
   });
 
+  it('mostra o motivo do erro da subconta, sem CPF/chave', async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ...VIEW, enabled: true, key_configured: true,
+      counts: { ...VIEW.counts, erro: 1 },
+      subcontas_erro: [{
+        courier_name: 'Motoboy Teste GO', status: 'erro',
+        last_error: 'Chave Pix inválida ou não registrada',
+        updated_at: '2026-12-16T17:39:00.000Z',
+      }],
+    });
+    render(<WooviCard />);
+    expect(await screen.findByText('Subconta com erro — motivo')).toBeTruthy();
+    expect(screen.getByText(/Motoboy Teste GO/)).toBeTruthy();
+    expect(screen.getByText('Chave Pix inválida ou não registrada')).toBeTruthy();
+    expect(screen.getByText(/Erro não retenta sozinho/)).toBeTruthy();
+  });
+
   it('trocar provedor de recarga salva pela API do Admin', async () => {
     vi.mocked(apiGet).mockResolvedValue(VIEW);
     vi.mocked(apiPut).mockResolvedValue({ ...VIEW, recharge_provider: 'woovi' });

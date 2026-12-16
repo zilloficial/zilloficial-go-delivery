@@ -130,6 +130,25 @@ const iso = (v: unknown): string | null =>
 const dayStr = (d: Date): string =>
   new Date(d.getTime() - CUIABA_OFFSET_MS).toISOString().slice(0, 10);
 
+/**
+ * Coluna `date` do Postgres chega como Date (meia-noite local do
+ * servidor) ou string ISO. String(Date).slice(0,10) virava
+ * "Wed Dec 09" e a tela mostrava "undefined/undefined" — aqui sai
+ * sempre YYYY-MM-DD civil, sem deslocar fuso.
+ */
+export function payoutPeriodDay(v: unknown): string {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    const mm = String(v.getMonth() + 1).padStart(2, '0');
+    const dd = String(v.getDate()).padStart(2, '0');
+    return `${v.getFullYear()}-${mm}-${dd}`;
+  }
+  const text = String(v ?? '');
+  const isoMatch = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? '' : payoutPeriodDay(parsed);
+}
+
 export interface ClosedCycle {
   payout_id: string; courier_id: string; amount_cents: number; deliveries_count: number;
 }
@@ -280,8 +299,9 @@ export interface ConfirmPayoutResult {
 }
 
 /**
- * Confirma o Pix manual: debita SÓ o valor do ciclo fechado e marca o
- * repasse como feito, com auditoria e aviso ao motoboy. Repetir a
+ * Confirma o Pix manual: debita SÓ a parte manual do ciclo fechado.
+ * Ciclo misto continua 'scheduled' aguardando o saque Woovi; sem
+ * parte Woovi, marca o repasse como feito. Auditoria e aviso sempre. Repetir a
  * confirmação devolve already_confirmed sem debitar de novo. Ganhos do
  * ciclo atual ficam intactos na carteira.
  */
@@ -351,25 +371,43 @@ export async function confirmManualPayout(
     values ($1, $2, 'payout', $3, 'available', now(), now(), $4, 'Repasse semanal via Pix (manual)')
     on conflict (idempotency_key) do nothing`,
     [payout.courier_id, payout.id, amount, `payout_tx:${payout.id}`]);
-  await query(db, `
-    update public.payouts
-       set status = 'done', confirmed_at = now(), confirmed_by = $2,
-           confirm_note = $3, pix_key_snapshot = $4, updated_at = now()
-     where id = $1`,
-    [payout.id, actorId, note?.trim() ? note.trim().slice(0, 300) : null, snapshot]);
+  // Ciclo misto: confirmar a parte manual NÃO fecha o ciclo. Grava
+  // manual_confirmed_at e mantém 'scheduled' para a parte Woovi sacar
+  // no fechamento (ensureWeeklyWithdrawals); só vira 'done' quando o
+  // saque Woovi pagar (finalizeWithdrawalPaid). Sem parte Woovi,
+  // comportamento de sempre: fecha como 'done'.
+  if (wooviAmount > 0) {
+    await query(db, `
+      update public.payouts
+         set manual_confirmed_at = now(), confirmed_by = $2,
+             confirm_note = $3, pix_key_snapshot = $4, updated_at = now()
+       where id = $1 and status = 'scheduled' and manual_confirmed_at is null`,
+      [payout.id, actorId, note?.trim() ? note.trim().slice(0, 300) : null, snapshot]);
+  } else {
+    await query(db, `
+      update public.payouts
+         set status = 'done', confirmed_at = now(), confirmed_by = $2,
+             confirm_note = $3, pix_key_snapshot = $4, updated_at = now()
+       where id = $1`,
+      [payout.id, actorId, note?.trim() ? note.trim().slice(0, 300) : null, snapshot]);
+  }
   await query(db,
     `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
      values ($1, 'payout.confirmed', 'payouts', $2, $3::jsonb)`,
     [actorId, payout.id, JSON.stringify({
       courier_id: payout.courier_id, amount_cents: amount,
-      woovi_amount_cents: wooviAmount,
+      woovi_amount_cents: wooviAmount, manual_confirmed: wooviAmount > 0,
       wallet_after_cents: walletCents - amount, note: note ?? null,
     })]);
   await query(db,
     'select public.notify_user_dedup($1, $2, $3, $4, $5::jsonb, $6)',
     [payout.courier_id, 'payout_done', 'Repasse realizado',
-     `Seu repasse de R$ ${(amount / 100).toFixed(2).replace('.', ',')} foi enviado via Pix.`,
-     JSON.stringify({ payout_id: payout.id }), `payout-done:${payout.id}`]);
+     wooviAmount > 0
+       ? `Parte manual do seu repasse (R$ ${(amount / 100).toFixed(2).replace('.', ',')}) `
+         + 'foi enviada via Pix. O restante sai automático da sua subconta Woovi.'
+       : `Seu repasse de R$ ${(amount / 100).toFixed(2).replace('.', ',')} foi enviado via Pix.`,
+     JSON.stringify({ payout_id: payout.id }),
+     wooviAmount > 0 ? `payout-manual:${payout.id}` : `payout-done:${payout.id}`]);
 
   return {
     payout_id: payout.id, courier_id: payout.courier_id, amount_cents: totalAmount,
@@ -394,8 +432,8 @@ const payoutView = (r: Record<string, unknown>): DuePayout => ({
   manual_confirmed_at: iso(r.manual_confirmed_at),
   deliveries_count: num(r.deliveries_count), status: String(r.status),
   method: String(r.method ?? 'asaas'),
-  period_start: String(r.period_start).slice(0, 10),
-  period_end: String(r.period_end).slice(0, 10),
+  period_start: payoutPeriodDay(r.period_start),
+  period_end: payoutPeriodDay(r.period_end),
   cycle_start_at: iso(r.cycle_start_at), cycle_end_at: iso(r.cycle_end_at),
   closed_at: iso(r.closed_at), confirmed_at: iso(r.confirmed_at),
   created_at: iso(r.created_at) ?? '',

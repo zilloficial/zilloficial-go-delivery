@@ -15,7 +15,7 @@ delete process.env.GO_TEST_PAYMENTS;
 
 const woovi = await import('../dist/woovi.js');
 const { assertCanCharge } = await import('../dist/monetization.js');
-const { closeDueCycles, confirmManualPayout } = await import('../dist/payouts.js');
+const { closeDueCycles, confirmManualPayout, payoutPeriodDay } = await import('../dist/payouts.js');
 
 const COURIER = '11111111-1111-4111-8111-111111111111';
 const DELIVERY = '22222222-2222-4222-8222-222222222222';
@@ -401,6 +401,112 @@ test('confirmar manual em ciclo misto baixa só a parte manual', async () => {
   assert.equal(result.woovi_amount_cents, 20000);
   assert.ok(db.calls.some((c) => c.text.includes('available_cents = available_cents - $2')
     && c.params[1] === 5000));
+  // NÃO fecha o ciclo: grava manual_confirmed_at e mantém scheduled
+  // para a parte Woovi sacar; nada de status='done' aqui.
+  const upd = updates(db, 'payouts')[0];
+  assert.match(upd.text, /manual_confirmed_at = now\(\)/);
+  assert.ok(!upd.text.includes("status = 'done'"), 'ciclo misto não vira done');
+  assert.match(upd.text, /status = 'scheduled'/);
+  // Confirmar de novo: already_confirmed, sem debitar outra vez.
+  const db2 = mockDb([
+    ['select * from public.payouts where id', [{
+      id: PAYOUT, courier_id: COURIER, amount_cents: 25000, status: 'scheduled',
+      method: 'misto', provider_transfer_id: null, pix_key_snapshot: `cpf:${CPF}`,
+      woovi_amount_cents: 20000, manual_confirmed_at: '2026-12-16T17:39:00.000Z',
+    }]],
+    ['select available_cents from public.wallets', [{ available_cents: 20000 }]],
+  ]);
+  const again = await confirmManualPayout(db2, PAYOUT, COURIER);
+  assert.equal(again.already_confirmed, true);
+  assert.equal(updates(db2, 'wallets').length, 0);
+});
+
+test('confirmar manual sem parte Woovi fecha como done (comportamento atual)', async () => {
+  const db = mockDb([
+    ['select * from public.payouts where id', [{
+      id: PAYOUT, courier_id: COURIER, amount_cents: 4080, status: 'scheduled',
+      method: 'manual_pix', provider_transfer_id: null, pix_key_snapshot: `cpf:${CPF}`,
+      woovi_amount_cents: 0, manual_confirmed_at: null,
+    }]],
+    ['select available_cents from public.wallets', [{ available_cents: 4080 }]],
+  ]);
+  const result = await confirmManualPayout(db, PAYOUT, COURIER);
+  assert.equal(result.manual_amount_cents, 4080);
+  assert.match(updates(db, 'payouts')[0].text, /status = 'done'/);
+});
+
+test('subconta em erro: worker não retenta; botão do Admin retenta', async () => {
+  const calls = mockFetch(() => ({ data: { subaccounts: [{ pixKey: CPF }] } }));
+  // Worker: candidatos só 'pendente' — a query nem pede 'erro'.
+  const dbWorker = mockDb([
+    ['status = \'pendente\', next_attempt_at = now()', []],
+    ['s.status = any', []],
+  ]);
+  const worker = await woovi.processWooviSubaccounts({}, runTxFor(dbWorker));
+  assert.equal(worker.attempted, 0);
+  const candQuery = dbWorker.calls.find((c) => c.text.includes('s.status = any'));
+  assert.deepEqual(candQuery.params[0], ['pendente']);
+  assert.equal(calls.length, 0, 'nenhuma chamada à Woovi pelo worker');
+  // Admin (includeReview): pega erro/revisão e vincula.
+  const dbAdmin = subaccountDb({ ...CANDIDATE, sub_status: 'erro' });
+  const admin = await woovi.processWooviSubaccounts(
+    { includeReview: true }, runTxFor(dbAdmin));
+  assert.equal(admin.linked, 1);
+  const adminQuery = dbAdmin.calls.find((c) => c.text.includes('s.status = any'));
+  assert.deepEqual(adminQuery.params[0], ['pendente', 'erro', 'revisao']);
+});
+
+test('admin view: erro da subconta com nome e motivo, sem CPF', async () => {
+  const db = mockDb([
+    cfgRoute,
+    ['as eligible', [{
+      eligible: 1, ativa: 0, pendente: 0, erro: 1, revisao: 0, sem_subconta: 0,
+    }]],
+    ['as creditos_pendentes', [{
+      creditos_pendentes: 0, creditos_erro: 0, creditos_pendentes_cents: 0,
+      saques_pendentes: 0, saques_erro: 0, saques_ciclo_cents: 0, divida_cents: 0,
+    }]],
+    ['from public.courier_woovi_subaccounts s', [{
+      courier_name: 'Motoboy Teste GO', status: 'erro',
+      last_error: `Chave Pix inválida ${CPF}`,
+      updated_at: '2026-12-16T17:39:00.000Z',
+    }]],
+    ['from public.woovi_withdrawals w', []],
+  ]);
+  const view = await woovi.wooviAdminView(db);
+  assert.equal(view.subcontas_erro.length, 1);
+  assert.equal(view.subcontas_erro[0].courier_name, 'Motoboy Teste GO');
+  assert.match(view.subcontas_erro[0].last_error, /Chave Pix inválida/);
+  assert.ok(!JSON.stringify(view).includes(CPF), 'CPF nunca exposto');
+});
+
+test('saque semanal: abaixo do mínimo atual acumula, não cria saque', async () => {
+  const db = mockDb([
+    cfgRoute,
+    ['from public.payouts p', (text, params) => {
+      // A query filtra pelo mínimo atual (R$ 150): parte de R$ 100
+      // nem volta como candidata.
+      assert.match(text, /woovi_amount_cents >= \$1/);
+      assert.equal(params[0], 15000);
+      return [];
+    }],
+  ]);
+  assert.equal(await woovi.ensureWeeklyWithdrawals(db), 0);
+  assert.ok(!db.calls.some((c) => c.text.includes('insert into public.woovi_withdrawals')));
+  // Acima do mínimo cria normalmente.
+  const db2 = mockDb([
+    cfgRoute,
+    ['from public.payouts p', [{ id: PAYOUT, courier_id: COURIER, woovi_amount_cents: 20000 }]],
+    ['insert into public.woovi_withdrawals', [{ id: WITHDRAWAL }]],
+  ]);
+  assert.equal(await woovi.ensureWeeklyWithdrawals(db2), 1);
+});
+
+test('rótulo do ciclo: data do Postgres vira YYYY-MM-DD, sem undefined', () => {
+  assert.equal(payoutPeriodDay('2026-12-09'), '2026-12-09');
+  assert.equal(payoutPeriodDay(new Date(2026, 11, 9)), '2026-12-09');
+  assert.equal(payoutPeriodDay(new Date(2026, 11, 15)), '2026-12-15');
+  assert.equal(payoutPeriodDay('2026-12-09T04:00:00.000Z'), '2026-12-09');
 });
 
 // ------------------------------------------------------------ privacidade
