@@ -120,7 +120,7 @@ export default function CourierDelivery() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <div className="relative">
+      <div className="relative [--go-map-attrib-bottom:2rem]">
         <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, ...(stops.length ? stops.map((x) => ({ lat: x.lat, lng: x.lng })) : [pts.dropoff])]} className="h-[48dvh] md:h-[56dvh]" padding={60} />
         <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>

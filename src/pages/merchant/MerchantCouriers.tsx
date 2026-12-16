@@ -98,7 +98,7 @@ export default function MerchantCouriers() {
       <main className="mx-auto w-full max-w-xl px-5 pb-32 md:max-w-7xl md:px-8 md:pb-8 lg:grid lg:h-[calc(100dvh-6.75rem)] lg:grid-cols-[1.6fr_1fr] lg:items-stretch lg:gap-6">
         {err && <div className="mb-3"><Alert tone="red">{err}</Alert></div>}
         <div ref={mapWrapRef} className={fullscreen
-          ? 'fixed inset-0 z-[70] overflow-hidden bg-white'
+          ? 'fixed inset-0 z-[70] overflow-hidden bg-white [--go-map-attrib-bottom:calc(env(safe-area-inset-bottom,0px)+5.75rem)] md:[--go-map-attrib-bottom:6.75rem]'
           : 'relative overflow-hidden rounded-[2rem] shadow-soft ring-1 ring-black/5 lg:h-full lg:min-h-[540px]'}>
           {address ? (
             <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} padding={80} markers={markers} zones={zones}

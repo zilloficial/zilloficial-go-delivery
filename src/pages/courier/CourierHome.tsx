@@ -273,14 +273,14 @@ export default function CourierHome() {
   // Tela travada na viewport: nada rola por trás, então a barra
   // inferior fixa não sobe/desce junto com painel ou rolagem (iOS).
   return (
-    <div className="fixed inset-0 overflow-hidden overscroll-none bg-white">
+    <div className="fixed inset-0 overflow-hidden overscroll-none bg-white [--go-map-attrib-bottom:calc(env(safe-area-inset-bottom,0px)+10.75rem)]">
         <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline} routePoints={offer ? [{ lat: offer.pickup_lat, lng: offer.pickup_lng }, { lat: offer.dropoff_lat, lng: offer.dropoff_lng }] : undefined}
           fit={!!offer} padding={80} zones={zones} className="absolute inset-0 h-full">
           <PanTo target={me} nonce={recenter} />
         </MapView>
 
       {/* cabeçalho flutuante */}
-      <div className="absolute inset-x-0 top-[var(--go-top-banner,0px)] z-10 mx-auto flex w-full max-w-xl items-center gap-3 px-4 pb-4 md:max-w-3xl md:px-6 md:pb-6 lg:max-w-5xl safe-top [--safe-top-pad:1rem] md:[--safe-top-pad:1.5rem]">
+      <div className="absolute inset-x-0 top-[var(--go-top-banner,0px)] z-10 mx-auto flex w-full max-w-xl items-start gap-3 px-4 pb-4 md:max-w-3xl md:px-6 md:pb-6 lg:max-w-5xl safe-top [--safe-top-pad:1rem] md:[--safe-top-pad:1.5rem]">
         <div className="glass flex flex-1 items-center gap-3 rounded-2xl p-2 pr-4 shadow-soft">
           <Avatar url={avatarUrl} name={profile?.full_name} size={42} />
           <div className="min-w-0 flex-1">
@@ -294,10 +294,13 @@ export default function CourierHome() {
             <Signal className="h-3.5 w-3.5" />{connected ? 'Conectado' : 'Sem conexão'}
           </span>
         </div>
-        <NotificationBell to="/entregador/notificacoes" />
+        {/* Sino e localização empilhados: o botão tinha top fixo sem somar
+            a safe-area do iPhone e ficava por cima do sino. */}
+        <div className="flex shrink-0 flex-col items-end gap-3">
+          <NotificationBell to="/entregador/notificacoes" />
+          <CenterButton onClick={locate} busy={locating} />
+        </div>
       </div>
-
-      <div className="absolute right-4 top-[calc(var(--go-top-banner,0px)+6rem)] z-10"><CenterButton onClick={locate} busy={locating} /></div>
 
       {/* painel inferior recolhível: minimizado, o mapa fica inteiro e a
           oferta continua aparecendo por cima (OfferCard, z-40) */}

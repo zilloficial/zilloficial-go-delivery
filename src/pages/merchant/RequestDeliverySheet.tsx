@@ -237,7 +237,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                   <p className="flex items-center gap-2 font-display font-extrabold"><Route className="h-5 w-5 text-brand-orange" /> Trace a rota no mapa</p>
                   <p className="text-xs text-white/60">Toque para marcar 01, 02, 03… · arraste para mover</p>
                 </div>
-                <div className="relative">
+                <div className={`relative ${stopPoints.length === 0 ? '[--go-map-attrib-bottom:3.75rem]' : ''}`}>
                   {/* Altura fixa em px (não dvh): rolar o modal não encolhe nem
                       estica o mapa quando a barra do navegador recolhe. */}
                   <MapView center={pickupPoint} zoom={14} className="h-[340px] shrink-0 touch-none sm:h-[380px] md:h-[440px] lg:h-[480px]" padding={50}

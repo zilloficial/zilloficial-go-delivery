@@ -393,7 +393,7 @@ export function MapView({
 export function CenterButton({ onClick, busy = false }: { onClick: () => void; busy?: boolean }) {
   return (
     <button onClick={onClick} disabled={busy} aria-label="Minha localização" aria-busy={busy}
-      className="glass grid h-12 w-12 place-items-center rounded-2xl shadow-soft disabled:opacity-60">
+      className="glass grid h-12 min-h-[44px] w-12 min-w-[44px] place-items-center rounded-2xl shadow-soft disabled:opacity-60">
       <Navigation className={`h-5 w-5 text-brand-orange ${busy ? 'animate-pulse' : ''}`} />
     </button>
   );

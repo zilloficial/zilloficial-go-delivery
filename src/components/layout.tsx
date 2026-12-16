@@ -182,7 +182,7 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
 export function NotificationBell({ to }: { to: string }) {
   const { unread } = useNotifications();
   return (
-    <Link to={to} className="relative grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg" aria-label="Notificações">
+    <Link to={to} className="relative grid h-11 min-h-[44px] w-11 min-w-[44px] place-items-center rounded-2xl bg-brand-bg" aria-label="Notificações">
       <Bell className="h-5 w-5" />
       {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1 text-[10px] font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
     </Link>

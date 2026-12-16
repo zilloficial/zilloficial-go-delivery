@@ -61,3 +61,9 @@
 }
 :focus-visible { outline: 3px solid rgba(255, 90, 0, 0.55); outline-offset: 2px; }
 html { scroll-behavior: smooth; }
+
+/* Atribuição do OpenStreetMap (MapLibre, canto inferior direito): telas com
+   painel/barra sobre a base do mapa sobem a atribuição com
+   --go-map-attrib-bottom para ela continuar visível (licença) sem cobrir
+   botão nenhum. Sem a variável, fica no canto padrão. */
+.maplibregl-map .maplibregl-ctrl-bottom-right { bottom: var(--go-map-attrib-bottom, 0px); }

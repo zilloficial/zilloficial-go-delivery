@@ -27,7 +27,7 @@ export function LocationPicker({ value, onChange, onPlace, kind = 'store', bias 
           className="h-64 shrink-0 touch-none rounded-3xl md:h-80" fit={false}
           markers={value ? [{ id: 'p', position: value, kind, draggable: true, onDragEnd: onChange }] : []} />
         <button type="button" onClick={useMyLocation} disabled={locating}
-          className="glass absolute bottom-3 right-3 flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold shadow-soft">
+          className="glass absolute bottom-12 right-3 z-10 flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-soft">
           <Crosshair className="h-4 w-4 text-brand-orange" />{locating ? 'Localizando…' : 'Usar minha localização'}
         </button>
       </div>
