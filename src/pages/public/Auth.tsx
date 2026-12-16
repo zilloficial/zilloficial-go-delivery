@@ -10,23 +10,29 @@ import { apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { isValidEmail, passwordIssues } from '@/lib/format';
 
-export function AuthLayout({ title, subtitle, children, back = '/boas-vindas', mascot = 'atendimento' }: { title: string; subtitle?: string; children: ReactNode; back?: string; mascot?: MascotArt }) {
+export function AuthLayout({ title, subtitle, children, footer, back = '/boas-vindas', mascot = 'atendimento' }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; back?: string; mascot?: MascotArt }) {
   return (
-    <div className="min-h-dvh bg-white">
-      <div className="mx-auto w-full max-w-md px-6 pb-10 safe-top [--safe-top-pad:1.25rem] md:max-w-lg md:[--safe-top-pad:2.5rem]">
-        <div className="relative overflow-hidden rounded-[2rem] bg-brand-black p-5 text-white">
-          <div aria-hidden className="absolute -right-8 -top-12 h-36 w-36 rounded-full bg-brand-orange/30 blur-2xl" />
+    <div className="flex min-h-dvh flex-col bg-[linear-gradient(180deg,#FFF3E8_0%,#FFFFFF_38%)]">
+      {/* Coluna flexível: safe-area no topo/base, rodapé ancorado embaixo
+          (sem buraco branco) e respiro que encolhe quando o teclado abre. */}
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 safe-top safe-bottom [--safe-top-pad:1rem] [--safe-bottom-pad:1.25rem] sm:px-6 md:max-w-lg md:justify-center md:[--safe-top-pad:2.5rem] md:[--safe-bottom-pad:2.5rem]">
+        <div
+          className="relative overflow-hidden rounded-[1.75rem] bg-brand-black px-5 pb-3 pt-4 text-white shadow-[0_24px_48px_-24px_rgba(16,16,16,0.55)]"
+          style={{ backgroundImage: 'radial-gradient(115% 95% at 88% -10%, rgba(255,138,0,0.38) 0%, rgba(255,90,0,0.14) 42%, transparent 68%)' }}
+        >
           <div className="relative flex items-center justify-between">
-            <Link to={back} className="grid h-11 w-11 place-items-center rounded-2xl bg-white/10" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
+            <Link to={back} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-2xl bg-white/10" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
             <Logo size={28} dark />
-            <span className="w-11" />
+            <span aria-hidden className="min-w-[44px]" />
           </div>
           {/* Mascote fixo com chão; no acesso do entregador é o scooter, em destaque sem empurrar o formulário. */}
-          <Mascot art={mascot} className={mascot === 'entregador-perfil' ? 'relative mx-auto mt-1 h-40 sm:h-44' : 'relative mx-auto mt-1 h-32'} />
+          <Mascot art={mascot} className={mascot === 'entregador-perfil' ? 'relative mx-auto mt-1 h-40 sm:h-44' : 'relative mx-auto mt-1 h-36'} />
         </div>
-        <h1 className="mt-6 text-3xl font-extrabold">{title}</h1>
-        {subtitle && <p className="mt-1.5 text-brand-muted">{subtitle}</p>}
-        <div className="mt-7">{children}</div>
+        <h1 className="mt-7 text-[1.85rem] font-extrabold leading-tight">{title}</h1>
+        {subtitle && <p className="mt-1.5 leading-relaxed text-brand-muted">{subtitle}</p>}
+        <div className="mt-6">{children}</div>
+        <div aria-hidden className="min-h-8 flex-1 md:hidden" />
+        {footer}
         <InstallPrompt />
       </div>
     </div>
@@ -76,15 +82,19 @@ export function Login() {
   };
 
   return (
-    <AuthLayout title={shop?'Acesso do lojista':courier?'Acesso do entregador':'Bem-vindo de volta'} subtitle="Entre para continuar suas entregas." mascot={courier?'entregador-perfil':'atendimento'}>
+    <AuthLayout
+      title={shop?'Acesso do lojista':courier?'Acesso do entregador':'Bem-vindo de volta'}
+      subtitle="Entre para continuar suas entregas."
+      mascot={courier?'entregador-perfil':'atendimento'}
+      footer={<p className="pt-2 text-center text-sm text-brand-muted">Ainda não tem conta? <Link to="/boas-vindas" className="inline-flex min-h-[44px] items-center font-semibold text-brand-orange">Cadastre-se</Link></p>}
+    >
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" /></Field>
         <Field label="Senha"><PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" /></Field>
-        <div className="text-right"><Link to="/recuperar-senha" className="text-sm font-semibold text-brand-orange">Esqueci minha senha</Link></div>
+        <div className="-my-1 text-right"><Link to="/recuperar-senha" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-orange">Esqueci minha senha</Link></div>
         {error && <Alert tone="red">{error}</Alert>}
         <Button type="submit" size="lg" block loading={loading}>Entrar</Button>
       </form>
-      <p className="mt-8 text-center text-sm text-brand-muted">Ainda não tem conta? <Link to="/boas-vindas" className="font-semibold text-brand-orange">Cadastre-se</Link></p>
     </AuthLayout>
   );
 }
