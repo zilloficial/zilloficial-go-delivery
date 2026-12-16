@@ -146,7 +146,14 @@ export default function DeliveryTracking() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="relative [--go-map-attrib-bottom:2.5rem]">
-        <MapView center={points.pickup} markers={markers} polyline={d.route_polyline} routePoints={[points.pickup, points.dropoff]} className="h-[52dvh] md:h-[58dvh] lg:h-[62dvh]" padding={70} />
+        {/* Com o motoboy a caminho, a linha é a rota dele até a loja/cliente
+            (posição arredondada p/ não redesenhar a cada GPS); antes da
+            coleta/aceite, a rota coleta→entrega da cotação. */}
+        <MapView center={points.pickup} markers={markers} polyline={active && courierPos ? undefined : d.route_polyline}
+          routePoints={active && courierPos && target
+            ? [{ lat: Math.round(courierPos.lat * 1000) / 1000, lng: Math.round(courierPos.lng * 1000) / 1000 }, target]
+            : [points.pickup, points.dropoff]}
+          className="h-[52dvh] md:h-[58dvh] lg:h-[62dvh]" padding={70} />
         <button onClick={() => nav(-1)} className="glass absolute left-4 top-[calc(var(--go-top-banner,0px)+env(safe-area-inset-top,0px)+1rem)] grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-[calc(var(--go-top-banner,0px)+env(safe-area-inset-top,0px)+1rem)]">{d.code}</Badge>
       </div>

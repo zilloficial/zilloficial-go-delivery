@@ -8,10 +8,11 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // emite o worker, a URL dá 404 e nenhum tile vetorial é processado (mapa em
 // branco). O ?worker&url faz o Vite empacotar o worker e devolver a URL final.
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { MapPinOff, Navigation, Store, MapPin } from 'lucide-react';
+import { MapPinOff, Navigation, Store, MapPin, Plus, Minus } from 'lucide-react';
 import { decodePolyline, haversine, type LatLng } from '@/lib/geo';
 import { cn } from '@/lib/cn';
 import { resolveMapStyle } from './basemapStyle';
+import { isFinePointer, wheelAction } from './mapGestures';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -176,12 +177,16 @@ function drawZones(map: maplibregl.Map, zones: MapZone[]) {
 }
 
 export function MapView({
-  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, maxFitZoom = 15, children, onCenterChanged, onMapClick, zones = [],
+  center, markers = [], polyline, path, routePoints, onRouteInfo, className, zoom = 15, fit = true, padding = 60, maxFitZoom = 15, children, onCenterChanged, onMapClick, zones = [], follow, onUserPan,
 }: {
   center: LatLng; markers?: MapMarker[]; polyline?: string | null; path?: LatLng[]; zones?: MapZone[];
   /** Pontos coleta→entrega: desenha a rota real pelas ruas (OSRM via maplibre-gl-directions). */
   routePoints?: LatLng[]; onRouteInfo?: (info: RouteInfo) => void;
   className?: string; zoom?: number; fit?: boolean; padding?: number; /** Teto do zoom ao enquadrar: marcadores próximos não fecham demais (cidade/bairro visível). */ maxFitZoom?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void; onMapClick?: (p: LatLng) => void;
+  /** Navegação: mapa segue a posição (com rumo, quando houver). Null = livre. */
+  follow?: { position: LatLng; heading?: number | null } | null;
+  /** Usuário arrastou o mapa: quem chama pode pausar o seguir. */
+  onUserPan?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -196,6 +201,8 @@ export function MapView({
   onRouteRef.current = onRouteInfo;
   const onClickRef = useRef(onMapClick);
   onClickRef.current = onMapClick;
+  const onUserPanRef = useRef(onUserPan);
+  onUserPanRef.current = onUserPan;
   const dragRef = useRef(new Map<string, ((p: LatLng) => void) | undefined>());
   markers.forEach((m) => dragRef.current.set(m.id, m.onDragEnd));
 
@@ -215,9 +222,23 @@ export function MapView({
         center: [centerRef.current.lng, centerRef.current.lat],
         zoom,
         attributionControl: { compact: true },
+        // Desktop: rodinha rola a página/modal, não o zoom do mapa
+        // (Ctrl+rodinha e botões +/− continuam dando zoom). Toque intacto.
+        scrollZoom: !isFinePointer(window.matchMedia.bind(window)),
       });
     } catch { setFailed(true); return; }
     mapRef.current = m;
+    // Ctrl/Cmd+rodinha = zoom no desktop (a rodinha pura rola a página).
+    const onWheel = (e: WheelEvent) => {
+      if (wheelAction(e) !== 'zoom') return;
+      e.preventDefault();
+      const rect = containerRef.current?.getBoundingClientRect();
+      const around = rect
+        ? m.unproject([e.clientX - rect.left, e.clientY - rect.top])
+        : m.getCenter();
+      m.easeTo({ zoom: m.getZoom() + (e.deltaY < 0 ? 1 : -1), around, duration: 200 });
+    };
+    containerRef.current.addEventListener('wheel', onWheel, { passive: false });
     // Erros isolados de tile/fonte/glyph são normais (ex.: tile fora da área
     // coberta) e NÃO derrubam o mapa — m.loaded() fica false até todos os
     // tiles da tela carregarem, então usar isso como critério trocava o mapa
@@ -235,6 +256,7 @@ export function MapView({
       const c = m.getCenter();
       onCenterRef.current?.({ lat: c.lat, lng: c.lng });
     });
+    m.on('dragstart', () => onUserPanRef.current?.());
     // Se o container nasceu sem tamanho (card ainda montando, aba oculta),
     // o canvas fica com tamanho errado e nada desenha. Redimensiona sempre
     // que o container mudar de tamanho.
@@ -272,6 +294,7 @@ export function MapView({
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       resizeObserver?.disconnect();
+      containerRef.current?.removeEventListener('wheel', onWheel);
       markersMap.forEach(({ marker, root }) => { marker.remove(); root.unmount(); });
       markersMap.clear();
       directionsRef.current?.destroy();
@@ -420,10 +443,34 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, fitKey]);
 
+  // navegação: segue a posição do motoboy, girando com o rumo do GPS
+  const followKey = follow
+    ? `${follow.position.lat.toFixed(5)},${follow.position.lng.toFixed(5)}:${follow.heading == null ? '' : Math.round(follow.heading / 10)}`
+    : '';
+  useEffect(() => {
+    if (!map || !follow) return;
+    map.easeTo({
+      center: [follow.position.lng, follow.position.lat],
+      zoom: Math.max(map.getZoom(), 16),
+      ...(follow.heading != null && Number.isFinite(follow.heading) ? { bearing: follow.heading } : {}),
+      duration: 600,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, followKey]);
+
   if (failed) return <MapUnavailable className={className} />;
   return (
     <div className={cn('relative overflow-hidden', className)}>
       <div ref={containerRef} className="h-full w-full" />
+      {/* Zoom +/− só no desktop (mouse): a rodinha rola a página. */}
+      <div className="absolute bottom-3 left-3 z-10 hidden flex-col overflow-hidden rounded-xl bg-white shadow-soft [@media(pointer:fine)]:flex">
+        <button type="button" aria-label="Aumentar zoom" title="Aumentar zoom (ou Ctrl+rodinha)"
+          onClick={() => mapRef.current?.zoomIn()}
+          className="grid h-10 w-10 place-items-center text-brand-black hover:bg-black/5"><Plus className="h-5 w-5" /></button>
+        <button type="button" aria-label="Diminuir zoom" title="Diminuir zoom (ou Ctrl+rodinha)"
+          onClick={() => mapRef.current?.zoomOut()}
+          className="grid h-10 w-10 place-items-center border-t border-black/10 text-brand-black hover:bg-black/5"><Minus className="h-5 w-5" /></button>
+      </div>
       <MapCtx.Provider value={map}>{children}</MapCtx.Provider>
     </div>
   );

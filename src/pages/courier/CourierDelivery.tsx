@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, MessageCircle, Navigation, Phon
 import { Mascot } from '@/components/brand';
 import { ErrorScreen, FullScreenLoader } from '@/components/layout';
 import { MapView, type MapMarker } from '@/components/map/MapView';
+import { InAppNavigation } from '@/components/map/InAppNavigation';
 import { Alert, Badge, Button, Card, Field, Sheet, Textarea } from '@/components/ui';
 import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
 import { eventDeliveryId, parsePoints } from '@/lib/delivery';
@@ -14,7 +15,7 @@ import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
 import { RouteTimeline } from './ui';
 import { cn } from '@/lib/cn';
-import { openGoogleMaps, openWaze, whatsappLink, type LatLng } from '@/lib/geo';
+import { whatsappLink, type LatLng } from '@/lib/geo';
 
 interface Stop {
   seq: number; recipient_name: string; recipient_phone: string | null; address: string; number: string | null;
@@ -40,6 +41,7 @@ export default function CourierDelivery() {
   const [stops, setStops] = useState<Stop[]>([]);
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [stats, setStats] = useState<TodayStats | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
   const active = !!d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
   const { activeDeliveries } = useCourier();
   const tracking = useCourierTracking(active, true);
@@ -189,7 +191,7 @@ export default function CourierDelivery() {
             <p className="text-sm font-semibold text-brand-orange">{d.status === 'returning' ? 'Devolver ao estabelecimento' : 'Etapa 1 · Vá até a coleta'}</p>
             <h1 className="mt-1 text-2xl font-bold">{d.pickup_name}</h1>
             <p className="text-sm text-brand-muted">{d.pickup_address}</p>
-            <NavButtons target={pts.pickup} />
+            <NavButtons onOpen={() => setNavOpen(true)} />
             {d.pickup_phone && <ContactButtons phone={d.pickup_phone} label="Falar com lojista" />}
             {d.status === 'courier_assigned'
               ? <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('arrived_pickup')}>Cheguei à coleta</Button>
@@ -218,7 +220,7 @@ export default function CourierDelivery() {
             <h1 className="mt-1 text-2xl font-bold">{nextStop?.recipient_name ?? d.recipient_name}</h1>
             <p className="text-sm text-brand-muted">{nextStop ? `${nextStop.address}${nextStop.number ? `, ${nextStop.number}` : ''}${nextStop.district ? ` · ${nextStop.district}` : ''}` : `${d.dropoff_address}, ${d.dropoff_number} · ${d.dropoff_district}`}</p>
             {(nextStop?.reference ?? d.dropoff_reference) && <p className="mt-1 text-sm">Referência: {nextStop?.reference ?? d.dropoff_reference}</p>}
-            <NavButtons target={target} />
+            <NavButtons onOpen={() => setNavOpen(true)} />
             {(nextStop?.recipient_phone ?? d.recipient_phone) && <ContactButtons phone={(nextStop?.recipient_phone ?? d.recipient_phone)!} label="Ligar para destinatário" />}
             <Button size="lg" block className="mt-5" loading={busy} onClick={confirmDelivered}>
               {nextStop && stops.length > 1 ? `Entreguei a parada ${String(nextStop.seq).padStart(2, '0')}` : 'Entreguei'}
@@ -245,6 +247,16 @@ export default function CourierDelivery() {
           <Button variant="ghost" block className="mt-3 text-red-600" onClick={() => setIncidentOpen(true)}><AlertTriangle className="h-4 w-4" />Registrar ocorrência</Button>
         )}
       </main>
+      {navOpen && (
+        <InAppNavigation
+          destination={target}
+          destinationLabel={toPickup ? d.pickup_name : (nextStop?.recipient_name ?? d.recipient_name)}
+          destinationKind={toPickup ? 'store' : 'dest'}
+          position={tracking.position}
+          heading={tracking.heading}
+          onClose={() => setNavOpen(false)}
+        />
+      )}
       <IncidentSheet open={incidentOpen} onClose={() => setIncidentOpen(false)} status={d.status}
         onSubmit={(type, notes) => run(async () => {
           if (type === 'release') await apiPost(`/deliveries/${d.id}/release`, { reason: notes || 'Desistência do entregador' });
@@ -259,12 +271,13 @@ export default function CourierDelivery() {
 function Row({ k, v }: { k: string; v: string }) {
   return <div className="flex justify-between gap-4"><span className="text-brand-muted">{k}</span><span className="text-right font-medium">{v}</span></div>;
 }
-function NavButtons({ target }: { target: LatLng }) {
+function NavButtons({ onOpen }: { onOpen: () => void }) {
+  // Rota dentro do próprio app é o padrão; Maps/Waze ficam como opção
+  // secundária dentro da tela de navegação.
   return (
-    <div className="mt-4 grid grid-cols-2 gap-3">
-      <Button variant="outline" onClick={() => openGoogleMaps(target)}><Navigation className="h-4 w-4" />Google Maps</Button>
-      <Button variant="outline" onClick={() => openWaze(target)}><Navigation className="h-4 w-4" />Waze</Button>
-    </div>
+    <Button block className="mt-4" onClick={onOpen}>
+      <Navigation className="h-4 w-4" />Ver rota no app
+    </Button>
   );
 }
 function ContactButtons({ phone, label }: { phone: string; label: string }) {
