@@ -34,6 +34,6 @@ test('upload limitado a mp3/ogg/wav até 3 MB, conferido pelos magic bytes', () 
 test('troca vale sem deploy: escolha em app_settings, padrão embutido', () => {
   assert.match(routes, /insert into public\.app_settings\(key, value\)/);
   assert.match(routes, /on conflict \(key\) do update/);
-  assert.match(routes, /\/sounds\/chamada-padrao\.mp3/);
+  assert.match(routes, /url: ''/); // padrão embutido no front (base64), servidor só guarda o trocado
   assert.match(index, /callSoundRoutes\(app\)/);
 });

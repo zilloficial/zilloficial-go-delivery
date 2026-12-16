@@ -7,6 +7,7 @@ import { ApiError } from '../errors';
 import { isAllowedPushEndpoint } from '../push';
 import { removeFileFromDisk, sanitizePath } from '../uploads';
 import { digits, pagination, parseBody } from './helpers';
+import { notificationPage, parseNotificationCursor } from '../notifications';
 
 export function accountRoutes(app: FastifyInstance): void {
   app.get('/me', { preHandler: requireAuth(undefined, { allowBlocked: true }) }, async (req) => {
@@ -77,13 +78,46 @@ export function accountRoutes(app: FastifyInstance): void {
     return { deleted: true };
   });
 
+  // Rolagem contínua (estilo Instagram): leva por cursor, sem paginação.
   app.get('/notifications', { preHandler: requireAuth() }, async (req) => {
-    const { limit, offset } = pagination(req, 60);
-    const notifications = await tx(req.user!.id, (db) =>
-      query(db,
-        `select * from public.notifications where user_id = $1
-         order by created_at desc limit $2 offset $3`, [req.user!.id, limit, offset]));
-    return { notifications };
+    const { limit } = pagination(req, 20, 50);
+    const cursor = parseNotificationCursor(req.query as Record<string, string | undefined>);
+    return tx(req.user!.id, async (db) => {
+      const rows = await query<{ id: string; created_at: string } & Record<string, unknown>>(db,
+        `select * from public.notifications
+          where user_id = $1
+            and ($2::timestamptz is null or (created_at, id) < ($2::timestamptz, $3::uuid))
+          order by created_at desc, id desc limit $4`,
+        [req.user!.id, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1]);
+      const unreadRow = await one<{ unread: number }>(db,
+        `select count(*)::int as unread from public.notifications
+          where user_id = $1 and read_at is null`, [req.user!.id]);
+      return { ...notificationPage(rows, limit), unread: unreadRow?.unread ?? 0 };
+    });
+  });
+
+  // Excluir é só a própria linha: broadcast tem uma linha por usuário,
+  // então apagar a sua não some para mais ninguém.
+  app.delete('/notifications/:id', { preHandler: requireAuth() }, async (req) => {
+    const { id } = req.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      throw new ApiError(400, 'invalid_body', 'Notificação inválida.');
+    }
+    return tx(req.user!.id, async (db) => {
+      const deleted = await query(db,
+        'delete from public.notifications where id = $1 and user_id = $2 returning id',
+        [id, req.user!.id]);
+      const unreadRow = await one<{ unread: number }>(db,
+        `select count(*)::int as unread from public.notifications
+          where user_id = $1 and read_at is null`, [req.user!.id]);
+      return { ok: true, deleted: deleted.length > 0, unread: unreadRow?.unread ?? 0 };
+    });
+  });
+
+  app.delete('/notifications', { preHandler: requireAuth() }, async (req) => {
+    const deleted = await tx(req.user!.id, (db) =>
+      query(db, 'delete from public.notifications where user_id = $1 returning id', [req.user!.id]));
+    return { ok: true, deleted: deleted.length, unread: 0 };
   });
 
   app.post('/notifications/read-all', { preHandler: requireAuth() }, async (req) => {
