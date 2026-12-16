@@ -68,6 +68,28 @@ function audioEl(): HTMLAudioElement | null {
 export const callSoundUnlocked = () => primed;
 
 /**
+ * Some o player da tela de bloqueio. O iPhone registra o <audio> como
+ * mídia (título da página, play/pause, voltar/avançar 10s) e pausar
+ * sozinho NÃO limpa isso — depois da chamada o celular ficava como se
+ * estivesse tocando música. Limpar metadata/handlers e playbackState
+ * 'none' encerra a sessão. O src fica carregado de propósito: remover
+ * desfaria o "preparo" do elemento no iPhone e o próximo toque poderia
+ * não tocar sozinho.
+ */
+export function clearCallMediaSession() {
+  try {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    ms.metadata = null;
+    ms.playbackState = 'none';
+    try { ms.setPositionState(); } catch { /* sem posição */ }
+    for (const action of ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) {
+      try { ms.setActionHandler(action, null); } catch { /* ação não suportada */ }
+    }
+  } catch { /* sem Media Session neste aparelho */ }
+}
+
+/**
  * Prepara o elemento num gesto do usuário (qualquer toque): toca mudo e
  * pausa na hora, sem o motoboy ouvir nem ver nada. Depois disso o iPhone
  * deixa o mesmo elemento tocar sozinho quando a corrida chegar.
@@ -84,6 +106,9 @@ export async function unlockCallSound(): Promise<boolean> {
     el.currentTime = 0;
     el.muted = false;
     primed = true;
+    // O preparo também registra mídia no iPhone: limpa pra não nascer
+    // player na tela de bloqueio só porque o motoboy tocou no app.
+    clearCallMediaSession();
   } catch {
     el.muted = false;
     primed = false;
@@ -177,6 +202,7 @@ export function stopCallSound() {
   if (audio) {
     try { audio.pause(); audio.currentTime = 0; } catch { /* já parado */ }
   }
+  clearCallMediaSession();
   try { navigator.vibrate?.(0); } catch { /* sem suporte */ }
 }
 

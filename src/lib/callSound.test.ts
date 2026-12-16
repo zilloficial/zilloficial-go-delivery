@@ -116,4 +116,45 @@ describe('desbloqueio invisível, sem banner de teste', () => {
     await Promise.resolve();
     expect(el.playCalls).toBe(plays);
   });
+
+  it('parar limpa a Media Session: some o player da tela de bloqueio', async () => {
+    const handlers: Record<string, unknown> = {};
+    const mediaSession = {
+      metadata: { title: 'Delivery' } as unknown,
+      playbackState: 'playing',
+      setPositionState: vi.fn(),
+      setActionHandler: vi.fn((action: string, handler: unknown) => { handlers[action] = handler; }),
+    };
+    Object.defineProperty(navigator, 'mediaSession', { value: mediaSession, configurable: true });
+    const cs = await freshCallSound();
+    cs.startCallSound();
+    const el = FakeAudio.instances[0];
+    await vi.waitFor(() => expect(el.paused).toBe(false));
+    cs.stopCallSound();
+    expect(el.paused).toBe(true);
+    expect(el.currentTime).toBe(0);
+    expect(mediaSession.metadata).toBeNull();
+    expect(mediaSession.playbackState).toBe('none');
+    expect(mediaSession.setPositionState).toHaveBeenCalledWith();
+    for (const action of ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack']) {
+      expect(handlers[action]).toBeNull();
+    }
+    // src continua carregado: remover desfaria o preparo no iPhone.
+    expect(el.src).not.toBe('');
+  });
+
+  it('desbloqueio silencioso também não deixa player na tela de bloqueio', async () => {
+    const mediaSession = {
+      metadata: { title: 'Delivery' } as unknown,
+      playbackState: 'playing',
+      setPositionState: vi.fn(),
+      setActionHandler: vi.fn(),
+    };
+    Object.defineProperty(navigator, 'mediaSession', { value: mediaSession, configurable: true });
+    const cs = await freshCallSound();
+    await cs.unlockCallSound();
+    expect(cs.callSoundUnlocked()).toBe(true);
+    expect(mediaSession.metadata).toBeNull();
+    expect(mediaSession.playbackState).toBe('none');
+  });
 });
