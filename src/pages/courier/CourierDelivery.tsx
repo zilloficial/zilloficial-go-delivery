@@ -115,7 +115,7 @@ export default function CourierDelivery() {
   const markers: MapMarker[] = [{ id: 's', kind: 'store', position: pts.pickup },
     ...(stops.length ? stops.map((x) => ({ id: `stop${x.seq}`, kind: 'dest' as const, position: { lat: x.lat, lng: x.lng } }))
       : [{ id: 'd', kind: 'dest' as const, position: pts.dropoff }])];
-  if (tracking.position) markers.push({ id: 'me', kind: 'me', position: tracking.position });
+  if (tracking.position) markers.push({ id: 'me', kind: 'me-busy', position: tracking.position, heading: tracking.heading });
   const stepIdx = { courier_assigned: 1, arrived_pickup: 2, picked_up: 3, arrived_dropoff: 4, returning: 3 }[d.status] ?? 1;
 
   return (

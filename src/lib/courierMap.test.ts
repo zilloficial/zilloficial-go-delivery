@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeAvailableCount, normalizeCourierMap } from './courierMap';
+import { homeAvailableCount, normalizeCourierMap, ownCourierStatus } from './courierMap';
 
 describe('mapa de entregadores com offline', () => {
   it('separa disponível/ocupado/offline da lista única com status', () => {
@@ -55,5 +55,18 @@ describe('selo da home do lojista bate com os marcadores', () => {
       && (p.distanceM == null || p.distanceM <= 5000));
     expect(counted.map((p) => p.id)).toEqual(['1']);
     expect(data.points).toContain(counted[0]);
+  });
+});
+
+describe('marcador da própria posição do motoboy', () => {
+  it('online livre = moto verde (available)', () => {
+    expect(ownCourierStatus(true, false)).toBe('available');
+  });
+  it('em entrega = moto amarela (busy), mesmo online', () => {
+    expect(ownCourierStatus(true, true)).toBe('busy');
+    expect(ownCourierStatus(false, true)).toBe('busy');
+  });
+  it('offline sem entrega = moto vermelha (offline)', () => {
+    expect(ownCourierStatus(false, false)).toBe('offline');
   });
 });

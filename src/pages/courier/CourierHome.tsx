@@ -23,6 +23,7 @@ import { SubscriptionCard } from './SubscriptionCard';
 import { getCurrentPosition, resolveLocateTarget, type LatLng } from '@/lib/geo';
 import { OFFERS_POLL_MS, OFFERS_POLL_REALTIME_MS } from '@/lib/pending';
 import { AnimatedMoney, EyeToggle, HIDDEN_MONEY, useHiddenValues } from '@/components/animated-money';
+import { ownCourierStatus } from '@/lib/courierMap';
 
 interface OfferStop { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }
 interface Offer {
@@ -273,7 +274,7 @@ export default function CourierHome() {
 
   const me = tracking.position ?? fallbackPos;
   const markers: MapMarker[] = [];
-  if (me) markers.push({ id: 'me', kind: 'me', position: me });
+  if (me) markers.push({ id: 'me', kind: `me-${ownCourierStatus(online, !!activeId)}`, position: me, heading: tracking.heading });
   if (offer) {
     markers.push({ id: 'pickup', kind: 'store', position: { lat: offer.pickup_lat, lng: offer.pickup_lng } });
     markers.push({ id: 'drop', kind: 'dest', position: { lat: offer.dropoff_lat, lng: offer.dropoff_lng } });

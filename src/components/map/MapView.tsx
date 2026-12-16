@@ -15,7 +15,8 @@ import { resolveMapStyle } from './basemapStyle';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
-export type MarkerKind = 'store' | 'dest' | 'courier' | 'me' | 'courier-available' | 'courier-busy' | 'courier-offline';
+export type MarkerKind = 'store' | 'dest' | 'courier' | 'courier-available' | 'courier-busy' | 'courier-offline'
+  | 'me-available' | 'me-busy' | 'me-offline';
 /** Marcador do motoboy por status: verde disponível, amarelo ocupado, vermelho offline. */
 export const COURIER_MARKER: Record<'available' | 'busy' | 'offline', string> = {
   available: '/mascote/marcador_verde.webp',
@@ -27,7 +28,7 @@ export interface MapZone {
   center_lat?: number | null; center_lng?: number | null; radius_m?: number | null;
   polygon?: { lat: number; lng: number }[]; color?: string;
 }
-export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string; title?: string }
+export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string; title?: string; /** Rumo do GPS em graus (0 = norte), quando conhecido. */ heading?: number | null }
 export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
 
 const MAP_STYLE = resolveMapStyle(import.meta.env.VITE_MAP_STYLE_URL as string | undefined);
@@ -40,25 +41,38 @@ export function MapsProvider({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function Pin({ kind, label }: { kind: MarkerKind; label?: string }) {
+function Pin({ kind, label, heading }: { kind: MarkerKind; label?: string; heading?: number | null }) {
   if (label) return (
     <div className="grid h-11 w-11 cursor-grab place-items-center rounded-full border-4 border-white bg-brand-black font-display text-sm font-extrabold text-white shadow-lg active:cursor-grabbing">{label}</div>
   );
-  if (kind.startsWith('courier')) {
-    const src = kind === 'courier-available' ? COURIER_MARKER.available
-      : kind === 'courier-offline' ? COURIER_MARKER.offline : COURIER_MARKER.busy;
-    const alt = kind === 'courier-available' ? 'Motoboy disponível'
-      : kind === 'courier-offline' ? 'Motoboy offline' : 'Motoboy ocupado';
-    return <img src={src} alt={alt} draggable={false}
-      className="h-14 w-auto select-none drop-shadow-[0_4px_6px_rgba(0,0,0,0.35)]" />;
-  }
-  if (kind === 'me') {
+  if (kind.startsWith('courier') || kind.startsWith('me-')) {
+    // Mesma arte de moto aprovada por status; a do próprio motoboy (me-*)
+    // vai um pouco maior, com anel pulsante na base para ele se achar no
+    // mapa, e setinha de rumo quando o GPS informa a direção.
+    const status = kind.endsWith('available') ? 'available'
+      : kind.endsWith('offline') ? 'offline' : 'busy';
+    const self = kind.startsWith('me-');
+    const alt = self
+      ? `Você · ${status === 'available' ? 'disponível' : status === 'offline' ? 'offline' : 'em entrega'}`
+      : status === 'available' ? 'Motoboy disponível'
+        : status === 'offline' ? 'Motoboy offline' : 'Motoboy ocupado';
+    const img = <img src={COURIER_MARKER[status]} alt={alt} draggable={false}
+      className={cn('w-auto select-none drop-shadow-[0_4px_6px_rgba(0,0,0,0.35)]', self ? 'h-16' : 'h-14')} />;
+    if (!self) return img;
     return (
       <div className="relative">
-        <span className="absolute inset-0 -m-3 animate-ping rounded-full bg-brand-orange/30" />
-        <div className="grid h-11 w-11 place-items-center rounded-full border-4 border-white bg-brand-black text-white shadow-lg">
-          <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" />
-        </div>
+        <span className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/3">
+          <span className="block h-3 w-10 animate-ping rounded-full bg-brand-orange/35" />
+        </span>
+        <span className="absolute bottom-0 left-1/2 h-2.5 w-8 -translate-x-1/2 translate-y-1/3 rounded-full border-2 border-white bg-brand-orange/70 shadow" />
+        {img}
+        {heading != null && Number.isFinite(heading) && (
+          <span className="absolute -right-1 top-0 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-brand-black shadow-lg"
+            aria-label={`Direção ${Math.round(heading)} graus`}>
+            <Navigation className="h-3.5 w-3.5 fill-brand-orange text-brand-orange"
+              style={{ transform: `rotate(${heading}deg)` }} />
+          </span>
+        )}
       </div>
     );
   }
@@ -269,7 +283,7 @@ export function MapView({
   }, []);
 
   // marcadores
-  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.title ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}`).join('|');
+  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.title ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}:${m.heading == null ? '' : Math.round(m.heading / 10)}`).join('|');
   useEffect(() => {
     if (!map) return;
     const current = markersRef.current;
@@ -279,7 +293,7 @@ export function MapView({
       const existing = current.get(mk.id);
       if (existing) {
         existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
-        existing.root.render(<Pin kind={mk.kind} label={mk.label} />);
+        existing.root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} />);
         const el = existing.marker.getElement();
         if (mk.title) {
           el.title = mk.title;
@@ -294,11 +308,11 @@ export function MapView({
         const el = document.createElement('div');
         if (mk.title) el.title = mk.title;
         const root = createRoot(el);
-        root.render(<Pin kind={mk.kind} label={mk.label} />);
+        root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} />);
         const marker = new maplibregl.Marker({
           element: el, draggable: !!mk.draggable,
           // ponta inferior do marcador do mascote aponta a posição exata
-          anchor: mk.kind.startsWith('courier') ? 'bottom' : 'center',
+          anchor: mk.kind.startsWith('courier') || mk.kind.startsWith('me-') ? 'bottom' : 'center',
         })
           .setLngLat([mk.position.lng, mk.position.lat])
           .addTo(map);

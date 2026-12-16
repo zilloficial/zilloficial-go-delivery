@@ -3,7 +3,7 @@ import { apiPost } from '@/lib/api';
 import { geoErrorMessage, haversine, type LatLng } from '@/lib/geo';
 
 export interface TrackingState {
-  position: LatLng | null; accuracy: number | null; lastSentAt: number | null; error: string | null; stale: boolean;
+  position: LatLng | null; accuracy: number | null; /** Rumo do GPS em graus; null parado/sem sinal. */ heading: number | null; lastSentAt: number | null; error: string | null; stale: boolean;
 }
 
 /**
@@ -14,7 +14,7 @@ export interface TrackingState {
  *    a versão nativa (Capacitor) deve usar um plugin de background geolocation.
  */
 export function useCourierTracking(enabled: boolean, inDelivery: boolean): TrackingState {
-  const [state, setState] = useState<TrackingState>({ position: null, accuracy: null, lastSentAt: null, error: null, stale: false });
+  const [state, setState] = useState<TrackingState>({ position: null, accuracy: null, heading: null, lastSentAt: null, error: null, stale: false });
   const last = useRef<{ at: number; pos: LatLng } | null>(null);
   const pending = useRef<GeolocationPosition | null>(null);
   const lastPos = useRef<GeolocationPosition | null>(null);
@@ -53,7 +53,7 @@ export function useCourierTracking(enabled: boolean, inDelivery: boolean): Track
     const watch = navigator.geolocation.watchPosition((p) => {
       lastPos.current = p;
       const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
-      setState((s) => ({ ...s, position: pos, accuracy: p.coords.accuracy }));
+      setState((s) => ({ ...s, position: pos, accuracy: p.coords.accuracy, heading: p.coords.heading }));
       const l = last.current;
       if (!l || Date.now() - l.at >= minMs || haversine(l.pos, pos) >= minM) send(p);
     }, (e) => setState((s) => ({ ...s, error: geoErrorMessage(e) })), { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });

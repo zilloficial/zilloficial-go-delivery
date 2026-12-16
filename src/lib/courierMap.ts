@@ -104,3 +104,13 @@ export function homeAvailableCount(points: CourierMapPoint[], radiusM = 5000): n
   return points.filter((p) => p.status === 'available' && p.eligible !== false
     && (p.distanceM == null || p.distanceM <= radiusM)).length;
 }
+
+/**
+ * Status do próprio motoboy para o marcador da posição dele no mapa
+ * (home e entrega ativa): em entrega = ocupado (moto amarela), online
+ * livre = disponível (verde), offline = vermelho na última posição.
+ */
+export function ownCourierStatus(online: boolean, hasActiveDelivery: boolean): CourierMapStatus {
+  if (hasActiveDelivery) return 'busy';
+  return online ? 'available' : 'offline';
+}
