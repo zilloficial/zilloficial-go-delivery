@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import {
-  AlertTriangle, Bell, Bike, Clock, Package, Radar, Search, Store, TrendingUp, Wallet,
+  AlertTriangle, Bell, Bike, CheckCircle2, Package, Radar, Search, TrendingUp, Wallet,
 } from 'lucide-react';
+import { AnimatedMoney, AnimatedNumber, EyeToggle, useHiddenValues } from '@/components/animated-money';
 import { CourierLegend, MapView, type MapMarker } from '@/components/map/MapView';
 import { useZones } from '@/hooks/useZones';
 import { Skeleton } from '@/components/ui';
@@ -17,12 +18,13 @@ import { useAdmin } from '@/hooks/useAdmin';
 
 interface Dash {
   deliveries_today: number; active_now: number; searching_now: number; gmv_today: number; gmv_month: number; revenue_today: number;
-  revenue_month: number; couriers_online: number; couriers_pending: number; couriers_total: number;
+  revenue_month: number; revenue_today_subscriptions?: number; revenue_today_recharge_fees?: number;
+  couriers_online: number; couriers_pending: number; couriers_total: number;
   merchants_total: number; refunds_pending: number; series: { day: string; deliveries: number; revenue: number }[];
 }
 interface Recent { id: string; code: string; status: string; created_at: string; pickup_name: string; recipient_name: string; price_total_cents: number; courier_name: string | null }
 
-function Kpi({ icon, label, value, hint, to }: { icon: React.ReactNode; label: string; value: React.ReactNode; hint?: string; to?: string }) {
+function Kpi({ icon, label, value, hint, to }: { icon: React.ReactNode; label: string; value: React.ReactNode; hint?: React.ReactNode; to?: string }) {
   const body = (
     <div className="h-full rounded-[1.75rem] bg-white p-5 shadow-soft ring-1 ring-black/5 transition hover:shadow-lift">
       <div className="flex items-center justify-between">
@@ -45,6 +47,7 @@ export default function AdminDashboard() {
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const zones = useZones();
+  const { hidden, toggleHidden } = useHiddenValues('go-admin-finance-hidden');
 
   useEffect(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Cuiaba';
@@ -77,7 +80,6 @@ export default function AdminDashboard() {
     ...s, label: new Date(s.day + 'T12:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
   })), [d]);
   const weekDeliveries = series.slice(-7).reduce((s, x) => s + x.deliveries, 0);
-  const weekRevenue = series.slice(-7).reduce((s, x) => s + x.revenue, 0);
   const filtered = recent.filter((r) => !q
     || `${r.code} ${r.pickup_name} ${r.recipient_name} ${r.courier_name ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   const recentPage = usePagination(filtered, [q]);
@@ -116,10 +118,7 @@ export default function AdminDashboard() {
               <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-go-gradient opacity-30 blur-2xl" />
               <div className="relative">
                 <h1 className="font-display text-2xl font-extrabold md:text-3xl">Olá, {firstName}! 👋</h1>
-                <p className="mt-1 text-sm text-white/70">
-                  Hoje: <b className="text-white">{d.deliveries_today} entregas</b> · {d.active_now} em andamento ·{' '}
-                  <b className="text-white">{brl(d.revenue_today)}</b> de receita GO · {d.couriers_online} motoboys online.
-                </p>
+                <p className="mt-1 text-sm text-white/70">Resumo de hoje da operação GO Delivery.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
                   <Link to="/admin/entregas" className="rounded-full bg-brand-orange px-4 py-2 text-sm font-bold text-white">Ver entregas</Link>
                   <Link to="/admin/motoboys" className="rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20">
@@ -129,57 +128,48 @@ export default function AdminDashboard() {
               </div>
             </section>
 
-            {/* grade de cards */}
+            {/* poucos números grandes: operação, receita GO explicada e motoboys */}
             <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <Kpi icon={<Package className="h-4 w-4" />} label="Entregas hoje" value={d.deliveries_today} hint={`${weekDeliveries} nos últimos 7 dias`} to="/admin/entregas" />
-              <Kpi icon={<Radar className="h-4 w-4" />} label="Em andamento" value={d.active_now} hint={`${d.searching_now} procurando entregador`} to="/admin/entregas" />
-              <Kpi icon={<Wallet className="h-4 w-4" />} label="Faturado hoje" value={brl(d.gmv_today)} hint={`Mês: ${brl(d.gmv_month)}`} />
-              <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Receita GO hoje" value={brl(d.revenue_today)} hint={`7 dias: ${brl(weekRevenue)} · mês: ${brl(d.revenue_month)}`} />
-              <Kpi icon={<Bike className="h-4 w-4" />} label="Motoboys online" value={d.couriers_online} hint={`${d.couriers_total} aprovados`} to="/admin/motoboys" />
-              <Kpi icon={<Clock className="h-4 w-4" />} label="Aguardando aprovação" value={d.couriers_pending} to="/admin/motoboys" />
-              <Kpi icon={<Store className="h-4 w-4" />} label="Lojistas" value={d.merchants_total} to="/admin/lojistas" />
-              <Kpi icon={<AlertTriangle className="h-4 w-4" />} label="Estornos pendentes" value={d.refunds_pending} to="/admin/financeiro" />
+              <Kpi icon={<Package className="h-4 w-4" />} label="Entregas hoje"
+                value={<AnimatedNumber value={d.deliveries_today} />}
+                hint={`${d.active_now} em andamento agora${d.searching_now ? ` · ${d.searching_now} procurando entregador` : ''} · ${weekDeliveries} em 7 dias`}
+                to="/admin/entregas" />
+              <div className="relative">
+                <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Receita GO hoje"
+                  value={<AnimatedMoney cents={d.revenue_today} hidden={hidden} />}
+                  hint={(
+                    <span className="block space-y-0.5">
+                      <span className="block">Mensalidades dos motoboys: <b className="text-brand-black"><AnimatedMoney cents={d.revenue_today_subscriptions ?? 0} hidden={hidden} /></b></span>
+                      <span className="block">Taxas das recargas dos lojistas: <b className="text-brand-black"><AnimatedMoney cents={d.revenue_today_recharge_fees ?? 0} hidden={hidden} /></b></span>
+                      <span className="block">Mês: <AnimatedMoney cents={d.revenue_month} hidden={hidden} /></span>
+                    </span>
+                  )} to="/admin/financeiro" />
+                <span className="absolute bottom-2 right-2"><EyeToggle hidden={hidden} onToggle={toggleHidden} /></span>
+              </div>
+              <Kpi icon={<Wallet className="h-4 w-4" />} label="Corridas hoje — motoboys"
+                value={<AnimatedMoney cents={d.gmv_today} hidden={hidden} />}
+                hint={<span>100% do frete, vai para os motoboys · mês: <AnimatedMoney cents={d.gmv_month} hidden={hidden} /></span>} />
+              <Kpi icon={<Bike className="h-4 w-4" />} label="Motoboys online"
+                value={<AnimatedNumber value={d.couriers_online} />}
+                hint={`${d.couriers_total} aprovados · ${d.merchants_total} lojistas`}
+                to="/admin/motoboys" />
             </div>
 
-            {/* gráficos */}
-            <div className="mt-4 grid gap-4 lg:grid-cols-2">
-              <section className="rounded-[1.75rem] bg-white p-5 shadow-soft ring-1 ring-black/5">
-                <div className="flex items-baseline justify-between">
-                  <h2 className="font-bold">Entregas concluídas</h2>
-                  <span className="text-xs font-semibold text-brand-muted">14 dias</span>
-                </div>
-                <div className="mt-3 h-52">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={series}>
-                      <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} />
-                      <Tooltip formatter={(v: number) => [v, 'Entregas']} labelFormatter={(l) => `Dia ${l}`} />
-                      <Bar dataKey="deliveries" name="Entregas" fill="#FF5A00" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </section>
-              <section className="rounded-[1.75rem] bg-white p-5 shadow-soft ring-1 ring-black/5">
-                <div className="flex items-baseline justify-between">
-                  <h2 className="font-bold">Receita GO</h2>
-                  <span className="text-xs font-semibold text-brand-muted">14 dias</span>
-                </div>
-                <div className="mt-3 h-52">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={series}>
-                      <defs>
-                        <linearGradient id="goRevenue" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#FF5A00" stopOpacity={0.45} />
-                          <stop offset="100%" stopColor="#FF5A00" stopOpacity={0.03} />
-                        </linearGradient>
-                      </defs>
-                      <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} />
-                      <Tooltip formatter={(v: number) => [brl(v), 'Receita']} labelFormatter={(l) => `Dia ${l}`} />
-                      <Area type="monotone" dataKey="revenue" name="Receita" stroke="#FF5A00" strokeWidth={2.5} fill="url(#goRevenue)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </section>
-            </div>
+            <section className="mt-4 rounded-[1.75rem] bg-white p-5 shadow-soft ring-1 ring-black/5">
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-bold">Entregas concluídas</h2>
+                <span className="text-xs font-semibold text-brand-muted">14 dias</span>
+              </div>
+              <div className="mt-3 h-44">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={series}>
+                    <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} />
+                    <Tooltip formatter={(v: number) => [v, 'Entregas']} labelFormatter={(l) => `Dia ${l}`} />
+                    <Bar dataKey="deliveries" name="Entregas" fill="#FF5A00" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
 
             {can('couriers') && (
               <section className="mt-4 overflow-hidden rounded-[1.75rem] bg-white shadow-soft ring-1 ring-black/5">
@@ -202,24 +192,32 @@ export default function AdminDashboard() {
           {/* painel direito escuro: pendências + recentes */}
           <aside className="rounded-[2rem] bg-brand-black p-5 text-white xl:sticky xl:top-6">
             <h2 className="font-display text-lg font-extrabold">Precisa de atenção</h2>
-            <div className="mt-4 space-y-2">
-              <Link to="/admin/motoboys" className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
-                <span className="flex items-center gap-2 text-sm font-semibold"><Bike className="h-4 w-4 text-brand-orange" /> Cadastros aguardando revisão</span>
-                <b className={d.couriers_pending ? 'text-brand-orange' : 'text-white/50'}>{d.couriers_pending}</b>
-              </Link>
-              <Link to="/admin/entregas" className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
-                <span className="flex items-center gap-2 text-sm font-semibold"><Radar className="h-4 w-4 text-brand-orange" /> Procurando entregador</span>
-                <b className={d.searching_now ? 'text-brand-orange' : 'text-white/50'}>{d.searching_now}</b>
-              </Link>
-              <Link to="/admin/financeiro" className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
-                <span className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-brand-orange" /> Estornos pendentes</span>
-                <b className={d.refunds_pending ? 'text-brand-orange' : 'text-white/50'}>{d.refunds_pending}</b>
-              </Link>
-              <div className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3">
-                <span className="flex items-center gap-2 text-sm font-semibold"><Package className="h-4 w-4 text-brand-orange" /> Em andamento agora</span>
-                <b>{d.active_now}</b>
+            {attention === 0 ? (
+              <p className="mt-4 flex items-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-white/80">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" /> Tudo em dia, nada pendente.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-2">
+                {d.couriers_pending > 0 && (
+                  <Link to="/admin/motoboys" className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
+                    <span className="flex items-center gap-2 text-sm font-semibold"><Bike className="h-4 w-4 text-brand-orange" /> Cadastros aguardando revisão</span>
+                    <b className="text-brand-orange">{d.couriers_pending}</b>
+                  </Link>
+                )}
+                {d.searching_now > 0 && (
+                  <Link to="/admin/entregas" className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
+                    <span className="flex items-center gap-2 text-sm font-semibold"><Radar className="h-4 w-4 text-brand-orange" /> Procurando entregador</span>
+                    <b className="text-brand-orange">{d.searching_now}</b>
+                  </Link>
+                )}
+                {d.refunds_pending > 0 && (
+                  <Link to="/admin/financeiro" className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
+                    <span className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-brand-orange" /> Estornos pendentes</span>
+                    <b className="text-brand-orange">{d.refunds_pending}</b>
+                  </Link>
+                )}
               </div>
-            </div>
+            )}
 
             <h3 className="mt-6 font-display font-extrabold">Entregas recentes</h3>
             {filtered.length === 0 ? (
