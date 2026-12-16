@@ -7,6 +7,7 @@ import { useSignedUrl } from '@/lib/storage';
 import { downloadCSV } from '@/lib/export';
 import { ACTIVE_STATUSES, brl, CATEGORY_LABEL, dateTime, km, maskPhone, STATUS_LABEL } from '@/lib/format';
 import { AdminPage } from './AdminLayout';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 // ======================= ENTREGAS
 interface DRow {
@@ -90,6 +91,7 @@ export function AdminDeliveries() {
     if (filter === 'cancelled' && !['cancelled', 'payment_failed'].includes(d.status)) return false;
     return !q || [d.code, d.pickup_name, d.recipient_name, d.dropoff_district].some((x) => x.toLowerCase().includes(q.toLowerCase()));
   }), [rows, filter, q]);
+  const listPage = usePagination(list, [filter, q]);
   return (
     <AdminPage title="Entregas" subtitle="Atualiza a cada 15 segundos · últimas 500"
       actions={<Button variant="outline" size="sm" disabled={!list.length} onClick={() => downloadCSV('entregas.csv',
@@ -106,7 +108,7 @@ export function AdminDeliveries() {
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-brand-bg text-left text-xs text-brand-muted"><tr><th className="p-3">Código</th><th>Data</th><th>Lojista</th><th>Destino</th><th>Entregador</th><th>Status</th><th className="pr-3 text-right">Total</th></tr></thead>
             <tbody className="divide-y divide-black/5">
-              {list.map((d) => (
+              {listPage.pageItems.map((d) => (
                 <tr key={d.id} onClick={() => setSel(d)} className="cursor-pointer hover:bg-brand-bg">
                   <td className="p-3 font-mono text-xs">{d.code}</td><td>{dateTime(d.created_at)}</td><td>{d.pickup_name}</td><td>{d.dropoff_district}</td>
                   <td>{d.courier_name ?? '—'}</td><td><Badge tone={tone(d.status)}>{STATUS_LABEL[d.status]}</Badge></td>
@@ -116,6 +118,7 @@ export function AdminDeliveries() {
             </tbody>
           </table>
         )}
+        {rows && <Pagination page={listPage.page} totalPages={listPage.totalPages} total={listPage.total} onPage={listPage.setPage} className="px-3 pb-3" />}
       </div>
       <DeliverySheet d={sel} onClose={() => setSel(null)} onDone={load} />
     </AdminPage>
@@ -144,6 +147,9 @@ export function AdminFinance() {
       }).catch(() => setPays([]));
   }, []);
   const confirmedMonth = received;
+  const paysPage = usePagination(pays ?? [], [tab]);
+  const refsPage = usePagination(refs, [tab]);
+  const poutsPage = usePagination(pouts, [tab]);
   const st: Record<string, 'green' | 'yellow' | 'red' | 'gray'> = { confirmed: 'green', done: 'green', pending: 'yellow', requested: 'yellow', processing: 'yellow', refund_requested: 'yellow', scheduled: 'yellow', failed: 'red', refunded: 'gray', cancelled: 'gray' };
   return (
     <AdminPage title="Financeiro">
@@ -155,22 +161,25 @@ export function AdminFinance() {
       </div>
       <div className="mt-5"><Chips value={tab} onChange={setTab} options={[{ value: 'payments', label: 'Pagamentos' }, { value: 'refunds', label: `Estornos (${refs.length})` }, { value: 'payouts', label: 'Repasses' }]} /></div>
       <div className="card mt-4 divide-y divide-black/5 p-2">
-        {tab === 'payments' && (!pays ? <Skeleton className="h-40" /> : pays.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum pagamento ainda.</p> : pays.map((p) => (
+        {tab === 'payments' && (!pays ? <Skeleton className="h-40" /> : pays.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum pagamento ainda.</p> : paysPage.pageItems.map((p) => (
           <div key={p.id} className="flex items-center gap-3 p-3 text-sm">
             <div className="min-w-0 flex-1"><p className="truncate font-semibold">{p.delivery_code} · {p.pickup_name}</p><p className="text-xs text-brand-muted">{dateTime(p.created_at)} · {p.method === 'pix' ? 'Pix' : p.method === 'app_credits' ? 'Créditos do app' : 'Cartão'} · {p.environment}</p></div>
             <Badge tone={st[p.status] ?? 'gray'}>{p.status}</Badge><b>{brl(p.amount_cents)}</b>
           </div>)))}
-        {tab === 'refunds' && (refs.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum estorno.</p> : refs.map((r) => (
+        {tab === 'refunds' && (refs.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum estorno.</p> : refsPage.pageItems.map((r) => (
           <div key={r.id} className="flex items-center gap-3 p-3 text-sm">
             <div className="min-w-0 flex-1"><p className="truncate font-semibold">{r.reason}</p><p className="text-xs text-brand-muted">{dateTime(r.created_at)}{r.error ? ` · ${r.error}` : ''}</p></div>
             <Badge tone={st[r.status] ?? 'gray'}>{r.status}</Badge><b>{brl(r.amount_cents)}</b>
           </div>)))}
-        {tab === 'payouts' && (pouts.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum repasse ainda.</p> : pouts.map((p) => (
+        {tab === 'payouts' && (pouts.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum repasse ainda.</p> : poutsPage.pageItems.map((p) => (
           <div key={p.id} className="flex items-center gap-3 p-3 text-sm">
             <div className="min-w-0 flex-1"><p className="truncate font-semibold">{p.courier_name}</p><p className="text-xs text-brand-muted">{p.period_start} a {p.period_end}{p.error ? ` · ${p.error}` : ''}</p></div>
             <Badge tone={st[p.status] ?? 'gray'}>{p.status}</Badge><b>{brl(p.amount_cents)}</b>
           </div>)))}
       </div>
+      {tab === 'payments' && pays && <Pagination page={paysPage.page} totalPages={paysPage.totalPages} total={paysPage.total} onPage={paysPage.setPage} />}
+      {tab === 'refunds' && <Pagination page={refsPage.page} totalPages={refsPage.totalPages} total={refsPage.total} onPage={refsPage.setPage} />}
+      {tab === 'payouts' && <Pagination page={poutsPage.page} totalPages={poutsPage.totalPages} total={poutsPage.total} onPage={poutsPage.setPage} />}
       <p className="mt-3 text-xs text-brand-muted">Estornos com falha são reenviados automaticamente pela tarefa agendada (docs/DEPLOY.md).</p>
     </AdminPage>
   );

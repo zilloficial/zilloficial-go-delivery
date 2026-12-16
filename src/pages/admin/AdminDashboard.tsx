@@ -7,6 +7,7 @@ import {
 import { CourierLegend, MapView, type MapMarker } from '@/components/map/MapView';
 import { useZones } from '@/hooks/useZones';
 import { Skeleton } from '@/components/ui';
+import { Pagination, usePagination } from '@/components/Pagination';
 import { apiGet } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime, STATUS_LABEL } from '@/lib/format';
@@ -79,6 +80,7 @@ export default function AdminDashboard() {
   const weekRevenue = series.slice(-7).reduce((s, x) => s + x.revenue, 0);
   const filtered = recent.filter((r) => !q
     || `${r.code} ${r.pickup_name} ${r.recipient_name} ${r.courier_name ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const recentPage = usePagination(filtered, [q]);
   const firstName = profile?.full_name?.split(' ')[0] ?? 'Super Admin';
   const attention = d ? d.couriers_pending + d.refunds_pending + d.searching_now : 0;
 
@@ -224,7 +226,7 @@ export default function AdminDashboard() {
               <p className="mt-3 text-sm text-white/50">{q ? 'Nada encontrado para essa busca.' : 'Nenhuma entrega ainda.'}</p>
             ) : (
               <ul className="mt-3 space-y-2">
-                {filtered.map((r) => (
+                {recentPage.pageItems.map((r) => (
                   <li key={r.id}>
                     <Link to="/admin/entregas" className="block rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
                       <span className="flex items-center justify-between gap-2">
@@ -242,6 +244,7 @@ export default function AdminDashboard() {
                 ))}
               </ul>
             )}
+            <Pagination dark page={recentPage.page} totalPages={recentPage.totalPages} total={recentPage.total} onPage={recentPage.setPage} />
 
             <Link to="/admin/entregas" className="mt-5 block rounded-full bg-brand-orange py-3.5 text-center font-display font-extrabold text-white">
               Ver todas as entregas

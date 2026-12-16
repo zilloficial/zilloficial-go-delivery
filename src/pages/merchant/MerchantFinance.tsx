@@ -16,6 +16,7 @@ import {
 } from '@/lib/wallet';
 import { RechargeSection, type MerchantWallet } from './RechargeSection';
 import { effectiveRechargeStatus, PAYMENT_STATUS_LABEL } from '@/lib/monetization';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 interface PaymentRow {
   id: string; created_at: string; confirmed_at: string | null; amount_cents: number; method: string; status: string;
@@ -111,6 +112,8 @@ export default function MerchantFinance() {
   const entries = (credits?.transactions ?? [])
     .map((t) => ({ ...t, entry: classifyCreditTx(t.kind, t.description) }))
     .filter((t) => entryFilter === 'all' || t.entry === entryFilter);
+  const entriesPage = usePagination(entries, [entryFilter]);
+  const paymentsPage = usePagination(list, [period, from, to]);
 
   const scrollToRecharge = () =>
     document.getElementById('recarregar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -179,7 +182,7 @@ export default function MerchantFinance() {
         </div>
         {entries.length ? (
           <div className="card mt-4 divide-y divide-black/5 p-2 md:p-3">
-            {entries.map((t) => {
+            {entriesPage.pageItems.map((t) => {
               const Icon = ENTRY_ICON[t.entry];
               return (
                 <div key={t.id} className="flex items-center gap-3 p-3">
@@ -209,6 +212,7 @@ export default function MerchantFinance() {
             </p>
           </div>
         )}
+        <Pagination page={entriesPage.page} totalPages={entriesPage.totalPages} total={entriesPage.total} onPage={entriesPage.setPage} />
 
         {/* Histórico de pagamentos */}
         <h2 className="mb-3 mt-10 font-display text-lg font-extrabold md:mt-12">Histórico de pagamentos</h2>
@@ -227,7 +231,7 @@ export default function MerchantFinance() {
         </div>
         {loading ? <Skeleton className="mt-5 h-40" /> : list.length === 0 ? <EmptyState art="cupom" title="Sem pagamentos no período" /> : (
           <div className="card mt-5 divide-y divide-black/5 p-2 md:p-3">
-            {list.map((r) => (
+            {paymentsPage.pageItems.map((r) => (
               <div key={r.id} className="flex items-center gap-3 p-3">
                 <div className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg"><Receipt className="h-5 w-5 text-brand-muted" /></div>
                 <div className="min-w-0 flex-1">
@@ -243,6 +247,7 @@ export default function MerchantFinance() {
             ))}
           </div>
         )}
+        {!loading && <Pagination page={paymentsPage.page} totalPages={paymentsPage.totalPages} total={paymentsPage.total} onPage={paymentsPage.setPage} />}
       </Page>
       <BottomNav items={merchantNav} action={{ to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
     </div>

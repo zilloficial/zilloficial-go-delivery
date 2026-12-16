@@ -7,6 +7,7 @@ import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime, maskCPF, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 /**
  * Repasses semanais (etapa B): o ciclo fecha no dia configurado e congela
@@ -49,6 +50,7 @@ const pixLabel = (c: CourierRow) => {
 
 export function PayoutsTab() {
   const [data, setData] = useState<PayoutsView | null>(null);
+  const historyPage = usePagination(data?.history ?? []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
@@ -295,7 +297,7 @@ export function PayoutsTab() {
           </p>
         ) : (
           <ul className="mt-2 divide-y divide-black/5">
-            {data.history.map((h) => (
+            {historyPage.pageItems.map((h) => (
               <li key={h.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
                 <span className="min-w-0 flex-1">
                   <b className="block truncate">{h.courier_name}</b>
@@ -312,6 +314,7 @@ export function PayoutsTab() {
             ))}
           </ul>
         )}
+        <Pagination page={historyPage.page} totalPages={historyPage.totalPages} total={historyPage.total} onPage={historyPage.setPage} />
       </Card>
     </div>
   );

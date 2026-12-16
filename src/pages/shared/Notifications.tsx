@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthProvider';
 import { dateTime } from '@/lib/format';
 import { notificationLink } from '@/lib/notificationLink';
 import { cn } from '@/lib/cn';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 export default function Notifications() {
   const nav = useNavigate();
@@ -17,6 +18,7 @@ export default function Notifications() {
   const [tab, setTab] = useState<'all' | 'deliveries' | 'system'>('all');
   const isDelivery = (n: (typeof items)[number]) => !!n.data?.delivery_id || n.type.startsWith('delivery') || n.type.startsWith('offer');
   const visible = items.filter((n) => tab === 'all' || (tab === 'deliveries' ? isDelivery(n) : !isDelivery(n)));
+  const visiblePage = usePagination(visible, [tab]);
   // Tocou: marca como lida e abre direto no ponto mencionado.
   const open = (n: (typeof items)[number]) => {
     if (!n.read_at) markRead(n.id);
@@ -44,7 +46,7 @@ export default function Notifications() {
         </div>
         {loading ? <Skeleton className="h-40" /> : visible.length === 0 ? <div className="card"><EmptyState art="coracao" title="Tudo em dia" text="Nenhuma notificação aqui." /></div> : (
           <div className="grid gap-3 md:grid-cols-2">
-            {visible.map((n) => (
+            {visiblePage.pageItems.map((n) => (
               <button key={n.id} onClick={() => open(n)} className={cn('flex h-full w-full gap-3 rounded-3xl p-4 text-left ring-1 ring-black/5 transition hover:shadow-soft md:p-5', n.read_at ? 'bg-white' : 'bg-orange-50')}>
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white shadow-soft"><Bell className="h-4 w-4 text-brand-orange" /></div>
                 <div className="flex-1">
@@ -57,6 +59,7 @@ export default function Notifications() {
             ))}
           </div>
         )}
+        {!loading && <Pagination page={visiblePage.page} totalPages={visiblePage.totalPages} total={visiblePage.total} onPage={visiblePage.setPage} />}
       </Page>
       <BottomNav items={profile?.role === 'courier' ? courierNav : merchantNav} />
     </div>

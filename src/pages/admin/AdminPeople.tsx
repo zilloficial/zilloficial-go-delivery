@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/errors';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, dateTime, maskCPF, maskPhone } from '@/lib/format';
 import { AdminPage } from './AdminLayout';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 interface P { suspended_until?: string; banned_at?: string; birth_date?:string; has_access?:boolean; has_device?:boolean; id: string; full_name: string; email: string | null; phone: string | null; cpf: string | null; created_at: string; blocked_at: string | null; blocked_reason: string | null; avatar_path: string | null }
 
@@ -390,6 +391,7 @@ interface CreditTx { id: string; kind: string; amount_cents: number; balance_aft
 function MerchantCredits({ shopId }: { shopId: string }) {
   const { info } = useAdmin();
   const [data, setData] = useState<{ balance_cents: number; transactions: CreditTx[] } | null>(null);
+  const txPage = usePagination(data?.transactions ?? [], [shopId]);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
@@ -428,7 +430,7 @@ function MerchantCredits({ shopId }: { shopId: string }) {
       ) : <p className="mt-2 text-sm text-brand-muted">Somente o Super Admin adiciona ou remove créditos.</p>}
       {data && data.transactions.length > 0 && (
         <div className="mt-3 divide-y divide-black/5 rounded-2xl border border-black/5 p-2 text-sm">
-          {data.transactions.slice(0, 10).map((t) => (
+          {txPage.pageItems.map((t) => (
             <div key={t.id} className="flex items-center gap-3 p-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{t.description || t.kind}{t.delivery_code ? ` · ${t.delivery_code}` : ''}</p>
@@ -441,6 +443,7 @@ function MerchantCredits({ shopId }: { shopId: string }) {
           ))}
         </div>
       )}
+      <Pagination page={txPage.page} totalPages={txPage.totalPages} total={txPage.total} onPage={txPage.setPage} />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   type RechargeStatus, type SubscriptionPaymentStatus,
 } from '@/lib/monetization';
 import { cn } from '@/lib/cn';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 interface RechargeOptionsResponse extends RechargeOptions {
   /** Saldo total (inclui o reservado). */
@@ -78,6 +79,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
   const [opts, setOpts] = useState<RechargeOptionsResponse | null>(null);
   const [history, setHistory] = useState<RechargeHistoryItem[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyPage = usePagination(history);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Selection | null>(null);
@@ -589,7 +591,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
       )}
       {history.length ? (
         <Card className="divide-y divide-black/5 p-2">
-          {history.map((h) => { const status = effectiveRechargeStatus(h.status, h.expires_at); return (
+          {historyPage.pageItems.map((h) => { const status = effectiveRechargeStatus(h.status, h.expires_at); return (
             <div key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
               <div className="min-w-[55%] flex-1">
                 <p className="font-semibold">
@@ -623,6 +625,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
       ) : (
         <Card><p className="text-sm text-brand-muted">Nenhuma recarga ainda. Sua primeira recarga aparece aqui.</p></Card>
       )}
+      <Pagination page={historyPage.page} totalPages={historyPage.totalPages} total={historyPage.total} onPage={historyPage.setPage} />
     </section>
   );
 }

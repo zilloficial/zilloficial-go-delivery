@@ -12,12 +12,14 @@ import { ALL_PERMS, PERM_LABEL, useAdmin, type AdminPerm } from '@/hooks/useAdmi
 import { useAuth } from '@/context/AuthProvider';
 import { cn } from '@/lib/cn';
 import { AdminPage } from './AdminLayout';
+import { Pagination, usePagination } from '@/components/Pagination';
 import { DynamicsZones } from './DynamicsZones';
 
 // ======================= TARIFAS
 interface Pricing extends RawPricing { id: string; active: boolean; notes: string | null; created_at: string }
 export function AdminPricing() {
   const [rows, setRows] = useState<Pricing[] | null>(null);
+  const historyPage = usePagination(rows ?? []);
   const [f, setF] = useState<DistancePricingForm>(() => formFromPricing(null));
   const [notes, setNotes] = useState('');
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
@@ -50,7 +52,7 @@ export function AdminPricing() {
         <div>
           <h3 className="font-bold">Histórico</h3>
           <div className="mt-2 space-y-1 text-xs text-brand-muted">
-            {(rows ?? []).map((p) => {
+            {historyPage.pageItems.map((p) => {
               const n = normalizePricing(p);
               return (
                 <p key={p.id}>
@@ -61,6 +63,7 @@ export function AdminPricing() {
               );
             })}
           </div>
+          <Pagination page={historyPage.page} totalPages={historyPage.totalPages} total={historyPage.total} onPage={historyPage.setPage} />
         </div>
       </div>
     </AdminPage>
@@ -249,17 +252,19 @@ export function AdminAudit() {
   const [q, setQ] = useState('');
   useEffect(() => { apiGet<{ logs: Log[] }>('/admin/audit').then((r) => setRows(r.logs ?? [])).catch(() => setRows([])); }, []);
   const list = (rows ?? []).filter((r) => !q || `${r.action} ${ACTION[r.action] ?? ''} ${r.actor_name ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const listPage = usePagination(list, [q]);
   return (
     <AdminPage title="Auditoria" subtitle="Registro das ações sensíveis · últimas 300">
       <Input placeholder="Filtrar por ação ou pessoa" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-sm" />
       <div className="card mt-4 divide-y divide-black/5 p-2">
-        {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum registro.</p> : list.map((r) => (
+        {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum registro.</p> : listPage.pageItems.map((r) => (
           <div key={r.id} className="p-3 text-sm">
             <p><b>{ACTION[r.action] ?? r.action}</b> <span className="text-brand-muted">· {r.actor_name ?? (r.actor_id ? 'usuário' : 'sistema')} · {dateTime(r.created_at)}</span></p>
             {Object.keys(r.data ?? {}).length > 0 && <p className="mt-0.5 truncate font-mono text-[11px] text-brand-muted">{JSON.stringify(r.data)}</p>}
           </div>
         ))}
       </div>
+      {rows && <Pagination page={listPage.page} totalPages={listPage.totalPages} total={listPage.total} onPage={listPage.setPage} />}
     </AdminPage>
   );
 }

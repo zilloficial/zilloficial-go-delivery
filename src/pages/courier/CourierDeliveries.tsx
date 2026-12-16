@@ -10,6 +10,7 @@ import { brl } from '@/lib/format';
 import { CourierHero } from './ui';
 import { PendingDeliveries } from './PendingDeliveries';
 import { useCourier } from '@/hooks/useCourier';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 interface Row { id: string; code: string; status: string; created_at: string; pickup_name: string; dropoff_district: string; courier_payout_cents: number }
 type Filter = 'all' | 'active' | 'done' | 'cancelled';
@@ -40,6 +41,7 @@ export default function CourierDeliveries() {
     : filter === 'active' ? ACTIVE.includes(r.status)
     : filter === 'done' ? DONE.includes(r.status)
     : r.status === 'cancelled'), [rows, filter]);
+  const visiblePage = usePagination(visible, [filter]);
 
   return (
     <div className="min-h-dvh bg-white">
@@ -75,9 +77,10 @@ export default function CourierDeliveries() {
             ? <div className="card"><EmptyState title="Nenhuma entrega aqui" text={rows.length === 0 ? 'Fique online na tela inicial para começar a receber entregas.' : 'Nenhuma entrega neste filtro.'} /></div>
             : (
               <div className="card divide-y divide-black/5 p-2 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:bg-transparent md:p-0 md:shadow-none md:ring-0">
-                {visible.map((r) => <DeliveryItem key={r.id} to={`/entregador/entrega/${r.id}`} code={r.code} status={r.status} title={r.pickup_name} subtitle={r.dropoff_district} amount={r.courier_payout_cents} at={r.created_at} />)}
+                {visiblePage.pageItems.map((r) => <DeliveryItem key={r.id} to={`/entregador/entrega/${r.id}`} code={r.code} status={r.status} title={r.pickup_name} subtitle={r.dropoff_district} amount={r.courier_payout_cents} at={r.created_at} />)}
               </div>
             )}
+          {!loading && <Pagination page={visiblePage.page} totalPages={visiblePage.totalPages} total={visiblePage.total} onPage={visiblePage.setPage} />}
         </div>
         </div>
         </>)}

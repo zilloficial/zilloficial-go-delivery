@@ -10,6 +10,7 @@ import {
   useCheckoutReturn, usePaymentPolling,
 } from '@/components/monetization';
 import { Alert, Badge, Button, Card, Skeleton } from '@/components/ui';
+import { Pagination, usePagination } from '@/components/Pagination';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime } from '@/lib/format';
@@ -44,6 +45,7 @@ interface WaitState {
 
 export default function CourierSubscription() {
   const [sub, setSub] = useState<Sub | null>(null);
+  const paymentsPage = usePagination(sub?.payments ?? []);
   const [trialDays, setTrialDays] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -431,7 +433,7 @@ export default function CourierSubscription() {
             </h2>
             {sub.payments?.length ? (
               <Card className="divide-y divide-black/5 p-2">
-                {sub.payments.map((p) => (
+                {paymentsPage.pageItems.map((p) => (
                   <div key={p.id} className="flex items-center gap-3 p-3">
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{METHOD_LABEL[p.method] ?? p.method}</p>
@@ -462,6 +464,7 @@ export default function CourierSubscription() {
             ) : (
               <Card><p className="text-sm text-brand-muted">Nenhum pagamento de mensalidade ainda.</p></Card>
             )}
+            <Pagination page={paymentsPage.page} totalPages={paymentsPage.totalPages} total={paymentsPage.total} onPage={paymentsPage.setPage} />
 
             <p className="mt-6 text-center text-sm text-brand-muted">
               <Link to="/entregador/ganhos" className="font-semibold text-brand-orange">Ver meu saldo e ganhos</Link>

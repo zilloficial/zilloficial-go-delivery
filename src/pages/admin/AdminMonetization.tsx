@@ -17,6 +17,7 @@ import {
   type MonetizationConfig, type MonetizationModel, type RechargePackage, type RechargeTier,
 } from '@/lib/monetization';
 import { cn } from '@/lib/cn';
+import { Pagination, usePagination } from '@/components/Pagination';
 import { pricingPayload, type RawPricing } from '@/lib/pricing';
 import {
   DistancePricingFields, formFromPricing, pricingFromForm, type DistancePricingForm,
@@ -101,8 +102,10 @@ function GenericTable({ rows, emptyText, priority = [] }: { rows: Row[]; emptyTe
     return cols.slice(0, 9);
   }, [rows, priority]);
 
+  const rowsPage = usePagination(rows);
   if (!rows.length) return <Card><p className="text-sm text-brand-muted">{emptyText}</p></Card>;
   return (
+    <>
     <Card className="overflow-x-auto p-0">
       <table className="w-full min-w-[640px] text-left text-sm">
         <thead>
@@ -111,7 +114,7 @@ function GenericTable({ rows, emptyText, priority = [] }: { rows: Row[]; emptyTe
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
+          {rowsPage.pageItems.map((r, i) => (
             <tr key={String(r.id ?? i)} className="border-b border-black/5 last:border-0 hover:bg-brand-bg/60">
               {columns.map((c) => (
                 <td key={c} className={cn('max-w-[260px] truncate px-4 py-3', c.endsWith('_cents') && 'font-display font-bold')}>
@@ -125,6 +128,8 @@ function GenericTable({ rows, emptyText, priority = [] }: { rows: Row[]; emptyTe
         </tbody>
       </table>
     </Card>
+    <Pagination page={rowsPage.page} totalPages={rowsPage.totalPages} total={rowsPage.total} onPage={rowsPage.setPage} />
+    </>
   );
 }
 

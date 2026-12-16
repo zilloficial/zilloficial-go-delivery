@@ -9,6 +9,7 @@ import {
   type AdminInfinitePay, type AdminInfinitePayTest,
 } from '@/lib/monetization';
 import { cn } from '@/lib/cn';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 type ToggleKey = 'enabled' | 'recharges_enabled' | 'subscription_enabled';
 
@@ -42,6 +43,7 @@ function environmentLabel(env: string | null): string {
  */
 export function InfinitePayCard() {
   const [data, setData] = useState<AdminInfinitePay | null>(null);
+  const recentPage = usePagination(data?.recent ?? []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyToggle, setBusyToggle] = useState<ToggleKey | null>(null);
@@ -214,7 +216,7 @@ export function InfinitePayCard() {
         <h4 className="mb-2 mt-6 font-display text-base font-extrabold">Pagamentos recentes</h4>
         {data.recent?.length ? (
           <div className="divide-y divide-black/5 rounded-3xl border border-black/5 p-2">
-            {data.recent.map((p) => (
+            {recentPage.pageItems.map((p) => (
               <div key={`${p.kind}-${p.id}`} className="flex flex-wrap items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">
@@ -242,6 +244,7 @@ export function InfinitePayCard() {
             status e forma de pagamento.
           </p>
         )}
+        <Pagination page={recentPage.page} totalPages={recentPage.totalPages} total={recentPage.total} onPage={recentPage.setPage} />
       </div>
     </Card>
   );

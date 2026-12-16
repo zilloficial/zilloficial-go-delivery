@@ -16,6 +16,7 @@ import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier
 import { useSignedUrl } from '@/lib/storage';
 import { brl, dateTime, onlyDigits } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { Pagination, usePagination } from '@/components/Pagination';
 
 interface Tx {
   id: string; kind: string; amount_cents: number; created_at: string; description: string | null;
@@ -59,7 +60,6 @@ const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
 };
 
 const HIDE_KEY = 'go-earnings-hidden';
-const RECENT = 6;
 
 /** Chave Pix (CPF) parcialmente oculta: •••.982.247-•• */
 function maskPixCpf(key: string) {
@@ -85,7 +85,6 @@ export default function CourierEarnings() {
   const [histOffset, setHistOffset] = useState(0);
   const [history, setHistory] = useState<HistoryData | null>(null);
   const [histLoading, setHistLoading] = useState(false);
-  const [showAll, setShowAll] = useState(false);
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } });
   const extratoRef = useRef<HTMLDivElement>(null);
 
@@ -156,7 +155,9 @@ export default function CourierEarnings() {
 
   const weekCount = earnings.filter((t) => new Date(t.created_at) >= startWeek).length;
   const monthCount = earnings.filter((t) => new Date(t.created_at) >= startMonth).length;
-  const visibleTxs = showAll ? txs : txs.slice(0, RECENT);
+  const txsPage = usePagination(txs);
+  const payoutsPage = usePagination(payouts);
+  const historyPage = usePagination(history?.items ?? [], [histPeriod, histOffset]);
   const firstName = (profile?.full_name ?? '').trim().split(/\s+/)[0] || 'Entregador';
 
   const quickAction = (label: string, icon: ReactNode, onClick?: () => void, to?: string) => {
@@ -225,7 +226,7 @@ export default function CourierEarnings() {
           {/* Ações rápidas */}
           <div className="relative mt-6 flex items-start justify-between px-1 sm:justify-around">
             {quickAction('Sacar', <ArrowUpRight className="h-6 w-6" />, () => setPanel(panel === 'saque' ? null : 'saque'))}
-            {quickAction('Extrato', <ReceiptText className="h-6 w-6" />, () => { setShowAll(true); extratoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); })}
+            {quickAction('Extrato', <ReceiptText className="h-6 w-6" />, () => { txsPage.setPage(1); extratoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); })}
             {quickAction('Entregas', <Package className="h-6 w-6" />, undefined, '/entregador/entregas')}
             {quickAction('Pix', <QrCode className="h-6 w-6" />, () => setPanel(panel === 'pix' ? null : 'pix'))}
           </div>
@@ -365,7 +366,7 @@ export default function CourierEarnings() {
                 <p className="mt-4 text-sm text-white/50">Nenhuma movimentação neste período.</p>
               ) : (
                 <ul className="mt-2 divide-y divide-white/[0.06] lg:grid lg:grid-cols-2 lg:gap-x-8">
-                  {history.items.map((t) => {
+                  {historyPage.pageItems.map((t) => {
                     const k = KIND[t.kind] ?? { label: t.kind, sign: 0 as const };
                     const place = [t.store_name, t.dropoff_district].filter(Boolean).join(' → ');
                     const signed = t.amount_cents;
@@ -390,6 +391,7 @@ export default function CourierEarnings() {
                   })}
                 </ul>
               )}
+              <Pagination dark page={historyPage.page} totalPages={historyPage.totalPages} total={historyPage.total} onPage={historyPage.setPage} />
             </>
           ) : (
             <p className="mt-4 text-sm text-white/50">Não foi possível carregar o histórico agora.</p>
@@ -437,18 +439,13 @@ export default function CourierEarnings() {
           {/* Transações recentes / extrato */}
           <section ref={extratoRef} className="scroll-mt-5 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-2">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-extrabold">{showAll ? 'Extrato' : 'Transações recentes'}</h2>
-              {txs.length > RECENT && (
-                <button type="button" onClick={() => setShowAll(!showAll)} className="text-sm font-bold text-brand-orange">
-                  {showAll ? 'Ver menos' : 'Ver todas'}
-                </button>
-              )}
+              <h2 className="font-display text-lg font-extrabold">Transações recentes</h2>
             </div>
             {loading ? <Skeleton className="h-40" /> : txs.length === 0 ? (
               <EmptyState art="estrela" title="Sem movimentações" text="Seus ganhos aparecem aqui após cada entrega." />
             ) : (
               <ul className="divide-y divide-white/[0.06]">
-                {visibleTxs.map((t) => {
+                {txsPage.pageItems.map((t) => {
                   const k = KIND[t.kind] ?? { label: t.kind, sign: 0 as const };
                   const place = [t.store_name, t.dropoff_district].filter(Boolean).join(' → ');
                   return (
@@ -471,6 +468,7 @@ export default function CourierEarnings() {
                 })}
               </ul>
             )}
+            {!loading && <Pagination dark page={txsPage.page} totalPages={txsPage.totalPages} total={txsPage.total} onPage={txsPage.setPage} />}
           </section>
         </div>
 
@@ -497,7 +495,7 @@ export default function CourierEarnings() {
             </p>
           ) : (
             <ul className="divide-y divide-white/[0.06] lg:grid lg:grid-cols-2 lg:gap-x-8">
-              {payouts.map((p) => (
+              {payoutsPage.pageItems.map((p) => (
                 <li key={p.id} className="flex items-center gap-3 py-3">
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-brand-yellow"><Landmark className="h-5 w-5" /></span>
                   <span className="min-w-0 flex-1">
@@ -513,6 +511,7 @@ export default function CourierEarnings() {
               ))}
             </ul>
           )}
+          <Pagination dark page={payoutsPage.page} totalPages={payoutsPage.totalPages} total={payoutsPage.total} onPage={payoutsPage.setPage} />
         </section>
       </Page>
       <BottomNav items={courierNav} action={courierAction} />
