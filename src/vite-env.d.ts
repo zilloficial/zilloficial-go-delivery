@@ -10,6 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_API_URL: string;
   /** URL do OSRM (padrão: servidor público). Aponte para um osrm-backend próprio quando houver. */
   readonly VITE_OSRM_URL?: string;
+  /** URL do Nominatim (padrão: servidor público). Aponte para um próprio quando houver. */
+  readonly VITE_NOMINATIM_URL?: string;
   /** Estilo do mapa MapLibre (padrão: OpenFreeMap Liberty). */
   readonly VITE_MAP_STYLE_URL?: string;
 }

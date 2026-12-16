@@ -73,7 +73,7 @@ export async function osrmRoute(origin: LatLng, destination: LatLng): Promise<Ro
   if (!base) return null;
   const url = `${base}/${osrmProfile()}/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'GO-Delivery/1.0 (entregas Sorriso/MT)' } });
     if (!res.ok) return null;
     const data = (await res.json().catch(() => null)) as {
       code?: string;
@@ -157,7 +157,7 @@ export async function computeRouteMulti(points: LatLng[]): Promise<RouteResult> 
     const coords = points.map((p) => `${p.lng},${p.lat}`).join(';');
     try {
       const res = await fetch(`${base}/${osrmProfile()}/${coords}?overview=full&geometries=geojson&steps=false`,
-        { signal: AbortSignal.timeout(10000) });
+        { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'GO-Delivery/1.0 (entregas Sorriso/MT)' } });
       const data = res.ok ? (await res.json().catch(() => null)) as {
         code?: string;
         routes?: Array<{ distance?: number; duration?: number;

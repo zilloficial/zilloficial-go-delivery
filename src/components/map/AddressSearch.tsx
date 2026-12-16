@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { MapPin, Search } from 'lucide-react';
 import type { LatLng } from '@/lib/geo';
+import { nominatimGet } from '@/lib/nominatim';
 
 export interface PlaceResult {
   formatted: string; street: string; number: string; district: string; city: string; state: string; cep: string; location: LatLng;
@@ -19,36 +20,33 @@ const UF: Record<string, string> = {
   'Santa Catarina': 'SC', 'São Paulo': 'SP', Sergipe: 'SE', Tocantins: 'TO',
 };
 
-/** Busca de endereços via Nominatim (OpenStreetMap), sem chave. */
+/** Busca de endereços via Nominatim: SÓ ao confirmar (Enter/botão) —
+ *  a política do servidor público proíbe autocomplete. Cache + 1 req/s
+ *  ficam em @/lib/nominatim. */
 export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço' }: { onSelect: (p: PlaceResult) => void; bias?: LatLng | null; placeholder?: string }) {
   const [q, setQ] = useState('');
   const [items, setItems] = useState<NominatimItem[]>([]);
   const [open, setOpen] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (q.trim().length < 3) { setItems([]); return; }
-    const t = setTimeout(async () => {
-      abortRef.current?.abort();
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      const params = new URLSearchParams({
-        format: 'jsonv2', addressdetails: '1', countrycodes: 'br', limit: '6', 'accept-language': 'pt-BR', q: q.trim(),
-      });
-      if (bias) {
-        const d = 0.35;
-        params.set('viewbox', `${bias.lng - d},${bias.lat + d},${bias.lng + d},${bias.lat - d}`);
-      }
-      try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: ctrl.signal });
-        if (!res.ok) { setItems([]); return; }
-        const data = (await res.json()) as NominatimItem[];
-        setItems(Array.isArray(data) ? data : []);
-        setOpen(true);
-      } catch { /* busca cancelada ou rede fora: mantém preenchimento manual/CEP */ }
-    }, 450);
-    return () => clearTimeout(t);
-  }, [q, bias]);
+  const search = async () => {
+    const term = q.trim();
+    if (term.length < 3 || busy) return;
+    setBusy(true);
+    const params = new URLSearchParams({
+      format: 'jsonv2', addressdetails: '1', countrycodes: 'br', limit: '6', 'accept-language': 'pt-BR', q: term,
+    });
+    if (bias) {
+      const d = 0.35;
+      params.set('viewbox', `${bias.lng - d},${bias.lat + d},${bias.lng + d},${bias.lat - d}`);
+    }
+    try {
+      const data = await nominatimGet<NominatimItem[]>('/search', params);
+      setItems(Array.isArray(data) ? data : []);
+      setOpen(true);
+    } catch { /* rede fora: mantém preenchimento manual/CEP */ }
+    setBusy(false);
+  };
 
   const pick = (s: NominatimItem) => {
     const a = s.address ?? {};
@@ -69,7 +67,13 @@ export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço'
   return (
     <div className="relative">
       <Search className="pointer-events-none absolute left-4 top-3.5 h-5 w-5 text-brand-muted" />
-      <input className="input pl-11" value={q} placeholder={placeholder} onChange={(e) => setQ(e.target.value)} onFocus={() => items.length && setOpen(true)} />
+      <input className="input pl-11 pr-24" value={q} placeholder={placeholder} onChange={(e) => { setQ(e.target.value); setOpen(false); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }}
+        onFocus={() => items.length && setOpen(true)} />
+      <button type="button" onClick={() => void search()} disabled={busy || q.trim().length < 3}
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-brand-orange px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
+        {busy ? 'Buscando…' : 'Buscar'}
+      </button>
       {open && items.length > 0 && (
         <div className="absolute z-30 mt-2 w-full overflow-hidden rounded-2xl border border-black/5 bg-white shadow-soft">
           {items.slice(0, 5).map((s, i) => (
@@ -91,9 +95,8 @@ export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço'
 export async function reverseGeocode(p: LatLng): Promise<PlaceResult | null> {
   try {
     const params = new URLSearchParams({ format: 'jsonv2', addressdetails: '1', 'accept-language': 'pt-BR', lat: String(p.lat), lon: String(p.lng), zoom: '18' });
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
-    if (!res.ok) return null;
-    const s = (await res.json()) as NominatimItem;
+    const s = await nominatimGet<NominatimItem>('/reverse', params);
+    if (!s) return null;
     if (!s?.display_name) return null;
     const a = s.address ?? {};
     return {
