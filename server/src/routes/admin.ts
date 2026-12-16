@@ -408,6 +408,110 @@ export function adminRoutes(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  // Fila de solicitações de alteração de Pix: o dono vê todas, com
+  // chaves mascaradas. Aprovar/rejeitar só superadmin, com auditoria
+  // e aviso ao motoboy. Aprovada, a subconta Woovi segue o fluxo de
+  // revisão por chave trocada (ensureWooviSubaccountRow).
+  const maskKey = (k: string | null) => {
+    const d = onlyDigits(k ?? '');
+    return d ? `***.***.***-${d.slice(-2)}` : null;
+  };
+  app.get('/admin/pix-requests', admin, async (req) => {
+    const status = String((req.query as Record<string, string>).status ?? 'pending');
+    return adminTx(req, 'couriers', async (db) => {
+      const rows = await query<Record<string, unknown>>(db,
+        `select r.id, r.courier_id, r.message, r.status, r.resolution_note,
+                r.current_key, r.requested_key, r.requested_holder,
+                r.created_at, r.resolved_at,
+                p.full_name, p.phone, p.is_test_account, c.pix_key as live_key,
+                (select s.status from public.courier_woovi_subaccounts s
+                  where s.courier_id = r.courier_id) as woovi_subaccount_status
+           from public.pix_change_requests r
+           join public.profiles p on p.id = r.courier_id
+           left join public.couriers c on c.id = r.courier_id
+          where ($1 = 'all' or r.status = $1)
+          order by (r.status = 'pending') desc, r.created_at desc limit 200`,
+        [['pending', 'resolved', 'rejected', 'all'].includes(status) ? status : 'pending']);
+      const counts = await one<{ pending: number }>(db,
+        `select count(*)::int as pending from public.pix_change_requests where status = 'pending'`);
+      return {
+        pending_count: counts?.pending ?? 0,
+        requests: rows.map((r) => ({
+          ...r,
+          current_key: maskKey((r.current_key as string | null) ?? (r.live_key as string | null)),
+          requested_key: maskKey(r.requested_key as string | null),
+          live_key: undefined,
+        })),
+      };
+    });
+  });
+
+  app.post('/admin/pix-requests/:id/decision', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      action: z.enum(['approve', 'reject']),
+      note: z.string().trim().max(300).optional(),
+      // Aprovar solicitação antiga (só mensagem, sem chave nova):
+      // superadmin informa a chave na decisão.
+      key: z.string().trim().max(200).optional(),
+      holder: z.string().trim().max(120).optional(),
+    }), req);
+    let courierId = '';
+    await adminTx(req, 'couriers', async (db) => {
+      const r = await one<{
+        courier_id: string; status: string; requested_key: string | null;
+        requested_holder: string | null; full_name: string;
+      }>(db,
+        `select r.courier_id, r.status, r.requested_key, r.requested_holder, p.full_name
+           from public.pix_change_requests r
+           join public.profiles p on p.id = r.courier_id
+          where r.id = $1 for update of r`, [id]);
+      if (!r) throw new ApiError(404, 'not_found', 'Solicitação não encontrada.');
+      if (r.status !== 'pending') {
+        throw new ApiError(409, 'already_decided', 'Essa solicitação já foi decidida.');
+      }
+      courierId = r.courier_id;
+      if (b.action === 'approve') {
+        const key = b.key ? onlyDigits(b.key) : onlyDigits(r.requested_key ?? '');
+        const holder = b.holder?.trim() || r.requested_holder || r.full_name;
+        if (!key || !isValidCpf(key)) {
+          throw new ApiError(422, 'invalid_pix',
+            'Informe a nova chave Pix (CPF válido) para aprovar.');
+        }
+        if (!sameName(holder, r.full_name)) {
+          throw new ApiError(422, 'invalid_pix',
+            'O titular precisa ser o mesmo nome do cadastro do motoboy.');
+        }
+        // Mantém o invariante chave = CPF do cadastro.
+        await query(db, 'update public.profiles set cpf = $2 where id = $1', [r.courier_id, key]);
+        await query(db,
+          `update public.couriers set pix_key_type = 'cpf', pix_key = $2, pix_holder_name = $3
+            where id = $1`, [r.courier_id, key, r.full_name]);
+        await ensureWooviSubaccountRow(db, r.courier_id);
+      }
+      await query(db,
+        `update public.pix_change_requests
+            set status = $2, resolved_at = now(), resolved_by = $3, resolution_note = $4
+          where id = $1`,
+        [id, b.action === 'approve' ? 'resolved' : 'rejected', req.user!.id, b.note?.trim() || null]);
+      await query(db, "select public.audit($1,'pix_change_requests',$2,$3::jsonb)",
+        [`admin.pix_request.${b.action}`, id,
+         JSON.stringify({ courier_id: r.courier_id, note: b.note?.trim() || null })]);
+      await query(db, 'select public.notify_user($1, $2, $3, $4, $5::jsonb)',
+        [r.courier_id, 'pix_change_decision',
+         b.action === 'approve' ? 'Chave Pix alterada' : 'Solicitação de Pix não aprovada',
+         b.action === 'approve'
+           ? 'Sua solicitação foi aprovada e a nova chave Pix já está ativa para os repasses.'
+           : `Sua solicitação de alteração de Pix não foi aprovada.${b.note ? ` Motivo: ${b.note.trim()}` : ''}`,
+         JSON.stringify({ pix_request_id: id })]);
+    });
+    if (b.action === 'approve' && courierId) {
+      void processWooviSubaccounts({ courierId }).catch(() => undefined);
+    }
+    return { ok: true };
+  });
+
   app.post('/admin/couriers/:id/decision', admin, async (req) => {
     const id = uuidParam(req);
     const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);

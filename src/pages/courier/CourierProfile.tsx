@@ -10,7 +10,7 @@ import { Alert, Button, Card, Field, Input, Textarea } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useCourier } from '@/hooks/useCourier';
 import { useSignedUrl } from '@/lib/storage';
-import { apiPatch, apiPost } from '@/lib/api';
+import { apiGet, apiPatch, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { isValidPhone, maskCPF, maskPhone, onlyDigits } from '@/lib/format';
 import { AccountSettings } from '../shared/AccountSettings';
@@ -23,6 +23,13 @@ export default function CourierProfile() {
   const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [phone, setPhone] = useState('');
   const [pixRequest, setPixRequest] = useState('');
+  const [pixNewKey, setPixNewKey] = useState('');
+  const [pixStatus, setPixStatus] = useState<{ status: string; resolution_note: string | null } | null>(null);
+  const loadPixStatus = () => {
+    apiGet<{ request: typeof pixStatus }>('/courier/me/pix-change-request')
+      .then((r) => setPixStatus(r.request)).catch(() => undefined);
+  };
+  useEffect(loadPixStatus, []);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setPhone(maskPhone(profile?.phone ?? '')); }, [profile]);
@@ -144,14 +151,27 @@ export default function CourierProfile() {
           <p className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4 text-brand-orange" />
             {courier?.pix_key ? `CPF ${maskCPF(courier.pix_key)}` : 'Ainda não cadastrada'}</p>
           <p className="text-sm text-brand-muted">Sua chave Pix é o seu CPF, no seu nome. Ela não pode ser alterada por aqui: se precisar mudar, solicite abaixo e a equipe GO faz a alteração.</p>
+          {pixStatus?.status === 'pending' && (
+            <Alert tone="gray">Solicitação de alteração de Pix aguardando análise da equipe GO.</Alert>
+          )}
+          {pixStatus?.status === 'rejected' && (
+            <Alert tone="red">Última solicitação não aprovada{pixStatus.resolution_note ? `: ${pixStatus.resolution_note}` : '.'}</Alert>
+          )}
+          <Field label="Nova chave Pix (seu CPF)">
+            <Input value={pixNewKey} onChange={(e) => setPixNewKey(maskCPF(e.target.value))}
+              inputMode="numeric" placeholder="000.000.000-00" />
+          </Field>
           <Field label="Solicitar alteração da chave Pix">
             <Textarea value={pixRequest} onChange={(e) => setPixRequest(e.target.value)} maxLength={500}
               placeholder="Explique o que precisa mudar" />
           </Field>
           <Button variant="outline" block disabled={pixRequest.trim().length < 3} onClick={async () => {
             try {
-              await apiPost('/courier/me/pix-change-request', { message: pixRequest.trim() });
-              setPixRequest(''); setMsg({ tone: 'green', text: 'Solicitação enviada para a equipe GO.' });
+              await apiPost('/courier/me/pix-change-request', {
+                message: pixRequest.trim(),
+                new_key: onlyDigits(pixNewKey) || undefined,
+              });
+              setPixRequest(''); setPixNewKey(''); loadPixStatus(); setMsg({ tone: 'green', text: 'Solicitação enviada para a equipe GO.' });
             } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
           }}>Enviar solicitação</Button>
         </Card>

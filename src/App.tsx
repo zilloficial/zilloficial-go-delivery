@@ -44,6 +44,7 @@ const SupportChat = lazyRetry(() => import('@/pages/shared/SupportChat'));
 const Community = lazyRetry(() => import('@/pages/shared/Community'));
 const IntegrationDocs = lazyRetry(() => import('@/pages/shared/IntegrationDocs'));
 const AdminCommunity = lazyRetry(() => import('@/pages/admin/AdminCommunity'));
+const AdminPixRequests = lazyRetry(() => import('@/pages/admin/AdminPixRequests'));
 const AdminLayout = lazyRetry(() => import('@/pages/admin/AdminLayout'));
 const AdminDashboard = lazyRetry(() => import('@/pages/admin/AdminDashboard'));
 const AdminFirstAccess = lazyRetry(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminFirstAccess })));
@@ -140,6 +141,7 @@ function AppRoutes() {
           <Route element={<AdminLayout />}>
             <Route path="/admin" element={<RequirePerm perm="dashboard"><AdminDashboard /></RequirePerm>} />
             <Route path="/admin/motoboys" element={<RequirePerm perm="couriers"><AdminCouriers /></RequirePerm>} />
+            <Route path="/admin/pix" element={<RequirePerm perm="couriers"><AdminPixRequests /></RequirePerm>} />
             <Route path="/admin/lojistas" element={<RequirePerm perm="merchants"><AdminMerchants /></RequirePerm>} />
             <Route path="/admin/entregas" element={<RequirePerm perm="deliveries"><AdminDeliveries /></RequirePerm>} />
             <Route path="/admin/ocorrencias" element={<RequirePerm perm="deliveries"><Occurrences role="admin" /></RequirePerm>} />

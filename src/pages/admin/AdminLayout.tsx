@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  AlertTriangle, Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, Layers, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy, Headset, MessagesSquare } from 'lucide-react';
+  AlertTriangle, Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, KeyRound, Layers, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy, Headset, MessagesSquare } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import goSimbolo from '@/assets/go-simbolo';
 import { FullScreenLoader, UpdateBadge } from '@/components/layout';
@@ -16,6 +16,7 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
   { to: '/admin', label: 'Visão geral', perm: 'dashboard', icon: <Gauge className="h-4 w-4" /> },
   { to: '/admin/motoboys', label: 'Motoboys', perm: 'couriers', icon: <Bike className="h-4 w-4" /> },
   { to: '/admin/lojistas', label: 'Lojistas', perm: 'merchants', icon: <Store className="h-4 w-4" /> },
+  { to: '/admin/pix', label: 'Solicitações Pix', perm: 'couriers', icon: <KeyRound className="h-4 w-4" /> },
   { to: '/admin/entregas', label: 'Entregas', perm: 'deliveries', icon: <Package className="h-4 w-4" /> },
   { to: '/admin/ocorrencias', label: 'Ocorrências', perm: 'deliveries', icon: <AlertTriangle className="h-4 w-4" /> },
   { to: '/admin/financeiro', label: 'Financeiro', perm: 'finance', icon: <Wallet className="h-4 w-4" /> },
@@ -85,6 +86,21 @@ export default function AdminLayout() {
     const t = setInterval(load, 60_000);
     return () => { alive = false; off(); clearInterval(t); };
   }, [canSupport]);
+  // Badge de Solicitações Pix aguardando análise.
+  const [pixBadge, setPixBadge] = useState(0);
+  const canCouriers = can('couriers');
+  useEffect(() => {
+    if (!canCouriers) { setPixBadge(0); return; }
+    let alive = true;
+    const load = () => {
+      apiGet<{ pending_count: number }>('/admin/pix-requests?status=pending')
+        .then((r) => { if (alive) setPixBadge(r.pending_count ?? 0); })
+        .catch(() => undefined);
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [canCouriers]);
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\)\s*/, '');
     document.title = pendingUpdates > 0 ? `(${pendingUpdates}) ${base}` : base;
@@ -118,6 +134,9 @@ export default function AdminLayout() {
       )}
       {n.to === '/admin/suporte' && (
         <UpdateBadge count={supportBadge} className={collapsed ? 'absolute -right-1 -top-1' : 'ml-auto'} />
+      )}
+      {n.to === '/admin/pix' && (
+        <UpdateBadge count={pixBadge} className={collapsed ? 'absolute -right-1 -top-1' : 'ml-auto'} />
       )}
     </NavLink>
     );

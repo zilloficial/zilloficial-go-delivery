@@ -28,6 +28,8 @@ export function notificationLink(
     if (role === 'merchant') return '/lojista/suporte';
     return '/admin/suporte';
   }
+  if (type === 'pix_change_request') return '/admin/pix';
+  if (type === 'pix_change_decision') return '/entregador/perfil';
   if (type === 'recharge_confirmed') return '/lojista/financeiro';
   if (type === 'account_update') return role === 'courier' ? '/entregador/perfil' : '/lojista/perfil';
   if (type === 'broadcast') {
