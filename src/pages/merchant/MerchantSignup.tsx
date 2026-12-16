@@ -114,7 +114,7 @@ export default function MerchantSignup() {
               <Field label="CPF" error={errors.cpf}><Input inputMode="numeric" value={f.cpf} onChange={(e) => setF((s) => ({ ...s, cpf: maskCPF(e.target.value) }))} /></Field>
               <Field label="WhatsApp" error={errors.phone}><Input inputMode="tel" value={f.phone} onChange={(e) => setF((s) => ({ ...s, phone: maskPhone(e.target.value) }))} /></Field>
               <Field label="E-mail" error={errors.email}><Input type="email" value={f.email} onChange={set('email')} autoComplete="email" /></Field>
-              <Field label="Senha" error={errors.password} hint="Mínimo 8 caracteres, com letras e números"><PasswordInput value={f.password} onChange={set('password')} autoComplete="new-password" /></Field>
+              <Field label="Senha" error={errors.password} hint="Mínimo 10 caracteres, com letras e números"><PasswordInput value={f.password} onChange={set('password')} autoComplete="new-password" /></Field>
               <label className="flex items-start gap-3 text-sm">
                 <input type="checkbox" checked={f.terms} onChange={set('terms')} className="mt-0.5 h-5 w-5 accent-brand-orange" />
                 <span>Li e aceito os <Link to="/termos" target="_blank" className="font-semibold text-brand-orange">Termos de uso</Link> e a <Link to="/privacidade" target="_blank" className="font-semibold text-brand-orange">Política de privacidade</Link>.</span>

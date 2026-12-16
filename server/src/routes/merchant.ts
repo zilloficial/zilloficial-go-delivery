@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
-import { one, query, tx, type Db } from '../db';
+import { hitRateLimit, one, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
 import { sanitizePath } from '../uploads';
 import { digits, pagination, parseBody } from './helpers';
@@ -207,6 +207,9 @@ export function merchantRoutes(app: FastifyInstance): void {
     }
     return tx(req.user!.id, async (db) => {
       await query(db, `select public.require_role('merchant')`);
+      if (!(await hitRateLimit(db, `couriers-near:${req.user!.id}`, 60))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas consultas. Aguarde um minuto.');
+      }
       // Posição (mesmo aproximada/offline) só para lojista aprovado: conta
       // recém-criada não enumera motoboys sondando lat/lng arbitrários.
       if (!await one(db, `select 1 from public.merchants
@@ -214,8 +217,11 @@ export function merchantRoutes(app: FastifyInstance): void {
         throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
       }
       const couriers = await query(db,
+        // Online ~100 m; offline bem mais grosso (~1 km) — última posição
+        // de quem está em casa não é dado do lojista.
         `select c.id, split_part(p.full_name, ' ', 1) as first_name, p.avatar_path,
-           round(l.lat::numeric, 3)::float8 as lat, round(l.lng::numeric, 3)::float8 as lng,
+           round(l.lat::numeric, case when c.is_online then 3 else 2 end)::float8 as lat,
+           round(l.lng::numeric, case when c.is_online then 3 else 2 end)::float8 as lng,
            public.haversine_m(l.lat, l.lng, $1, $2)::int as distance_m,
            c.is_online,
            case when c.is_online then 'online' else 'offline' end as status,

@@ -13,6 +13,7 @@ import { effectiveCommissionBps, getMonetizationConfig, modelName } from '../mon
 import type { PricingSettings } from '../pricing';
 import { pickZone, priceWithZone, type DynamicsZone } from '../zones';
 import { digits, parseBody, uuidParam } from './helpers';
+import { assertPublicHttpsUrl, isPublicHttpsUrl } from '../ssrf';
 
 /**
  * Integração com sistemas de pedidos: o sistema do lojista envia o
@@ -330,7 +331,7 @@ export function integrationRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       auto_call: z.boolean().optional(),
       webhook_url: z.string().url().max(500).nullable().optional()
-        .refine((v) => !v || v.startsWith('https://'), 'Webhook precisa ser https.'),
+        .refine((v) => !v || isPublicHttpsUrl(v), 'Webhook precisa ser https público.'),
     }), req);
     const row = await tx(req.user!.id, async (db) => {
       await query(db,
@@ -627,7 +628,9 @@ export async function processIntegrationWebhooks(): Promise<void> {
     const body = JSON.stringify(w.payload);
     let error: string | null = null;
     try {
+      await assertPublicHttpsUrl(w.webhook_url); // anti-SSRF (DNS incluído)
       const res = await fetch(w.webhook_url, {
+        redirect: 'error',
         method: 'POST',
         headers: {
           'content-type': 'application/json',

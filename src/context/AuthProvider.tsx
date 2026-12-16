@@ -11,13 +11,19 @@ export interface Profile {
 export interface SessionUser { id: string; email: string | null }
 export interface Session { user: SessionUser }
 
-interface AuthResponse extends TokenPair { user?: { id: string; email?: string | null } }
+interface AuthResponse extends TokenPair {
+  user?: { id: string; email?: string | null };
+  two_factor_required?: boolean;
+  challenge_token?: string;
+}
 
 interface AuthState {
   session: Session | null;
   profile: Profile | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  /** '2fa' = senha certa, falta o código do autenticador. */
+  signIn: (email: string, password: string) => Promise<'ok' | '2fa'>;
+  signIn2fa: (code: string) => Promise<void>;
   signUp: (email: string, password: string, metadata: Record<string, unknown>) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -65,9 +71,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await loadProfile();
   };
 
-  const signIn = async (email: string, password: string) => {
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const signIn = async (email: string, password: string): Promise<'ok' | '2fa'> => {
     // o servidor limita tentativas de login (too_many_requests)
     const res = await apiPost<AuthResponse>('/auth/login', { email: email.trim().toLowerCase(), password }, { auth: false });
+    if (res.two_factor_required && res.challenge_token) {
+      setChallenge(res.challenge_token);
+      return '2fa';
+    }
+    await adoptTokens(res);
+    return 'ok';
+  };
+
+  const signIn2fa = async (code: string) => {
+    if (!challenge) throw new Error('Sessão de login expirada. Entre novamente.');
+    const res = await apiPost<AuthResponse>('/auth/login/2fa',
+      { challenge_token: challenge, code: code.trim() }, { auth: false });
+    setChallenge(null);
     await adoptTokens(res);
   };
 
@@ -91,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={{
-      session, profile, loading, signIn, signUp, signOut,
+      session, profile, loading, signIn, signIn2fa, signUp, signOut,
       refreshProfile: async () => { await loadProfile(); },
       signInWithTokens: adoptTokens,
     }}>

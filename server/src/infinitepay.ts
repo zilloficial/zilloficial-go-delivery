@@ -98,6 +98,7 @@ function providerError(status: number, data: Record<string, unknown>): ApiError 
   let detail = raw ? raw.trim().slice(0, 200) : `HTTP ${status}`;
   const key = env('INFINITEPAY_API_KEY');
   if (key && detail.includes(key)) detail = detail.split(key).join('[oculto]');
+  detail = detail.replace(/\d[\d.\-/ ]{9,}\d/g, '[oculto]');
   const err = new ApiError(502, 'payment_provider_error', `InfinitePay: ${detail}`);
   (err as ApiError & { providerStatus?: number }).providerStatus = status;
   return err;

@@ -46,7 +46,8 @@ const cents = (v?: number) => (typeof v === 'number' && Number.isFinite(v) ? Mat
  * deixa o evento sem processed_at: o Asaas reenvia e ops vê o erro.
  */
 export function assertPaidAmount(paidCents: number | null, expectedCents: number): void {
-  if (paidCents != null && paidCents < expectedCents) {
+  // Fail-closed: sem valor no payload não confirma nada (antes confirmava).
+  if (paidCents == null || paidCents < expectedCents) {
     throw new ApiError(422, 'payment_amount_mismatch',
       `Valor pago (${paidCents}) menor que o esperado (${expectedCents}).`);
   }

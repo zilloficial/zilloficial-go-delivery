@@ -28,6 +28,7 @@ describe('formatação e validação', () => {
   it('exige senha forte', () => {
     expect(passwordIssues('abc')).not.toBeNull();
     expect(passwordIssues('abcdefgh')).not.toBeNull();
-    expect(passwordIssues('abcd1234')).toBeNull();
+    expect(passwordIssues('abcd1234')).not.toBeNull(); // curta + sequência
+    expect(passwordIssues('Cavalo9Azul')).toBeNull();
   });
 });

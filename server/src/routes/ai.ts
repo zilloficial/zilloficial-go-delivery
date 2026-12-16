@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requireAuth } from '../auth';
+import { requireAuth, safeEqual } from '../auth';
 import { config } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
@@ -110,7 +110,7 @@ export function aiRoutes(app: FastifyInstance): void {
     let identity: AiIdentity;
     const serviceToken = req.headers['x-go-service-token'];
     if (typeof serviceToken === 'string' && serviceToken) {
-      if (!config.aiServiceToken || serviceToken !== config.aiServiceToken) {
+      if (!config.aiServiceToken || !safeEqual(serviceToken, config.aiServiceToken)) {
         throw new ApiError(401, 'invalid_service_identity', 'Identidade de serviço não autorizada.');
       }
       identity = { userId: null, companyId: 'service', permission: 'service', emailConfirmed: true, ip: req.ip };

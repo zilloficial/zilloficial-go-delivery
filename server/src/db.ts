@@ -11,6 +11,10 @@ types.setTypeParser(types.builtins.NUMERIC, (v) => Number(v));
 export const pool = new Pool({
   connectionString: config.databaseUrl,
   max: config.databasePoolMax,
+  // Flood/consulta travada não segura o pool para sempre.
+  connectionTimeoutMillis: 5_000,
+  statement_timeout: 30_000,
+  idleTimeoutMillis: 30_000,
 });
 
 export type Db = Pick<PoolClient, 'query'>;

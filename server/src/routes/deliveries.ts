@@ -86,6 +86,24 @@ function publicPayment(p: PaymentRow | null) {
   };
 }
 
+const TERMINAL = new Set(['delivered', 'returned', 'cancelled', 'payment_failed', 'no_courier']);
+
+/** Minimização: depois que a entrega encerra, o motoboy não precisa mais
+ *  do telefone/número/complemento do destinatário nem do telefone da
+ *  coleta. Rua/bairro ficam para o histórico fazer sentido. */
+export function stripDeliveryForRole<T extends Record<string, unknown>>(d: T, role: string): T {
+  if (role !== 'courier' || !TERMINAL.has(String(d.status))) return d;
+  return {
+    ...d,
+    recipient_phone: null,
+    dropoff_number: null,
+    dropoff_complement: null,
+    dropoff_reference: null,
+    pickup_phone: null,
+    route_polyline: null,
+  };
+}
+
 export function deliveryRoutes(app: FastifyInstance): void {
   // Cotação: distância real da rota (OSRM) coleta->entrega + tabela do banco.
   // Sem rota real não há preço fictício: pede nova tentativa.
@@ -334,11 +352,11 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const status = (req.query as Record<string, string | undefined>).status;
     const col = req.user!.role === 'merchant' ? 'merchant_id' : 'courier_id';
     const deliveries = await tx(req.user!.id, (db) =>
-      query(db,
+      query<Record<string, unknown>>(db,
         `select * from public.deliveries where ${col} = $1 ${status ? 'and status = $4::public.delivery_status' : ''}
          order by created_at desc limit $2 offset $3`,
         status ? [req.user!.id, limit, offset, status] : [req.user!.id, limit, offset]));
-    return { deliveries };
+    return { deliveries: deliveries.map((d) => stripDeliveryForRole(d, req.user!.role)) };
   });
 
   app.get('/deliveries/:id', { preHandler: requireAuth() }, async (req) => {
@@ -356,7 +374,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
         'select * from public.payments where delivery_id = $1 order by created_at desc limit 1', [id]);
       // Motoboy não vê QR/copia-e-cola nem fatura do lojista (RLS original: payments só do lojista)
       const payment = req.user!.role === 'merchant'
-        ? rawPayment
+        ? publicPayment(rawPayment)
         : rawPayment && { id: rawPayment.id, status: rawPayment.status, method: rawPayment.method, amount_cents: rawPayment.amount_cents };
       const courierInfo = req.user!.role === 'merchant'
         ? await one(db, 'select * from public.delivery_courier_info($1)', [id])
@@ -365,9 +383,12 @@ export function deliveryRoutes(app: FastifyInstance): void {
         'select * from public.delivery_stops where delivery_id = $1 order by seq', [id]);
       const proof = await one<{ kind: string; storage_path: string | null; created_at: Date }>(
         db, 'select kind, storage_path, created_at from public.delivery_proofs where delivery_id = $1', [id]);
+      const terminalCourier = req.user!.role === 'courier' && TERMINAL.has(String(delivery.status));
       return {
-        delivery,
-        stops,
+        delivery: stripDeliveryForRole(delivery, req.user!.role),
+        stops: terminalCourier
+          ? stops.map((s: Record<string, unknown>) => ({ ...s, number: null, complement: null, recipient_phone: null }))
+          : stops,
         points,
         payment,
         history,

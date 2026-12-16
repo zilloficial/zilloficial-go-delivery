@@ -75,8 +75,11 @@ export const isValidPhone = (v: string) => /^\d{10,11}$/.test(onlyDigits(v));
 export const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
 export const isValidPlate = (v: string) => /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(maskPlate(v));
 export function passwordIssues(p: string): string | null {
-  if (p.length < 8) return 'Mínimo de 8 caracteres';
-  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return 'Use letras e números';
+  if (p.length < 10) return 'Mínimo de 10 caracteres';
+  if (!/[A-Za-zÀ-ÿ]/.test(p) || !/\d/.test(p)) return 'Use letras e números';
+  if (/(012345|123456|234567|345678|456789|987654|876543|abcdef|qwerty)/i.test(p)) {
+    return 'Evite sequências óbvias (123456, abcdef)';
+  }
   return null;
 }
 

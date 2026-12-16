@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { clientIp, hashPassword, issueTokens, requireAuth, safeEqual, sha256Hex } from '../auth';
+import { passwordIssue } from '../password';
 import { config } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
@@ -39,7 +40,8 @@ function adminTx<T>(req: FastifyRequest, perm: Perm | null, fn: (db: PoolClient)
 
 const newToken = () => crypto.randomBytes(24).toString('base64url');
 const inviteLink = (token: string) => `${config.publicAppUrl ?? ''}/admin/convite/${token}`;
-const Password = z.string().min(8).max(200).refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letras e números');
+const Password = z.string().min(10).max(200)
+  .refine((p) => passwordIssue(p) === null, 'Senha fraca: mínimo 10 caracteres, letras e números, sem sequências óbvias.');
 
 
 /** Lê o multipart validando tamanho/tipo igual ao upload original do bucket. */
@@ -333,10 +335,17 @@ export function adminRoutes(app: FastifyInstance): void {
   // ------------------------------------------------------------ motoboys
   app.get('/admin/couriers', admin, async (req) => ({
     couriers: await adminTx(req, 'couriers', (db) => query(db,
-      `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
+      // Listagem mascarada: CPF/Pix inteiros só no detalhe individual
+      // (/admin/couriers/:id/pix, com auditoria). Nascimento fora da lista.
+      `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type,
+         case when c.pix_key is null then null
+              else '***.***.***-' || right(regexp_replace(c.pix_key, '\\D', '', 'g'), 2) end as pix_key,
+         c.created_at, c.onboarding_completed,
          (select s.status from public.courier_woovi_subaccounts s where s.courier_id = c.id) as woovi_subaccount_status,
-         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'is_test_account', p.is_test_account, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
+         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone,
+           'cpf', case when p.cpf is null then null
+                       else '***.***.***-' || right(regexp_replace(p.cpf, '\\D', '', 'g'), 2) end,
+           'birth_date', null, 'avatar_path', p.avatar_path, 'is_test_account', p.is_test_account, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
          (select row_to_json(w) from (select available_cents, pending_cents from public.wallets where courier_id = c.id) w) as wallet
        from public.couriers c join public.profiles p on p.id = c.id
@@ -362,6 +371,8 @@ export function adminRoutes(app: FastifyInstance): void {
       const requests = await query(db,
         `select id, message, status, created_at, resolved_at from public.pix_change_requests
           where courier_id = $1 order by created_at desc limit 20`, [id]);
+      // Leitura de CPF/Pix inteiro fica auditada (sem gravar o valor).
+      await query(db, "select public.audit('courier.pix.read','couriers',$1,'{}'::jsonb)", [id]);
       return { courier, requests };
     });
   });
@@ -474,7 +485,9 @@ export function adminRoutes(app: FastifyInstance): void {
     merchants: await adminTx(req, 'merchants', (db) => query(db,
       `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.what_sells, m.cnae_primary, m.cnae_primary_desc, m.cnae_secondary, m.cnae_status, m.business_phone, m.logo_path, m.created_at,
          (select d.storage_path from public.merchant_documents d where d.merchant_id = m.id and d.doc_type = 'storefront') as storefront_path,
-         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
+         json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone,
+           'cpf', case when p.cpf is null then null
+                       else '***.***.***-' || right(regexp_replace(p.cpf, '\\D', '', 'g'), 2) end,
            'avatar_path', p.avatar_path, 'is_test_account', p.is_test_account, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
             where merchant_id = m.id and is_default) a) as address,

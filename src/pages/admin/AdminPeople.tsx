@@ -61,7 +61,7 @@ function Manage({ role, p, shop, onDone }: { role: Kind; p?: P; shop?: MerchantR
       <Field label="CPF"><Input name="cpf" inputMode="numeric" required={role==='courier'} defaultValue={p?.cpf ?? ''} /></Field>
       {role==='courier' && <Field label="Nascimento"><Input name="birth" type="date" defaultValue={p?.birth_date?.slice(0,10)} /></Field>}
       <Field label="E-mail de acesso"><Input name="email" required type="email" defaultValue={p?.email ?? ''} /></Field>
-      {!p && <Field label="Senha inicial (mínimo de 8 caracteres com letras e números)"><Input name="password" type="password" autoComplete="new-password" required minLength={8} /></Field>}
+      {!p && <Field label="Senha inicial (mínimo de 10 caracteres com letras e números)"><Input name="password" type="password" autoComplete="new-password" required minLength={10} /></Field>}
       {!p && <p className="text-sm text-brand-muted">{role==='merchant'?'O lojista completa o endereço de coleta no app.':'O motoboy ainda precisa completar o cadastro e passar pela aprovação.'}</p>}
     </> : <>
       {mode==='suspend' && <Field label="Suspender até (horário local)"><Input name="until" type="datetime-local" required /></Field>}

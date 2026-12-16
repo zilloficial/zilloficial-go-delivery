@@ -52,7 +52,9 @@ export function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>
 }
 
 export function Login() {
-  const { signIn, session, profile } = useAuth();
+  const { signIn, signIn2fa, session, profile } = useAuth();
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState('');
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string } };
   const [params]=useSearchParams();
@@ -72,7 +74,13 @@ export function Login() {
     if (password.length < 8) return setError('Senha inválida');
     setLoading(true);
     try {
-      await signIn(email, password);
+      if (needsCode) {
+        await signIn2fa(code);
+        nav('/app', { replace: true });
+        return;
+      }
+      const step = await signIn(email, password);
+      if (step === '2fa') { setNeedsCode(true); return; }
       nav('/app', { replace: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -89,11 +97,26 @@ export function Login() {
       footer={<p className="pt-2 text-center text-sm text-brand-muted">Ainda não tem conta? <Link to="/boas-vindas" className="inline-flex min-h-[44px] items-center font-semibold text-brand-orange">Cadastre-se</Link></p>}
     >
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" /></Field>
-        <Field label="Senha"><PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" /></Field>
-        <div className="-my-1 text-right"><Link to="/recuperar-senha" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-orange">Esqueci minha senha</Link></div>
+        {needsCode ? (
+          <>
+            <p className="text-sm text-brand-muted">
+              Verificação em duas etapas ativa: digite o código de 6 dígitos do seu
+              aplicativo autenticador (ou um código de recuperação).
+            </p>
+            <Field label="Código de verificação">
+              <Input inputMode="numeric" autoComplete="one-time-code" autoFocus value={code}
+                onChange={(e) => setCode(e.target.value)} placeholder="000000" />
+            </Field>
+          </>
+        ) : (
+          <>
+            <Field label="E-mail"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" /></Field>
+            <Field label="Senha"><PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Sua senha" /></Field>
+            <div className="-my-1 text-right"><Link to="/recuperar-senha" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-orange">Esqueci minha senha</Link></div>
+          </>
+        )}
         {error && <Alert tone="red">{error}</Alert>}
-        <Button type="submit" size="lg" block loading={loading}>Entrar</Button>
+        <Button type="submit" size="lg" block loading={loading}>{needsCode ? 'Confirmar código' : 'Entrar'}</Button>
       </form>
     </AuthLayout>
   );

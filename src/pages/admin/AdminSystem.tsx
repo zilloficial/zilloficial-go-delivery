@@ -15,6 +15,7 @@ import { cn } from '@/lib/cn';
 import { AdminPage } from './AdminLayout';
 import { Pagination, usePagination } from '@/components/Pagination';
 import { DynamicsZones } from './DynamicsZones';
+import { SecuritySettings } from '@/pages/shared/SecuritySettings';
 
 // ======================= TARIFAS
 interface Pricing extends RawPricing { id: string; active: boolean; notes: string | null; created_at: string }
@@ -214,7 +215,8 @@ export function AdminSettings() {
   };
   return (
     <AdminPage title="Configurações" subtitle="Regras de operação. Alterações valem imediatamente e ficam na auditoria.">
-      <div className="card max-w-4xl divide-y divide-black/5 p-2">
+      <div className="max-w-4xl"><SecuritySettings /></div>
+      <div className="card mt-6 max-w-4xl divide-y divide-black/5 p-2">
         {SETTINGS.map((s) => (
           <div key={s.key} className="flex items-center gap-3 p-3">
             <div className="flex-1"><p className="font-medium">{s.label}</p><p className="text-xs text-brand-muted">{s.unit}</p></div>

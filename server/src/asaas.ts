@@ -36,7 +36,8 @@ export async function asaas<T = Record<string, unknown>>(
     }
   }
   if (!res.ok) {
-    const desc = data?.errors?.[0]?.description ?? `HTTP ${res.status}`;
+    const raw = String(data?.errors?.[0]?.description ?? `HTTP ${res.status}`);
+    const desc = raw.slice(0, 200).replace(/\d[\d.\-/ ]{9,}\d/g, '[oculto]');
     throw new ApiError(502, 'payment_provider_error', `Asaas: ${desc}`);
   }
   return data as T;

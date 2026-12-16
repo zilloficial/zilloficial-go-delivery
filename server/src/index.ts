@@ -30,7 +30,7 @@ import { startWorkers } from './workers';
 async function main(): Promise<void> {
   const app = Fastify({
     logger: {
-      redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-go-api-key"]', 'req.headers["x-go-service-token"]'],
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-go-api-key"]', 'req.headers["x-go-service-token"]', 'req.headers["asaas-access-token"]'],
       serializers: {
         req(req) {
           const rawUrl = req.url ?? '';
@@ -69,6 +69,12 @@ async function main(): Promise<void> {
     reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key, x-go-device, x-go-api-key');
     reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     reply.header('Vary', 'Origin');
+    // API nunca é embutida nem cacheada: resposta pode trazer dado pessoal.
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Cache-Control', 'no-store');
+    reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     if (req.method === 'OPTIONS') return reply.code(204).send();
   });
 

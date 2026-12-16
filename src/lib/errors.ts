@@ -5,7 +5,7 @@ const MESSAGES: Record<string, string> = {
   email_already_registered: 'Não foi possível concluir o cadastro com estes dados.',
   signup_unavailable: 'Não foi possível concluir o cadastro com estes dados. Se já tiver conta, faça login ou recupere a senha.',
   user_already_exists: 'Não foi possível concluir o cadastro com estes dados.',
-  weak_password: 'Senha fraca. Use pelo menos 8 caracteres, com letras e números.',
+  weak_password: 'Senha fraca. Use pelo menos 10 caracteres, com letras e números.',
   invalid_token: 'Este link expirou ou já foi usado. Solicite um novo.',
   token_expired: 'Este link expirou. Solicite um novo.',
   validation_error: 'Confira os dados informados e tente novamente.',

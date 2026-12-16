@@ -9,6 +9,7 @@ import { apiDelete } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { disablePush, enablePush, pushIsOn, pushPermission, pushSupported } from '@/lib/push';
 import { cn } from '@/lib/cn';
+import { SecuritySettings } from './SecuritySettings';
 
 /** Bloco comum: notificações push, termos, sair, excluir conta. */
 export function AccountSettings() {
@@ -57,7 +58,8 @@ export function AccountSettings() {
 
   return (
     <>
-      <Card className="divide-y divide-black/5 p-2">
+      <SecuritySettings />
+      <Card className="mt-6 divide-y divide-black/5 p-2">
         <button onClick={togglePush} disabled={pushBusy || pushOn === null} role="switch" aria-checked={!!pushOn}
           className="flex w-full items-center gap-3 p-3 text-left disabled:opacity-60">
           <BellRing className="h-5 w-5 shrink-0 text-brand-orange" />

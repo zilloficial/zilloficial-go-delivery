@@ -21,9 +21,13 @@ declare module 'fastify' {
 }
 
 // ---------------------------------------------------------------- senhas
-const BCRYPT_COST = 11; // bcryptjs (JS puro): equilíbrio custo/segurança em 1 GB de RAM
+const BCRYPT_COST = 12; // bcrypt com salt aleatório por senha; custo 12
 export const hashPassword = (plain: string) => bcrypt.hash(plain, BCRYPT_COST);
 export const verifyPassword = (plain: string, hash: string) => bcrypt.compare(plain, hash);
+/** Hash antigo (custo menor) é refeito no próximo login com a senha certa. */
+export function passwordNeedsRehash(hash: string): boolean {
+  try { return bcrypt.getRounds(hash) < BCRYPT_COST; } catch { return false; }
+}
 // Comparação dummy quando o e-mail não existe (não vaza existência por timing).
 const DUMMY_HASH = bcrypt.hashSync('go-delivery-dummy-password', BCRYPT_COST);
 export const verifyDummy = (plain: string) => bcrypt.compare(plain, DUMMY_HASH);
@@ -53,6 +57,21 @@ function verifyJwt(token: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/** Desafio 2FA: JWT curto (5 min) emitido após a senha certa; só serve
+ *  para trocar pelo par de tokens apresentando o código do autenticador.
+ *  purpose próprio — nunca aceito como access token (sem sv/role válidos
+ *  para loadUser via requireAuth: sub existe, então o purpose é conferido
+ *  explicitamente lá). */
+export function signTwoFactorChallenge(userId: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  return signJwt({ sub: userId, purpose: '2fa', iat: now, exp: now + 300 });
+}
+export function verifyTwoFactorChallenge(token: string): string | null {
+  const payload = verifyJwt(token);
+  if (!payload || payload.purpose !== '2fa' || typeof payload.sub !== 'string') return null;
+  return payload.sub;
 }
 
 // ------------------------------------------------- refresh/reset (hash SHA-256)
@@ -163,7 +182,7 @@ export function requireAuth(role?: Role, opts?: { allowBlocked?: boolean }) {
   return async (req: FastifyRequest, _reply: FastifyReply): Promise<void> => {
     const token = bearerToken(req);
     const payload = token ? verifyJwt(token) : null;
-    if (!payload || typeof payload.sub !== 'string') {
+    if (!payload || typeof payload.sub !== 'string' || payload.purpose) {
       throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
     }
     const user = await tx(null, (db) => loadUser(db, payload.sub as string, tokenSessionVersion(payload), opts?.allowBlocked));
@@ -185,7 +204,7 @@ export function requireAuth(role?: Role, opts?: { allowBlocked?: boolean }) {
 export async function optionalUser(req: FastifyRequest): Promise<AuthedUser | null> {
   const token = bearerToken(req);
   const payload = token ? verifyJwt(token) : null;
-  if (!payload || typeof payload.sub !== 'string') return null;
+  if (!payload || typeof payload.sub !== 'string' || payload.purpose) return null;
   return tx(null, (db) => loadUser(db, payload.sub as string, tokenSessionVersion(payload)));
 }
 

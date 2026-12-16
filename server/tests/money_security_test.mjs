@@ -42,7 +42,7 @@ test('webhook: valor pago menor que o esperado não confirma', () => {
   assert.throws(() => assertPaidAmount(100, 9990), (e) => e.code === 'payment_amount_mismatch');
   assert.doesNotThrow(() => assertPaidAmount(9990, 9990));
   assert.doesNotThrow(() => assertPaidAmount(10000, 9990));
-  assert.doesNotThrow(() => assertPaidAmount(null, 9990));
+  assert.throws(() => assertPaidAmount(null, 9990), (e) => e.code === 'payment_amount_mismatch');
 });
 
 test('pagamentos de teste nunca em produção', () => {

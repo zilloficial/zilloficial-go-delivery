@@ -54,7 +54,7 @@ export default function CourierSignup() {
         </div>
         <Field label="WhatsApp" error={e.phone}><Input inputMode="tel" value={f.phone} onChange={(ev) => setF({ ...f, phone: maskPhone(ev.target.value) })} /></Field>
         <Field label="E-mail" error={e.email}><Input type="email" value={f.email} onChange={(ev) => setF({ ...f, email: ev.target.value })} autoComplete="email" /></Field>
-        <Field label="Senha" error={e.password} hint="Mínimo 8 caracteres, com letras e números"><PasswordInput value={f.password} onChange={(ev) => setF({ ...f, password: ev.target.value })} autoComplete="new-password" /></Field>
+        <Field label="Senha" error={e.password} hint="Mínimo 10 caracteres, com letras e números"><PasswordInput value={f.password} onChange={(ev) => setF({ ...f, password: ev.target.value })} autoComplete="new-password" /></Field>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={f.terms} onChange={(ev) => setF({ ...f, terms: ev.target.checked })} className="mt-0.5 h-5 w-5 accent-brand-orange" />
           <span>Li e aceito os <Link to="/termos" target="_blank" className="font-semibold text-brand-orange">Termos de uso</Link> e a <Link to="/privacidade" target="_blank" className="font-semibold text-brand-orange">Política de privacidade</Link>.</span>

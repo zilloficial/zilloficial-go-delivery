@@ -57,7 +57,7 @@ export function AdminFirstAccess() {
             <Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} autoComplete="one-time-code" />
           </Field>
           {!reset && <Field label="Seu nome"><Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} autoComplete="name" /></Field>}
-          <Field label={reset ? 'Nova senha' : 'Crie sua senha'} hint="Mínimo 8 caracteres, com letras e números"><PasswordInput value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" /></Field>
+          <Field label={reset ? 'Nova senha' : 'Crie sua senha'} hint="Mínimo 10 caracteres, com letras e números"><PasswordInput value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" /></Field>
           <Field label="Confirme a senha"><PasswordInput value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} autoComplete="new-password" /></Field>
           {err && <Alert tone="red">{err}</Alert>}
           <Button type="submit" size="lg" block loading={busy}><ShieldCheck className="h-5 w-5" />{reset ? 'Salvar nova senha e entrar' : 'Ativar painel'}</Button>
@@ -104,7 +104,7 @@ export function AdminAcceptInvite() {
             <p className="text-brand-muted">Acesso para {invite.email}</p>
             <p className="mt-2 text-xs text-brand-muted">{invite.is_superadmin ? 'Superadmin: acesso total.' : `Áreas: ${invite.permissions.map((p) => PERM_LABEL[p]).join(', ')}`}</p>
           </div>
-          <Field label="Crie sua senha" hint="Mínimo 8 caracteres, com letras e números"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
+          <Field label="Crie sua senha" hint="Mínimo 10 caracteres, com letras e números"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
           <Field label="Confirme a senha"><PasswordInput value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" /></Field>
           {err && <Alert tone="red">{err}</Alert>}
           <Button type="submit" size="lg" block loading={busy}><KeyRound className="h-5 w-5" />Criar senha e entrar</Button>

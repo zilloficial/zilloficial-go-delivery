@@ -184,6 +184,10 @@ export function fileRoutes(app: FastifyInstance): void {
     // Bytes são conferidos só por magic bytes: nunca deixar o navegador
     // farejar outro tipo (ex.: HTML embutido) a partir do arquivo enviado.
     reply.header('X-Content-Type-Options', 'nosniff');
+    // Documento/PDF baixa como anexo; imagem pública continua inline.
+    if (!BUCKETS[bucket].publicRead) {
+      reply.header('Content-Disposition', 'attachment');
+    }
     reply.header('Content-Length', String(meta.size));
     reply.header('Cache-Control', BUCKETS[bucket].publicRead ? 'public, max-age=86400' : 'private, max-age=300');
     return reply.send(fs.createReadStream(full));

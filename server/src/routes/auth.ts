@@ -3,9 +3,15 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
-  clientIp, hashPassword, issueTokens, revokeRefreshToken, rotateRefreshToken,
-  sha256Hex, verifyDummy, verifyPassword, type Role,
+  clientIp, hashPassword, issueTokens, loadUser, passwordNeedsRehash, requireAuth,
+  revokeRefreshToken, rotateRefreshToken, sha256Hex, signTwoFactorChallenge,
+  verifyDummy, verifyPassword, verifyTwoFactorChallenge, type Role,
 } from '../auth';
+import { passwordIssue } from '../password';
+import {
+  decryptSecret, encryptSecret, newRecoveryCodes, newTotpSecret,
+  normalizeRecoveryCode, otpauthUrl, verifyTotp,
+} from '../totp';
 import { config } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
@@ -15,7 +21,7 @@ import { assertStoreCnae, isValidCNPJ, saveCnaeCheck } from './merchant';
 
 const SignupBody = z.object({
   email: z.string().email().max(254),
-  password: z.string().min(8).max(200),
+  password: z.string().min(10).max(200),
   metadata: z.object({
     role: z.enum(['merchant', 'courier']),
     full_name: z.string().trim().min(3).max(120),
@@ -50,10 +56,37 @@ const LoginBody = z.object({
   password: z.string().min(1).max(200),
 });
 
+/** Consome código TOTP (anti-replay por passo) ou de recuperação (uso
+ *  único). Retorna false sem vazar qual dos dois falhou. */
+async function consumeTwoFactorCode(
+  db: Parameters<Parameters<typeof tx>[1]>[0], userId: string, code: string,
+): Promise<boolean> {
+  const row = await one<{ secret_enc: string | null; last_used_step: string }>(db,
+    'select secret_enc, last_used_step from public.user_totp where user_id = $1 for update', [userId]);
+  if (row?.secret_enc) {
+    const secret = decryptSecret(row.secret_enc);
+    const step = secret ? verifyTotp(secret, code) : null;
+    if (step !== null && step > Number(row.last_used_step)) {
+      await query(db, 'update public.user_totp set last_used_step = $2, updated_at = now() where user_id = $1',
+        [userId, step]);
+      return true;
+    }
+  }
+  const recovery = await one<{ id: string }>(db,
+    `update public.user_recovery_codes set used_at = now()
+      where id = (select id from public.user_recovery_codes
+                   where user_id = $1 and code_hash = $2 and used_at is null limit 1)
+      returning id`,
+    [userId, sha256Hex(normalizeRecoveryCode(code))]);
+  return !!recovery;
+}
+
 export function authRoutes(app: FastifyInstance): void {
   app.post('/auth/signup', async (req, reply) => {
     const b = parseBody(SignupBody, req);
     const email = b.email.trim().toLowerCase();
+    const issue = passwordIssue(b.password, email);
+    if (issue) throw new ApiError(400, 'weak_password', issue);
     // Limite ANTES do bcrypt: hashear primeiro deixava o custo de CPU fora
     // do rate limit (DoS sem autenticação).
     await tx(null, async (db) => {
@@ -106,10 +139,22 @@ export function authRoutes(app: FastifyInstance): void {
     }
     const email = b.email.trim().toLowerCase();
     // Limites do login original: 5/min por e-mail, 20/min por IP.
+    // Trava progressiva: 10 falhas/15 min no e-mail ou 30 no IP travam
+    // novas tentativas por 15 min (força bruta lenta também para).
     await tx(null, async (db) => {
       if (!(await hitRateLimit(db, `login:email:${email}`, 5)) ||
           !(await hitRateLimit(db, `login:ip:${clientIp(req)}`, 20))) {
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const fails = await one<{ email_fails: number; ip_fails: number }>(db,
+        `select
+           count(*) filter (where email = $1)::int as email_fails,
+           count(*) filter (where ip = $2)::int as ip_fails
+         from public.auth_failures where failed_at > now() - interval '15 minutes'
+           and (email = $1 or ip = $2)`,
+        [email, clientIp(req)]);
+      if ((fails?.email_fails ?? 0) >= 10 || (fails?.ip_fails ?? 0) >= 30) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas erradas. Aguarde 15 minutos e tente de novo.');
       }
     });
     const row = await tx(null, (db) =>
@@ -121,11 +166,18 @@ export function authRoutes(app: FastifyInstance): void {
         [email],
       ),
     );
+    const recordFailure = () => tx(null, async (db) => {
+      await query(db, 'insert into public.auth_failures(email, ip) values ($1, $2)',
+        [email, clientIp(req)]);
+      await query(db, `delete from public.auth_failures where failed_at < now() - interval '1 day'`);
+    });
     if (!row) {
       await verifyDummy(b.password);
+      await recordFailure();
       throw new ApiError(401, 'invalid_credentials', 'E-mail ou senha incorretos');
     }
     if (!(await verifyPassword(b.password, row.password_hash))) {
+      await recordFailure();
       throw new ApiError(401, 'invalid_credentials', 'E-mail ou senha incorretos');
     }
     if (row.blocked_at || row.banned_at ||
@@ -135,11 +187,53 @@ export function authRoutes(app: FastifyInstance): void {
     if (!row.email_confirmed_at) {
       throw new ApiError(403, 'email_not_confirmed', 'Confirme seu e-mail antes de entrar.');
     }
+    // Segundo fator: senha certa não basta quando o 2FA está ativo.
+    const totp = await tx(null, (db) => one<{ enabled_at: Date | null }>(db,
+      'select enabled_at from public.user_totp where user_id = $1', [row.id]));
+    if (totp?.enabled_at) {
+      return {
+        two_factor_required: true,
+        challenge_token: signTwoFactorChallenge(row.id),
+        user: { id: row.id, email: row.email, role: row.role },
+      };
+    }
     const tokens = await tx(null, async db => {
+      await query(db, 'delete from public.auth_failures where email = $1', [email]);
+      if (passwordNeedsRehash(row.password_hash)) {
+        await query(db, 'update public.users set password_hash = $2 where id = $1',
+          [row.id, await hashPassword(b.password)]);
+      }
       if (row.role === 'courier') await remember(db, req, row.id);
       return issueTokens(db, { id: row.id, email: row.email, role: row.role });
     });
     return { ...tokens, user: { id: row.id, email: row.email, role: row.role } };
+  });
+
+  // Segunda etapa do login: código do autenticador ou de recuperação.
+  app.post('/auth/login/2fa', async (req) => {
+    const b = parseBody(z.object({
+      challenge_token: z.string().min(10).max(500),
+      code: z.string().min(6).max(32),
+    }), req);
+    const userId = verifyTwoFactorChallenge(b.challenge_token);
+    if (!userId) throw new ApiError(401, 'invalid_challenge', 'Sessão de login expirada. Entre novamente.');
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `2fa:user:${userId}`, 5)) ||
+          !(await hitRateLimit(db, `2fa:ip:${clientIp(req)}`, 20))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+    });
+    const result = await tx(null, async (db) => {
+      const user = await loadUser(db, userId);
+      if (!user) throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
+      const ok = await consumeTwoFactorCode(db, userId, b.code);
+      if (!ok) throw new ApiError(401, 'invalid_code', 'Código inválido. Confira o aplicativo autenticador.');
+      await query(db, 'delete from public.auth_failures where email = $1', [user.email.toLowerCase()]);
+      if (user.role === 'courier') await remember(db, req, user.id);
+      const tokens = await issueTokens(db, user);
+      return { ...tokens, user };
+    });
+    return result;
   });
 
   app.post('/auth/refresh', async (req) => {
@@ -193,7 +287,9 @@ export function authRoutes(app: FastifyInstance): void {
 
   app.post('/auth/reset-password', async (req) => {
     const b = parseBody(
-      z.object({ token: z.string().min(10).max(200), password: z.string().min(8).max(200) }), req);
+      z.object({ token: z.string().min(10).max(200), password: z.string().min(10).max(200) }), req);
+    const issue = passwordIssue(b.password);
+    if (issue) throw new ApiError(400, 'weak_password', issue);
     // Limite antes do bcrypt (antes não havia limite: CPU grátis sem login).
     await tx(null, async (db) => {
       if (!(await hitRateLimit(db, `reset:ip:${clientIp(req)}`, 10))) {
@@ -215,5 +311,118 @@ export function authRoutes(app: FastifyInstance): void {
       await query(db, 'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [row.user_id]);
     });
     return { ok: true };
+  });
+
+  // ---------------------------------------------------------- 2FA (TOTP)
+  app.get('/auth/2fa', { preHandler: requireAuth() }, async (req) => {
+    const row = await tx(null, (db) => one<{ enabled_at: Date | null; recovery_left: number }>(db,
+      `select t.enabled_at,
+              (select count(*)::int from public.user_recovery_codes r
+                where r.user_id = $1 and r.used_at is null) as recovery_left
+         from public.user_totp t where t.user_id = $1`, [req.user!.id]));
+    return { enabled: !!row?.enabled_at, recovery_codes_left: row?.recovery_left ?? 0 };
+  });
+
+  // Começa a ativação: exige a senha atual; segredo pendente cifrado, só
+  // vale depois do primeiro código certo (confirm). O segredo em claro só
+  // aparece nesta resposta, para o dono cadastrar no autenticador.
+  app.post('/auth/2fa/setup', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({ password: z.string().min(1).max(200) }), req);
+    const user = await tx(null, (db) => one<{ password_hash: string; enabled_at: Date | null }>(db,
+      `select u.password_hash, t.enabled_at from public.users u
+        left join public.user_totp t on t.user_id = u.id where u.id = $1`, [req.user!.id]));
+    if (!user || !(await verifyPassword(b.password, user.password_hash))) {
+      throw new ApiError(401, 'invalid_credentials', 'Senha incorreta.');
+    }
+    if (user.enabled_at) throw new ApiError(409, 'already_enabled', 'A verificação em duas etapas já está ativa.');
+    const secret = newTotpSecret();
+    await tx(null, (db) => query(db,
+      `insert into public.user_totp(user_id, pending_secret_enc)
+       values ($1, $2)
+       on conflict (user_id) do update
+         set pending_secret_enc = excluded.pending_secret_enc, updated_at = now()`,
+      [req.user!.id, encryptSecret(secret)]));
+    return { secret, otpauth_url: otpauthUrl(secret, req.user!.email) };
+  });
+
+  app.post('/auth/2fa/confirm', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({ code: z.string().min(6).max(12) }), req);
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `2fa-confirm:${req.user!.id}`, 5))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+      }
+    });
+    const codes = newRecoveryCodes();
+    await tx(null, async (db) => {
+      const row = await one<{ pending_secret_enc: string | null }>(db,
+        'select pending_secret_enc from public.user_totp where user_id = $1 for update', [req.user!.id]);
+      const secret = row?.pending_secret_enc ? decryptSecret(row.pending_secret_enc) : null;
+      const step = secret ? verifyTotp(secret, b.code) : null;
+      if (!secret || step === null) {
+        throw new ApiError(400, 'invalid_code', 'Código inválido. Confira o aplicativo autenticador.');
+      }
+      await query(db,
+        `update public.user_totp
+            set secret_enc = pending_secret_enc, pending_secret_enc = null,
+                enabled_at = now(), last_used_step = $2, updated_at = now()
+          where user_id = $1`, [req.user!.id, step]);
+      await query(db, 'delete from public.user_recovery_codes where user_id = $1', [req.user!.id]);
+      for (const code of codes) {
+        await query(db,
+          'insert into public.user_recovery_codes(user_id, code_hash) values ($1, $2)',
+          [req.user!.id, sha256Hex(normalizeRecoveryCode(code))]);
+      }
+    });
+    // Códigos de recuperação aparecem UMA vez; no banco só o hash.
+    return { enabled: true, recovery_codes: codes };
+  });
+
+  app.post('/auth/2fa/disable', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({
+      password: z.string().min(1).max(200), code: z.string().min(6).max(32),
+    }), req);
+    const user = await tx(null, (db) => one<{ password_hash: string }>(db,
+      'select password_hash from public.users where id = $1', [req.user!.id]));
+    if (!user || !(await verifyPassword(b.password, user.password_hash))) {
+      throw new ApiError(401, 'invalid_credentials', 'Senha incorreta.');
+    }
+    await tx(null, async (db) => {
+      if (!(await consumeTwoFactorCode(db, req.user!.id, b.code))) {
+        throw new ApiError(400, 'invalid_code', 'Código inválido. Confira o aplicativo autenticador.');
+      }
+      await query(db, 'delete from public.user_totp where user_id = $1', [req.user!.id]);
+      await query(db, 'delete from public.user_recovery_codes where user_id = $1', [req.user!.id]);
+    });
+    return { enabled: false };
+  });
+
+  // Troca de senha logado: senha atual + política nova; derruba as outras
+  // sessões (sv + refresh) e devolve um par novo para este aparelho.
+  app.post('/auth/change-password', { preHandler: requireAuth() }, async (req) => {
+    const b = parseBody(z.object({
+      current_password: z.string().min(1).max(200),
+      new_password: z.string().min(10).max(200),
+    }), req);
+    const issue = passwordIssue(b.new_password, req.user!.email);
+    if (issue) throw new ApiError(400, 'weak_password', issue);
+    const user = await tx(null, (db) => one<{ password_hash: string }>(db,
+      'select password_hash from public.users where id = $1', [req.user!.id]));
+    if (!user || !(await verifyPassword(b.current_password, user.password_hash))) {
+      throw new ApiError(401, 'invalid_credentials', 'Senha atual incorreta.');
+    }
+    if (await verifyPassword(b.new_password, user.password_hash)) {
+      throw new ApiError(400, 'weak_password', 'A nova senha precisa ser diferente da atual.');
+    }
+    const passwordHash = await hashPassword(b.new_password);
+    const tokens = await tx(null, async (db) => {
+      await query(db,
+        'update public.users set password_hash = $2, session_version = session_version + 1 where id = $1',
+        [req.user!.id, passwordHash]);
+      await query(db,
+        'update public.refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null',
+        [req.user!.id]);
+      return issueTokens(db, req.user!);
+    });
+    return { ok: true, ...tokens };
   });
 }
