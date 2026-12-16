@@ -18,17 +18,64 @@
   }
   h1, h2, h3, h4 { @apply font-display tracking-tight; }
   input, select, textarea { font-size: 16px; } /* evita zoom no iOS */
+  /* Rede de segurança contra texto invisível: campo cru (sem a classe
+     .input) dentro de painel escuro herdava o branco do painel e sumia no
+     fundo claro do campo. Todo campo de texto nasce com texto preto e
+     placeholder legível; quem precisa de campo escuro sobrescreve com
+     utilidade (text-white etc.), que vence esta camada. Checkbox/radio/
+     arquivo/range ficam de fora (não têm texto digitado). */
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+  select, textarea { color: #101010; }
+  input::placeholder, textarea::placeholder { color: #5f5f5f; opacity: 1; }
 }
 
 @layer components {
   .glass { @apply bg-white/80 backdrop-blur-xl border border-white/60; }
+  /* Card padrão: branco rounded-3xl p-5 (via <Card>). Hero/destaque usa
+     rounded-4xl. Painel escuro padrão é o .card-dark (mesmo raio/respiro). */
   .card { @apply rounded-3xl bg-white shadow-soft border border-black/[0.04]; }
+  .card-dark { @apply rounded-3xl bg-brand-black text-white shadow-soft; }
   .label { @apply mb-1.5 block text-sm font-medium text-brand-black; }
   .input {
     /* text-brand-black explícito: fundo é claro, mas em painel escuro
-       (Ganhos do motoboy) o texto herdava branco e sumia no campo. */
-    @apply h-12 w-full rounded-2xl border border-black/10 bg-brand-bg px-4 text-base text-brand-black outline-none md:text-[15px] transition
-      placeholder:text-brand-muted/70 focus:border-brand-orange focus:bg-white focus:ring-4 focus:ring-brand-orange/15;
+       (Ganhos do motoboy) o texto herdava branco e sumia no campo.
+       Placeholder sem transparência: muted/70 caía p/ ~2.5:1 e sumia. */
+    @apply h-12 w-full rounded-2xl border border-black/10 bg-brand-bg px-4 text-base text-brand-black outline-none transition
+      placeholder:text-brand-muted focus:border-brand-orange focus:bg-white focus:ring-4 focus:ring-brand-orange/15
+      disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  /* Select sem a setinha nativa (appearance-none no componente) precisa da
+     nossa, senão parece campo de texto comum e ninguém percebe que abre. */
+  select.input {
+    @apply appearance-none pr-11;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f5f5f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 1rem center;
+  }
+  /* Botões p/ onde o componente <Button> não cabe (Link, label de upload,
+     botão cru): MESMO visual das variantes do Button (ui/index.tsx).
+     Primário = gradiente GO, secundário = outline claro, perigo = fundo
+     vermelho claro. Tamanho padrão h-12 rounded-2xl; CTA grande soma
+     h-14 rounded-3xl text-base (utilidade vence esta camada). */
+  .btn-primary {
+    @apply inline-flex h-12 select-none items-center justify-center gap-2 rounded-2xl bg-go-gradient px-5 text-base font-semibold text-white shadow-lift transition hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex h-12 select-none items-center justify-center gap-2 rounded-2xl border border-black/10 bg-white px-5 text-base font-semibold text-brand-black transition hover:bg-brand-bg active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-danger {
+    @apply inline-flex h-12 select-none items-center justify-center gap-2 rounded-2xl bg-red-50 px-5 text-base font-semibold text-red-700 transition hover:bg-red-100 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-dark {
+    @apply inline-flex h-12 select-none items-center justify-center gap-2 rounded-2xl bg-brand-black px-5 text-base font-semibold text-white transition hover:bg-black active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  /* Chip de escolha (filtro/período/opção): um padrão só, selecionado em
+     laranja legível. */
+  .chip {
+    @apply inline-flex min-h-11 select-none items-center gap-1.5 rounded-2xl border border-black/10 bg-white px-3.5 py-2.5 text-sm font-medium text-brand-black transition hover:bg-brand-bg active:scale-[0.98];
+  }
+  .chip-active {
+    @apply border-brand-orange bg-brand-orangeSoft font-semibold text-brand-orangeDeep hover:bg-brand-orangeSoft;
   }
   .text-gradient { @apply bg-go-gradient bg-clip-text text-transparent; }
 }

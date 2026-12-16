@@ -77,8 +77,11 @@ export function AdminDeliveries() {
   const [filter, setFilter] = useState<'active' | 'done' | 'cancelled' | 'all'>('active');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<DRow | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const load = useCallback(() => {
-    apiGet<{ deliveries: DRow[] }>('/admin/deliveries').then((r) => setRows(r.deliveries ?? [])).catch(() => setRows([]));
+    apiGet<{ deliveries: DRow[] }>('/admin/deliveries')
+      .then((r) => { setRows(r.deliveries ?? []); setLoadErr(null); })
+      .catch((e) => { setRows((cur) => cur ?? []); setLoadErr(errorMessage(e)); });
   }, []);
   useEffect(() => {
     load();
@@ -103,8 +106,12 @@ export function AdminDeliveries() {
         <Input placeholder="Buscar por código, lojista, cliente ou bairro" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-sm" />
         <Chips value={filter} onChange={setFilter} options={[{ value: 'active', label: 'Em andamento' }, { value: 'done', label: 'Concluídas' }, { value: 'cancelled', label: 'Canceladas' }, { value: 'all', label: 'Todas' }]} />
       </div>
+      {loadErr && (
+        <div className="mt-4"><Alert>{loadErr}</Alert>
+          <Button variant="outline" size="sm" className="mt-2" onClick={load}>Tentar de novo</Button></div>
+      )}
       <div className="card mt-4 overflow-x-auto p-0">
-        {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhuma entrega neste filtro.</p> : (
+        {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">{loadErr ? 'Não foi possível carregar as entregas.' : 'Nenhuma entrega neste filtro. Troque o filtro acima para ver outras.'}</p> : (
           <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-brand-bg text-left text-xs text-brand-muted"><tr><th className="p-3">Código</th><th>Data</th><th>Lojista</th><th>Destino</th><th>Entregador</th><th>Status</th><th className="pr-3 text-right">Total</th></tr></thead>
             <tbody className="divide-y divide-black/5">

@@ -207,7 +207,7 @@ export function PayoutsTab() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
           <input value={dueSearch} onChange={(e) => setDueSearch(e.target.value)}
             placeholder="Pesquisar motoboy pelo nome"
-            className="min-h-11 w-full rounded-full border border-black/10 bg-white pl-9 pr-4 text-sm outline-none focus:border-brand-orange" />
+            className="input h-11 bg-white pl-9" />
         </label>
       </div>
       <p className="-mt-3 text-sm text-brand-muted">
@@ -243,17 +243,17 @@ export function PayoutsTab() {
               </div>
 
               <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-2xl bg-orange-50 px-2 py-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-brand-muted">Devido</p>
+                <div className="rounded-2xl bg-brand-orangeSoft px-2 py-3">
+                  <p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Devido</p>
                   <p className="truncate font-display font-extrabold text-brand-orange">{brl(c.due_cents)}</p>
                 </div>
                 <div className="rounded-2xl bg-brand-bg px-2 py-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-brand-muted">Nesta semana</p>
+                  <p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Nesta semana</p>
                   <p className="truncate font-display font-extrabold">{brl(c.accumulating_cents)}</p>
-                  <p className="text-[11px] text-brand-muted">{c.accumulating_deliveries} entrega(s)</p>
+                  <p className="text-caption text-brand-muted">{c.accumulating_deliveries} entrega(s)</p>
                 </div>
                 <div className="rounded-2xl bg-brand-bg px-2 py-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-brand-muted">Total</p>
+                  <p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Total</p>
                   <p className="truncate font-display font-extrabold">{brl(c.total_cents)}</p>
                 </div>
               </div>
@@ -271,7 +271,7 @@ export function PayoutsTab() {
                     <button type="button" onClick={() => copyPix(c)}
                       className="inline-flex min-h-11 items-center gap-1 rounded-full bg-brand-bg px-3 text-xs font-bold">
                       {copied === c.courier_id
-                        ? <><Check className="h-3.5 w-3.5 text-emerald-600" /> Copiado</>
+                        ? <><Check className="h-3.5 w-3.5 text-emerald-700" /> Copiado</>
                         : <><Copy className="h-3.5 w-3.5" /> Copiar chave</>}
                     </button>
                   </>
@@ -289,7 +289,7 @@ export function PayoutsTab() {
               </div>
 
               {c.due_payouts.map((p) => (
-                <div key={p.id} className="mt-4 rounded-2xl border border-brand-orange/25 bg-orange-50/50 p-4">
+                <div key={p.id} className="mt-4 rounded-2xl border border-brand-orange/25 bg-brand-orangeSoft/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-display font-extrabold">
@@ -320,7 +320,7 @@ export function PayoutsTab() {
                         <Button variant="outline" className="min-h-12 flex-1 text-base sm:flex-none"
                           disabled={!c.pix_key} onClick={() => copyPix(c)}>
                           {copied === c.courier_id
-                            ? <><Check className="h-5 w-5 text-emerald-600" /> Chave copiada</>
+                            ? <><Check className="h-5 w-5 text-emerald-700" /> Chave copiada</>
                             : <><Copy className="h-5 w-5" /> Copiar chave Pix</>}
                         </Button>
                         <Button className="min-h-12 flex-1 text-base sm:flex-none"
@@ -410,7 +410,7 @@ export function PayoutsTab() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
             <input value={historySearch} onChange={(e) => setHistorySearch(e.target.value)}
               placeholder="Pesquisar quem já recebeu"
-              className="min-h-11 w-full rounded-full border border-black/10 bg-white pl-9 pr-4 text-sm outline-none focus:border-brand-orange" />
+              className="input h-11 bg-white pl-9" />
           </label>
         </div>
         {filteredHistory.length === 0 ? (

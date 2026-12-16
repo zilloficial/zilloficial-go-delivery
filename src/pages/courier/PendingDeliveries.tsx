@@ -104,7 +104,7 @@ export function PendingDeliveries({ online, onCountChange }: {
                   <p className="font-display text-3xl font-extrabold tracking-tight">{brl(p.payout_cents)}</p>
                   <p className="text-xs font-medium text-brand-muted">Você recebe · 100% do frete</p>
                 </div>
-                <span className="flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-bold text-brand-orange">
+                <span className="flex items-center gap-1.5 rounded-full bg-brand-orangeSoft px-2.5 py-1 text-caption font-bold text-brand-orange">
                   <Radar className="h-3.5 w-3.5" />{waitingLabel(p.waiting_since)}
                 </span>
               </div>
@@ -130,7 +130,7 @@ export function PendingDeliveries({ online, onCountChange }: {
                   <Clock className="h-3.5 w-3.5 text-brand-orange" />Total {km(p.distance_to_pickup_m + p.trip_distance_m)}
                 </span>
               </div>
-              <Button size="lg" block className="mt-4 h-12 rounded-3xl text-base"
+              <Button size="lg" block className="mt-4"
                 loading={busyId === p.delivery_id} disabled={busyId !== null && busyId !== p.delivery_id}
                 onClick={() => accept(p)}>
                 Aceitar corrida

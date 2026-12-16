@@ -82,7 +82,7 @@ function SwipeRow({ n, open, onOpenChange, onTap, onDelete }: {
         className={cn(
           'relative flex h-full w-full select-none gap-3 p-4 text-left ring-1 ring-black/5 md:p-5',
           dragging ? '' : 'transition-transform duration-200',
-          n.read_at ? 'bg-white' : 'bg-orange-50',
+          n.read_at ? 'bg-white' : 'bg-brand-orangeSoft',
         )}>
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white shadow-soft"><Bell className="h-4 w-4 text-brand-orange" /></div>
         <div className="flex-1">

@@ -27,7 +27,9 @@ describe('campo de valor legível no painel escuro', () => {
     const bloco = css.match(/\.input \{[^}]*\}/)?.[0] ?? '';
     expect(bloco).toContain('bg-brand-bg');
     expect(bloco).toContain('text-brand-black');
-    expect(bloco).toContain('placeholder:text-brand-muted/70');
+    // Placeholder sem transparência: muted/70 caía p/ ~2.5:1 e sumia.
+    expect(bloco).toContain('placeholder:text-brand-muted');
+    expect(bloco).not.toContain('placeholder:text-brand-muted/');
   });
 });
 

@@ -104,7 +104,7 @@ export function AdminBroadcast() {
           )}
         </Field>
 
-        <div className="rounded-2xl bg-orange-50 p-4">
+        <div className="rounded-2xl bg-brand-orangeSoft p-4">
           <p className="text-sm font-bold">Modelos prontos</p>
           <p className="mt-1 text-sm text-brand-muted">
             Toque num modelo para preencher título, mensagem, público e destino.
@@ -154,7 +154,7 @@ export function AdminBroadcast() {
                 const checked = !selected || selected.has(c.id);
                 return (
                   <label key={c.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2">
-                    <input type="checkbox" checked={checked} onChange={() => toggle(c.id)} className="h-5 w-5 accent-[#FF5A00]" />
+                    <input type="checkbox" checked={checked} onChange={() => toggle(c.id)} className="h-5 w-5 accent-brand-orange" />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.full_name}</span>
                     {c.pix_status === 'ativo'
                       ? <Badge tone="green">Pix ativo</Badge>

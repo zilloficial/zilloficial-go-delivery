@@ -43,6 +43,8 @@ export function MerchantDocuments({shop,hasAddress,reload}:{shop:Merchant;hasAdd
         <input className="sr-only" type="file" disabled={!!busy} accept={key==='storefront'?'image/jpeg,image/png,image/webp':'image/jpeg,image/png,image/webp,application/pdf'} onChange={e=>{const file=e.target.files?.[0];if(file)void upload(key,file);e.target.value='';}}/>
       </label>)}
       {error&&<Alert tone="red">{error}</Alert>}
+      {(()=>{const falta=[!hasAddress&&'endereço de coleta',!isValidCNPJ(cnpj)&&'CNPJ válido',whatSells.trim().length<3&&'o que a loja vende',...Object.entries(labels).filter(([k])=>!files[k]).map(([,l])=>l)].filter(Boolean) as string[];
+        return falta.length?<p className="text-sm text-brand-muted">Para enviar, falta: {falta.join(' · ')}.</p>:null;})()}
       <Button block loading={busy==='submit'} disabled={!!busy||!hasAddress||!isValidCNPJ(cnpj)||whatSells.trim().length<3||!Object.keys(labels).every(k=>files[k])} onClick={send}>Enviar para análise</Button>
     </>}
   </section>;

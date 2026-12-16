@@ -124,7 +124,7 @@ export default function AdminLayout() {
   };
   return (
     <div className="min-h-dvh bg-brand-bg lg:flex">
-      <aside className={cn('sticky top-[calc(var(--go-top-banner,0px)+0.75rem)] m-3 mr-0 hidden h-[calc(100dvh-var(--go-top-banner,0px)-1.5rem)] shrink-0 flex-col rounded-[2rem] bg-brand-black p-4 text-white shadow-soft transition-[width] duration-200 lg:flex',
+      <aside className={cn('sticky top-[calc(var(--go-top-banner,0px)+0.75rem)] m-3 mr-0 hidden h-[calc(100dvh-var(--go-top-banner,0px)-1.5rem)] shrink-0 flex-col rounded-4xl bg-brand-black p-4 text-white shadow-soft transition-[width] duration-200 lg:flex',
         sidebarCollapsed ? 'w-[4.5rem] items-center px-2' : 'w-64')}>
         {sidebarCollapsed ? (
           <div className="flex flex-col items-center gap-3">

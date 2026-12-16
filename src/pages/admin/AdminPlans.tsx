@@ -164,7 +164,7 @@ function CourierPlanSection({ config, onSaved }: {
         </Card>
 
         {/* Prévia do que o entregador vê */}
-        <div className="rounded-[2rem] bg-brand-black p-5 text-white shadow-soft sm:p-6" aria-label="Prévia do plano">
+        <div className="rounded-4xl bg-brand-black p-5 text-white shadow-soft sm:p-6" aria-label="Prévia do plano">
           <p className="text-xs font-bold uppercase tracking-wide text-white/55">
             Assinatura do entregador {active ? '' : '· plano desativado'}
           </p>
@@ -269,7 +269,7 @@ function PackageCard({ pkg, baseFare, otherActiveAmounts, onChanged, notify }: {
   return (
     <Card className={cn('relative flex flex-col p-5', draft.active ? '' : 'opacity-75')}>
       {draft.badge && (
-        <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full bg-go-gradient px-2.5 py-1 text-[11px] font-bold text-white">
+        <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full bg-go-gradient px-2.5 py-1 text-caption font-bold text-white">
           {draft.badge}
         </span>
       )}
@@ -376,7 +376,7 @@ function NewPackageCard({ baseFare, activeAmounts, nextSort, onChanged, notify }
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)}
-        className="grid min-h-44 place-items-center rounded-[2rem] border-2 border-dashed border-black/15 bg-white/60 p-5 text-center transition hover:border-brand-orange/60">
+        className="grid min-h-44 place-items-center rounded-4xl border-2 border-dashed border-black/15 bg-white/60 p-5 text-center transition hover:border-brand-orange/60">
         <span>
           <Plus className="mx-auto h-8 w-8 text-brand-orange" />
           <span className="mt-2 block font-display font-extrabold">Adicionar pacote</span>

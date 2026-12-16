@@ -159,7 +159,7 @@ export default function DeliveryTracking() {
         <Badge tone="dark" className="absolute right-4 top-[calc(var(--go-top-banner,0px)+env(safe-area-inset-top,0px)+1rem)]">{d.code}</Badge>
       </div>
 
-      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-4xl md:px-8 lg:max-w-5xl">
+      <motion.main initial={{ y: 30 }} animate={{ y: 0 }} className="relative -mt-8 mx-auto w-full max-w-xl rounded-t-4xl bg-white px-5 pb-16 pt-6 md:max-w-4xl md:px-8 lg:max-w-5xl">
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-black/10" />
         <h1 className="text-2xl font-bold">{STATUS_LABEL[d.status]}</h1>
         {msg && <div className="mt-3"><Alert tone="gray">{msg}</Alert></div>}

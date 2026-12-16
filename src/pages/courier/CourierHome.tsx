@@ -59,8 +59,8 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
       : offer.dropoff_district;
   return (
     <motion.div initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: 'spring', damping: 26 }}
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)] max-w-xl overflow-y-auto rounded-t-[2rem] bg-white px-5 pt-5 md:max-w-2xl md:px-7 md:pt-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom [--safe-bottom-pad:1.25rem]">
-      <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-[2rem] bg-brand-black px-5 py-3 text-white">
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)] max-w-xl overflow-y-auto rounded-t-4xl bg-white px-5 pt-5 md:max-w-2xl md:px-7 md:pt-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom [--safe-bottom-pad:1.25rem]">
+      <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-4xl bg-brand-black px-5 py-3 text-white">
         <p className="font-display text-base font-extrabold uppercase tracking-wide">Nova entrega</p>
         <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-sm font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>
           <Clock className="h-4 w-4 text-brand-yellow" />{Math.ceil(left)}s
@@ -88,7 +88,7 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
         />
       </div>
       <div className="mt-4 rounded-2xl bg-brand-bg p-4">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-brand-muted">
+        <p className="flex items-center gap-1.5 text-caption font-bold uppercase tracking-wide text-brand-muted">
           <MapPin className="h-3.5 w-3.5 text-brand-orange" />
           {hasStops ? `Rota com ${stops.length} paradas` : 'Sem paradas'}
         </p>
@@ -96,7 +96,7 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
           <ol className="mt-2 space-y-1.5">
             {stops.map((s) => (
               <li key={s.seq} className="flex items-baseline gap-2 text-sm">
-                <span className="shrink-0 rounded-md bg-brand-black px-1.5 py-0.5 font-display text-[11px] font-extrabold text-white">{String(s.seq).padStart(2, '0')}</span>
+                <span className="shrink-0 rounded-md bg-brand-black px-1.5 py-0.5 font-display text-caption font-extrabold text-white">{String(s.seq).padStart(2, '0')}</span>
                 <span className="font-medium">{stopLine(s)}</span>
               </li>
             ))}
@@ -111,8 +111,8 @@ function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept
         <span className="flex items-center gap-1.5 rounded-full bg-brand-bg px-3 py-1.5"><Package className="h-3.5 w-3.5 text-brand-orange" />{CATEGORY_LABEL[offer.package_category] ?? offer.package_category}</span>
       </div>
       <div className="mt-5 grid grid-cols-[1fr_2fr] gap-3">
-        <Button variant="outline" size="lg" className="rounded-3xl border-transparent bg-black/5 text-brand-black hover:bg-black/10" onClick={onReject} disabled={busy}>Recusar</Button>
-        <Button size="lg" className="h-14 rounded-3xl text-base" onClick={onAccept} loading={busy}>Aceitar</Button>
+        <Button variant="outline" size="lg" className="border-transparent bg-black/5 hover:bg-black/10" onClick={onReject} disabled={busy}>Recusar</Button>
+        <Button size="lg" onClick={onAccept} loading={busy}>Aceitar</Button>
       </div>
     </motion.div>
   );
@@ -330,7 +330,7 @@ export default function CourierHome() {
               {online ? 'Online' : 'Offline'} · Hoje <b className="text-brand-black"><AnimatedMoney cents={stats?.earnings_cents} hidden={hiddenValues} /></b>
             </p>
           </div>
-          <span className={`flex shrink-0 items-center gap-1 text-[11px] font-semibold ${connected ? 'text-emerald-600' : 'text-red-600'}`}>
+          <span className={`flex shrink-0 items-center gap-1 text-caption font-semibold ${connected ? 'text-emerald-700' : 'text-red-600'}`}>
             <Signal className="h-3.5 w-3.5" />{connected ? 'Conectado' : 'Sem conexão'}
           </span>
           <EyeToggle hidden={hiddenValues} onToggle={toggleHiddenValues} className="-mr-2 text-brand-muted" />
@@ -348,12 +348,12 @@ export default function CourierHome() {
       {/* Painel rola por dentro (overscroll contido, sem arrastar a tela
           nem a barra inferior) e o respiro de baixo livra o fim da
           rolagem da barra fixa + safe-area. */}
-      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]'}`}>
+      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-4xl bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]'}`}>
         <button type="button" onClick={togglePanel} aria-expanded={panelOpen}
           aria-label={panelOpen ? 'Minimizar painel e ver o mapa inteiro' : 'Expandir painel'}
           className="mx-auto flex w-full flex-col items-center gap-0.5 py-1.5 text-brand-muted">
           <span aria-hidden className="h-1.5 w-12 rounded-full bg-black/15" />
-          <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide">
+          <span className="flex items-center gap-1 text-caption font-bold uppercase tracking-wide">
             {panelOpen ? <><ChevronDown className="h-3.5 w-3.5" />Minimizar</> : <><ChevronUp className="h-3.5 w-3.5" />Expandir</>}
           </span>
         </button>
@@ -406,7 +406,7 @@ export default function CourierHome() {
               </button>
             </div>
             {online ? (
-              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-orange-50 p-4">
+              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-brand-orangeSoft p-4">
                 <span className="relative grid h-11 w-11 shrink-0 place-items-center">
                   <span className="absolute inset-0 rounded-full bg-brand-orange/30 animate-radar" />
                   <Radar className="relative h-6 w-6 text-brand-orange" />
@@ -418,7 +418,7 @@ export default function CourierHome() {
                 <Button variant="outline" size="sm" loading={busy} onClick={toggle}><Power className="h-4 w-4" />Offline</Button>
               </div>
             ) : (
-              <Button size="lg" block loading={busy} onClick={toggle} className="mt-4 h-14 rounded-3xl bg-brand-black text-white hover:bg-black">
+              <Button size="lg" block variant="dark" loading={busy} onClick={toggle} className="mt-4">
                 <Radar className="h-5 w-5" />Buscar entregas
               </Button>
             )}
@@ -468,7 +468,7 @@ export default function CourierHome() {
               <SoonRow icon={<Trophy className="h-5 w-5" />} label="Taxa de aceitação" />
             </ul>
             {!!vehicle && courier.approval_status === 'approved' && !!courier.pix_key && !!me && (
-              <Button size="lg" block loading={busy} onClick={toggle} className="mt-3 h-14 rounded-3xl bg-emerald-500 text-white hover:bg-emerald-600">
+              <Button size="lg" block variant="success" loading={busy} onClick={toggle} className="mt-3">
                 <BadgeCheck className="h-5 w-5" />Tudo pronto — ficar online
               </Button>
             )}
@@ -494,7 +494,7 @@ export default function CourierHome() {
               const pct = Math.min(100, Math.round((ch.progress / ch.target_deliveries) * 100));
               return (
                 <div className={`rounded-2xl p-4 ${done ? 'bg-emerald-50 ring-1 ring-emerald-200' : 'bg-brand-black text-white'}`}>
-                  <Trophy className={`h-5 w-5 ${done ? 'text-emerald-600' : 'text-brand-yellow'}`} />
+                  <Trophy className={`h-5 w-5 ${done ? 'text-emerald-700' : 'text-brand-yellow'}`} />
                   <p className="mt-2 text-sm font-bold">{done ? 'Desafio concluído! 🏆' : 'Desafio do dia'}</p>
                   <p className={`text-xs ${done ? 'text-emerald-700' : 'text-white/70'}`}>{ch.title}</p>
                   <p className={`mt-1 text-xs font-bold ${done ? 'text-emerald-700' : 'text-brand-yellow'}`}>
@@ -527,7 +527,7 @@ function Mini({ icon, label, value }: { icon: React.ReactNode; label: string; va
     <div className="rounded-2xl bg-brand-bg px-1 py-2.5">
       <div className="mx-auto w-fit text-brand-orange">{icon}</div>
       <p className="mt-1 font-display text-sm font-bold leading-none">{value}</p>
-      <p className="mt-1 text-[10px] text-brand-muted">{label}</p>
+      <p className="mt-1 text-caption text-brand-muted">{label}</p>
     </div>
   );
 }

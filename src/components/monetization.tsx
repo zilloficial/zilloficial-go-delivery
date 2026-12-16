@@ -218,7 +218,7 @@ export function CheckoutWaiting({
   if (phase === 'confirmed') {
     return (
       <div role="status" className="rounded-3xl border border-emerald-500/30 bg-emerald-50/70 p-5 text-center">
-        <BadgeCheck className="mx-auto h-10 w-10 text-emerald-600" />
+        <BadgeCheck className="mx-auto h-10 w-10 text-emerald-700" />
         <p className="mt-2 font-display text-2xl font-extrabold text-emerald-800">
           Pago ✅{totalCents != null && <span> · {brl(totalCents)}</span>}
         </p>
@@ -240,10 +240,10 @@ export function CheckoutWaiting({
   return (
     <div role="status" aria-live="polite"
       className={cn('rounded-3xl border p-5',
-        stopped ? 'border-amber-500/30 bg-amber-50/70' : 'border-brand-orange/25 bg-orange-50/60')}>
+        stopped ? 'border-amber-500/30 bg-amber-50/70' : 'border-brand-orange/25 bg-brand-orangeSoft/60')}>
       <div className="flex items-start gap-3">
         {stopped
-          ? <TriangleAlert className="mt-0.5 h-6 w-6 shrink-0 text-amber-600" />
+          ? <TriangleAlert className="mt-0.5 h-6 w-6 shrink-0 text-amber-700" />
           : <Loader2 className="mt-0.5 h-6 w-6 shrink-0 animate-spin text-brand-orange" />}
         <div className="min-w-0 flex-1">
           <p className="font-display text-lg font-extrabold">
@@ -325,7 +325,7 @@ export function CheckoutWaiting({
             </div>
           </div>
         ) : (
-          <Button block variant="ghost" size="lg" className="mt-1 text-red-600"
+          <Button block variant="dangerGhost" size="lg" className="mt-1"
             onClick={() => setConfirmingCancel(true)}>
             Cancelar cobrança
           </Button>
@@ -366,7 +366,7 @@ export function ChargeResult({ charge, totalCents }: { charge: PaymentCharge; to
   };
 
   return (
-    <div className="rounded-3xl border border-brand-orange/25 bg-orange-50/60 p-5">
+    <div className="rounded-3xl border border-brand-orange/25 bg-brand-orangeSoft/60 p-5">
       <p className="font-display text-lg font-extrabold">
         {paid ? 'Pagamento confirmado!' : 'Cobrança gerada'}
         {total != null && <span className="text-brand-orange"> · {brl(total)}</span>}

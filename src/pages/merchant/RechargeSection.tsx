@@ -322,7 +322,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
 
   return (
     <section id="recarregar" aria-label="Recarregue sua carteira" className="mt-10 scroll-mt-24 md:mt-12">
-      <div className="rounded-[2rem] bg-brand-black p-6 text-white shadow-soft md:p-8">
+      <div className="rounded-4xl bg-brand-black p-6 text-white shadow-soft md:p-8">
         <h2 className="font-display text-2xl font-extrabold leading-tight">Recarregue sua carteira</h2>
         <p className="mt-1 text-sm text-white/65">
           {opts.fee_enabled
@@ -344,7 +344,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               {opts.last_recharge ? brl(opts.last_recharge.credits_cents) : '—'}
             </p>
             {opts.last_recharge && (
-              <p className="text-[11px] text-white/45">
+              <p className="text-caption text-white/45">
                 {dateTime(opts.last_recharge.paid_at ?? opts.last_recharge.created_at)}
                 {' · '}{PAYMENT_STATUS_LABEL[effectiveRechargeStatus(opts.last_recharge.status, opts.last_recharge.expires_at)] ?? opts.last_recharge.status}
               </p>
@@ -420,7 +420,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               className={cn('relative rounded-3xl border-2 bg-white p-5 text-left shadow-soft transition',
                 active ? 'border-brand-orange ring-4 ring-brand-orange/15' : 'border-black/5 hover:border-brand-orange/40')}>
               {p.badge && (
-                <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full bg-go-gradient px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white shadow-lift">
+                <span className="absolute -top-3 left-4 max-w-[calc(100%-2rem)] truncate rounded-full bg-go-gradient px-2.5 py-1 text-caption font-extrabold uppercase tracking-wide text-white shadow-lift">
                   {p.badge}
                 </span>
               )}
@@ -434,7 +434,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               <span className="mt-3 block text-xs font-bold uppercase tracking-wide text-brand-muted">Você paga</span>
               <span className="block font-display text-3xl font-extrabold text-brand-orange">{brl(p.amount_cents)}</span>
               <span className="mt-3 block space-y-1 text-sm">
-                <span className="flex justify-between"><span className="text-brand-muted">Saldo que entra</span><span className="font-bold text-emerald-600">{brl(p.credits_cents)}</span></span>
+                <span className="flex justify-between"><span className="text-brand-muted">Saldo que entra</span><span className="font-bold text-emerald-700">{brl(p.credits_cents)}</span></span>
                 {opts.fee_enabled && (
                   <span className="flex justify-between"><span className="text-brand-muted">Taxa inclusa ({pctFromBps(p.fee_bps)})</span><span>{brl(p.fee_cents)}</span></span>
                 )}
@@ -489,7 +489,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               {[...opts.tiers].sort((a, b) => a.min_cents - b.min_cents).map((t, i) => (
                 <span key={i} className={cn('rounded-full px-2.5 py-1 font-semibold',
                   quote && customCents != null && customCents >= t.min_cents && (t.max_cents == null || customCents <= t.max_cents)
-                    ? 'bg-orange-50 text-brand-orange' : 'bg-brand-bg text-brand-muted')}>
+                    ? 'bg-brand-orangeSoft text-brand-orangeDeep' : 'bg-brand-bg text-brand-muted')}>
                   {brl(t.min_cents)}{t.max_cents != null ? `–${brl(t.max_cents)}` : '+'}: {pctFromBps(t.fee_bps)}
                 </span>
               ))}
@@ -529,7 +529,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex justify-between">
               <dt className="text-brand-muted">Saldo que entra na carteira</dt>
-              <dd className="font-bold text-emerald-600">+{brl(quote.credits_cents)}</dd>
+              <dd className="font-bold text-emerald-700">+{brl(quote.credits_cents)}</dd>
             </div>
             {opts.fee_enabled && (
               <div className="flex justify-between">

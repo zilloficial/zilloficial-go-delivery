@@ -104,13 +104,13 @@ function SplashEditor({shop=false}:{shop?:boolean}) {
           <div className="grid h-44 place-items-center rounded-xl bg-black text-sm text-white">
             {url ? <img className="h-44 w-full object-contain" src={url} alt={labels[slot]} /> : 'Abertura padrão'}
           </div>
-          <input aria-label={labels[slot]} type="file" className="w-full text-xs" accept="image/jpeg,image/png,image/webp"
+          <input aria-label={labels[slot]} type="file" className="w-full text-sm text-brand-muted file:mr-3 file:cursor-pointer file:rounded-xl file:border-0 file:bg-brand-orangeSoft file:px-3 file:py-2 file:text-sm file:font-semibold file:text-brand-orangeDeep" accept="image/jpeg,image/png,image/webp"
             onChange={e => { const file = e.target.files?.[0]; if (file) void change(slot, file); e.target.value = ''; }} />
           {url && <button className="text-sm underline" onClick={() => { setImages({ ...images, [slot]: null }); setMsg('Clique em Atualizar imagens para confirmar.'); }}>Restaurar padrão</button>}
         </div>;
       })}
     </fieldset>}
     <p role="status" className="text-sm">{msg}</p>
-    <button disabled={!images || busy} onClick={() => change()} className="rounded-xl bg-brand-orange px-5 py-3 font-bold text-white disabled:opacity-50">{shop?'Atualizar entrada do lojista':'Atualizar imagens'}</button>
+    <button disabled={!images || busy} onClick={() => change()} className="btn-primary">{shop?'Atualizar entrada do lojista':'Atualizar imagens'}</button>
   </section>;
 }

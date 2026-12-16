@@ -362,7 +362,7 @@ export default function CourierSubscription() {
               <ul className="mt-5 space-y-2 text-sm">
                 {BENEFITS.map((b) => (
                   <li key={b} className="flex items-start gap-2.5">
-                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-orange-50 text-brand-orange">
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-orangeSoft text-brand-orange">
                       <Check className="h-3.5 w-3.5" />
                     </span>{b}
                   </li>

@@ -53,7 +53,7 @@ export function MerchantPushRequiredCard({ gate, busy, onActivate }: {
 }) {
   if (gate === 'ok' || gate === 'unavailable') return null;
   return (
-    <section className="mt-4 rounded-[2rem] bg-brand-black p-5 text-white shadow-soft md:mx-auto md:max-w-xl" role="alert">
+    <section className="card-dark mt-4 rounded-4xl p-5 md:mx-auto md:max-w-xl" role="alert">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-orange">
           <BellRing className="h-5 w-5" />
@@ -79,7 +79,7 @@ export function MerchantPushRequiredCard({ gate, busy, onActivate }: {
         </div>
       </div>
       {gate !== 'unsupported' && (
-        <Button block size="lg" className="mt-4 h-14 rounded-3xl" loading={busy} onClick={onActivate}>
+        <Button block size="lg" className="mt-4" loading={busy} onClick={onActivate}>
           <BellRing className="h-5 w-5" />
           {gate === 'denied' ? 'Já liberei — tentar de novo' : 'Ativar notificações'}
         </Button>
@@ -91,7 +91,7 @@ export function MerchantPushRequiredCard({ gate, busy, onActivate }: {
 /** Lojista sem pino da loja confirmado: confirma no mapa antes de chamar. */
 export function StoreLocationRequiredCard({ hasAddress }: { hasAddress: boolean }) {
   return (
-    <section className="mt-4 rounded-[2rem] bg-orange-50 p-5 ring-1 ring-orange-200 md:mx-auto md:max-w-xl" role="alert">
+    <section className="mt-4 rounded-4xl bg-brand-orangeSoft p-5 ring-1 ring-orange-200 md:mx-auto md:max-w-xl" role="alert">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-orange text-white">
           <MapPin className="h-5 w-5" />
@@ -107,7 +107,7 @@ export function StoreLocationRequiredCard({ hasAddress }: { hasAddress: boolean 
         </div>
       </div>
       <a href="/lojista/perfil" className="mt-4 block">
-        <Button block size="lg" className="h-14 rounded-3xl">
+        <Button block size="lg">
           <MapPin className="h-5 w-5" /> Confirmar localização no mapa
         </Button>
       </a>
@@ -123,7 +123,7 @@ export function CourierGpsRequiredCard({ denied, busy, onActivate }: {
   denied: boolean; busy: boolean; onActivate: () => void;
 }) {
   return (
-    <section className="mt-3 rounded-3xl bg-brand-black p-4 text-white" role="alert">
+    <section className="card-dark mt-3 p-4" role="alert">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-orange">
           <Navigation className="h-5 w-5" />
@@ -142,7 +142,7 @@ export function CourierGpsRequiredCard({ denied, busy, onActivate }: {
           )}
         </div>
       </div>
-      <Button block size="lg" className="mt-4 h-14 rounded-3xl" loading={busy} onClick={onActivate}>
+      <Button block size="lg" className="mt-4" loading={busy} onClick={onActivate}>
         <Navigation className="h-5 w-5" />
         {denied ? 'Já liberei — ativar GPS' : 'Ativar GPS'}
       </Button>

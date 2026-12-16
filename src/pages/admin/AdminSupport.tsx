@@ -122,7 +122,7 @@ export function AdminSupport() {
                 <li key={c.id}>
                   <button type="button" onClick={() => open(c.id)}
                     className={cn('w-full rounded-2xl p-3 text-left transition hover:bg-brand-bg',
-                      selectedId === c.id && 'bg-orange-50')}>
+                      selectedId === c.id && 'bg-brand-orangeSoft')}>
                     <span className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate font-semibold">{supportWho(c)}</span>
                       {c.support_unread > 0 && (
@@ -241,7 +241,7 @@ function SupportHoursCard({ initial, onSaved }: { initial: SupportHours; onSaved
         Quem atende é cadastrado em Equipe, na área <strong>Suporte</strong>.
       </p>
       <label className="mt-3 flex min-h-11 items-center gap-2 font-semibold">
-        <input type="checkbox" className="h-5 w-5 accent-[#FF5A00]"
+        <input type="checkbox" className="h-5 w-5 accent-brand-orange"
           checked={form.enabled}
           onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
         Horário de suporte ativo

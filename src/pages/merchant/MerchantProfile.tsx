@@ -112,7 +112,7 @@ export default function MerchantProfile() {
 
         <Card className="p-2">
           <Link to="/lojista/suporte" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Headset className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Headset className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Suporte GO</span>
               <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
@@ -123,7 +123,7 @@ export default function MerchantProfile() {
         </Card>
         <Card className="p-2">
           <Link to="/lojista/integracao" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><PlugZap className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><PlugZap className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Integração de pedidos</span>
               <span className="block text-xs text-brand-muted">Seu sistema envia o pedido pronto — você só chama o entregador</span>
@@ -133,7 +133,7 @@ export default function MerchantProfile() {
         </Card>
         <Card className="divide-y divide-black/5 p-2">
           <Link to="/lojista/comunidade" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Users className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Users className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Comunidade</span>
               <span className="block text-xs text-brand-muted">Ideias e sugestões — só lojistas</span>
@@ -141,7 +141,7 @@ export default function MerchantProfile() {
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/lojista/comunidade#avaliar-app" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Star className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Star className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Avaliar o GO Delivery</span>
               <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GO</span>

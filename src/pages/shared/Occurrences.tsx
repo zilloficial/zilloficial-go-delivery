@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowUpCircle, CheckCircle2, Plus, Send } from 'lucide-react';
 import { Page, PageHeader } from '@/components/layout';
-import { Alert, Badge, Button, Card, Field, Select, Sheet, Textarea } from '@/components/ui';
+import { Alert, Badge, Button, Card, Field, Select, Sheet, Skeleton, Textarea } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import {
@@ -17,7 +17,7 @@ const ROLE_LABEL: Record<string, string> = { courier: 'Motoboy', merchant: 'Loji
 
 export default function Occurrences({ role }: { role: 'courier' | 'merchant' | 'admin' }) {
   const [params, setParams] = useSearchParams();
-  const [list, setList] = useState<Occurrence[]>([]);
+  const [list, setList] = useState<Occurrence[] | null>(null);
   const [selected, setSelected] = useState<Occurrence | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [reply, setReply] = useState('');
@@ -31,7 +31,7 @@ export default function Occurrences({ role }: { role: 'courier' | 'merchant' | '
     try {
       const data = await apiGet<{ occurrences: Occurrence[] }>('/occurrences');
       setList(data.occurrences);
-    } catch (e) { setMsg(errorMessage(e)); }
+    } catch (e) { setList((cur) => cur ?? []); setMsg(errorMessage(e)); }
   }, []);
 
   const open = useCallback(async (id: string) => {
@@ -72,17 +72,29 @@ export default function Occurrences({ role }: { role: 'courier' | 'merchant' | '
         right={role === 'merchant' ? (
           <Button size="sm" onClick={() => setNewOpen(true)}><Plus className="h-4 w-4" />Nova</Button>
         ) : undefined} />
-      {msg && <div className="mb-4"><Alert tone="gray">{msg}</Alert></div>}
+      {msg && <div className="mb-4"><Alert tone="gray">{msg}</Alert>
+        <Button variant="outline" size="sm" className="mt-2" onClick={() => { setMsg(null); load(); }}>Tentar de novo</Button></div>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,420px)_1fr]">
         <div className="space-y-3">
-          {list.length === 0 && (
+          {list === null && <Skeleton className="h-40" />}
+          {list?.length === 0 && (
             <Card className="text-center text-sm text-brand-muted">
               <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-500" />
-              Nenhuma ocorrência por aqui.
+              <p className="font-semibold text-brand-black">Nenhuma ocorrência por aqui.</p>
+              <p className="mt-1">{role === 'merchant'
+                ? 'Problema numa entrega? Abra uma ocorrência e o suporte GO ajuda.'
+                : role === 'courier'
+                  ? 'Se algo der errado numa corrida, abra a ocorrência pela tela da entrega.'
+                  : 'Quando um lojista escalar um caso, ele aparece nesta fila.'}</p>
+              {role === 'merchant' && (
+                <Button size="sm" className="mt-3" onClick={() => setNewOpen(true)}>
+                  <Plus className="h-4 w-4" />Nova ocorrência
+                </Button>
+              )}
             </Card>
           )}
-          {list.map((o) => (
+          {(list ?? []).map((o) => (
             <button key={o.id} type="button" className="block w-full text-left"
               onClick={() => { setParams({ ocorrencia: o.id }); open(o.id); }}>
               <Card className={selected?.id === o.id ? 'ring-2 ring-brand-orange' : undefined}>

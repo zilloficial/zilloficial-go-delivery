@@ -161,7 +161,7 @@ export default function Community({ role }: { role: 'merchant' | 'courier' }) {
               <button type="button" onClick={() => void toggleLike(post)}
                 aria-pressed={post.liked}
                 className={cn('flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold',
-                  post.liked ? 'bg-orange-50 text-brand-orange' : 'bg-brand-bg text-brand-muted')}>
+                  post.liked ? 'bg-brand-orangeSoft text-brand-orangeDeep' : 'bg-brand-bg text-brand-muted')}>
                 <Heart className={cn('h-4 w-4', post.liked && 'fill-brand-orange')} />
                 Apoiar · {post.likes}
               </button>

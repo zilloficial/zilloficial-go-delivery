@@ -11,16 +11,26 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary: 'bg-go-gradient text-white shadow-lift hover:brightness-105',
-        solid: 'bg-brand-orange text-white hover:bg-[#f05a00]',
+        solid: 'bg-brand-orange text-white hover:brightness-95',
         dark: 'bg-brand-black text-white hover:bg-black',
         outline: 'border border-black/10 bg-white text-brand-black hover:bg-brand-bg',
+        // Secundário sobre painel escuro (antes cada tela remendava o
+        // outline com border-white/.. bg-white/.. text-white).
+        outlineDark: 'border border-white/25 bg-white/5 text-white hover:bg-white/10',
         ghost: 'text-brand-black hover:bg-black/5',
-        danger: 'bg-red-50 text-red-600 hover:bg-red-100',
+        // Perigo discreto (antes: variant ghost + text-red-600 remendado).
+        dangerGhost: 'text-red-700 hover:bg-red-50',
+        danger: 'bg-red-50 text-red-700 hover:bg-red-100',
+        // Sucesso/online (antes: primary remendado com bg-emerald-500).
+        success: 'bg-emerald-700 text-white hover:bg-emerald-800',
       },
       size: {
-        sm: 'h-9 rounded-xl px-3 text-sm',
-        md: 'h-12 rounded-2xl px-5 text-[15px]',
-        lg: 'h-14 rounded-2xl px-6 text-base',
+        // sm com área de toque decente (h-9 = 35px no celular era pouco).
+        sm: 'h-11 rounded-xl px-4 text-sm',
+        md: 'h-12 rounded-2xl px-5 text-base',
+        // CTA grande rounded-3xl: era o que as telas já forçavam por cima
+        // do rounded-2xl (Ativar, Aceitar, Chamar motoboy...).
+        lg: 'h-14 rounded-3xl px-6 text-base',
         icon: 'h-11 w-11 rounded-2xl',
       },
       block: { true: 'w-full' },
@@ -73,8 +83,8 @@ export function Card({ className, children }: { className?: string; children: Re
 }
 
 const badgeTone: Record<string, string> = {
-  orange: 'bg-orange-50 text-brand-orange', green: 'bg-emerald-50 text-emerald-700', gray: 'bg-black/5 text-brand-muted',
-  red: 'bg-red-50 text-red-600', yellow: 'bg-amber-50 text-amber-700', dark: 'bg-brand-black text-white',
+  orange: 'bg-brand-orangeSoft text-brand-orangeDeep', green: 'bg-emerald-50 text-emerald-700', gray: 'bg-black/5 text-brand-muted',
+  red: 'bg-red-50 text-red-700', yellow: 'bg-amber-50 text-amber-700', dark: 'bg-brand-black text-white',
 };
 export function Badge({ tone = 'gray', children, className }: { tone?: keyof typeof badgeTone; children: ReactNode; className?: string }) {
   return <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold', badgeTone[tone], className)}>{children}</span>;
@@ -124,7 +134,7 @@ export function Sheet({ open, onClose, title, children, full }: { open: boolean;
             // svh (não dvh): altura estável — dvh muda quando a barra do
             // navegador recolhe/aparece durante a rolagem e fazia o modal
             // (e o mapa dentro dele) encolher e crescer ao rolar.
-            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-[2rem] bg-white shadow-2xl md:max-w-3xl md:rounded-[2rem] md:bottom-4 lg:max-w-4xl', full ? 'h-[calc(100svh-env(safe-area-inset-top,0px)-0.75rem)] md:h-[92svh]' : 'max-h-[calc(100svh-env(safe-area-inset-top,0px)-0.75rem)] md:max-h-[90svh]')}
+            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-4xl bg-white shadow-2xl md:max-w-3xl md:rounded-4xl md:bottom-4 lg:max-w-4xl', full ? 'h-[calc(100svh-env(safe-area-inset-top,0px)-0.75rem)] md:h-[92svh]' : 'max-h-[calc(100svh-env(safe-area-inset-top,0px)-0.75rem)] md:max-h-[90svh]')}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', damping: 30, stiffness: 300 }}
             // Arrastar para fechar só pela alça/cabeçalho: gesto no conteúdo
             // rola o modal (e no mapa, move o mapa), nunca arrasta a folha.
@@ -152,9 +162,8 @@ export function Chips<T extends string>({ value, onChange, options }: { value: T
   return (
     <div className="flex flex-wrap gap-2">
       {options.map((o) => (
-        <button type="button" key={o.value} onClick={() => onChange(o.value)}
-          className={cn('flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-sm font-medium transition',
-            value === o.value ? 'border-brand-orange bg-orange-50 text-brand-orange' : 'border-black/10 bg-white hover:bg-brand-bg')}>
+        <button type="button" key={o.value} onClick={() => onChange(o.value)} aria-pressed={value === o.value}
+          className={cn('chip', value === o.value && 'chip-active')}>
           {o.icon}{o.label}
         </button>
       ))}
@@ -173,6 +182,6 @@ export function Steps({ total, current }: { total: number; current: number }) {
 }
 
 export function Alert({ tone = 'orange', children, icon }: { tone?: 'orange' | 'red' | 'green' | 'gray'; children: ReactNode; icon?: ReactNode }) {
-  const t = { orange: 'bg-orange-50 text-orange-900', red: 'bg-red-50 text-red-700', green: 'bg-emerald-50 text-emerald-800', gray: 'bg-brand-bg text-brand-muted' }[tone];
+  const t = { orange: 'bg-brand-orangeSoft text-orange-900', red: 'bg-red-50 text-red-700', green: 'bg-emerald-50 text-emerald-800', gray: 'bg-brand-bg text-brand-muted' }[tone];
   return <div className={cn('flex gap-2.5 rounded-2xl p-3.5 text-sm', t)}>{icon}<div className="flex-1">{children}</div></div>;
 }

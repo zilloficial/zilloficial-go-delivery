@@ -51,7 +51,7 @@ export function SupportBubbles({ messages, mineKind }: {
               </p>
             )}
             <p className="whitespace-pre-wrap break-words">{m.body}</p>
-            <p className={cn('mt-1 text-right text-[11px]', m.sender_kind === mineKind ? 'text-white/70' : 'text-brand-muted')}>
+            <p className={cn('mt-1 text-right text-caption', m.sender_kind === mineKind ? 'text-white/70' : 'text-brand-muted')}>
               {time(m.created_at)}
             </p>
           </div>
@@ -163,7 +163,7 @@ export default function SupportChat() {
       <Page className="pt-4">
         {data && (
           <p className={cn('mb-3 flex items-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold',
-            data.within_hours ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-800')}>
+            data.within_hours ? 'bg-emerald-50 text-emerald-700' : 'bg-brand-orangeSoft text-orange-800')}>
             <Clock3 className="h-4 w-4 shrink-0" />
             {data.within_hours
               ? `Plantão de suporte agora · horário: ${data.label}`

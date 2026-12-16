@@ -125,7 +125,7 @@ function CallSoundCard() {
       </p>
       {info && <audio controls src={info.url || chamadaPadrao} className="mt-3 w-full" />}
       <div className="mt-3 flex flex-wrap gap-2">
-        <label className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-xl bg-brand-orange px-4 py-2 text-sm font-bold text-white ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+        <label className={`btn-primary cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}>
           {busy ? 'Enviando…' : 'Trocar som da chamada'}
           <input type="file" accept="audio/mpeg,audio/ogg,audio/wav,.mp3,.ogg,.wav" className="hidden" disabled={busy}
             onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
@@ -240,7 +240,7 @@ function PermPicker({ value, onChange, allowTeam }: { value: AdminPerm[]; onChan
       {ALL_PERMS.filter((p) => allowTeam || p !== 'team').map((p) => {
         const on = value.includes(p);
         return <button type="button" key={p} onClick={() => onChange(on ? value.filter((x) => x !== p) : [...value, p])}
-          className={cn('rounded-xl border px-3 py-2 text-sm font-medium', on ? 'border-brand-orange bg-orange-50 text-brand-orange' : 'border-black/10')}>{PERM_LABEL[p]}</button>;
+          aria-pressed={on} className={cn('chip', on && 'chip-active')}>{PERM_LABEL[p]}</button>;
       })}
     </div>
   );
@@ -388,7 +388,7 @@ export function AdminAudit() {
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum registro.</p> : listPage.pageItems.map((r) => (
           <div key={r.id} className="p-3 text-sm">
             <p><b>{ACTION[r.action] ?? r.action}</b> <span className="text-brand-muted">· {r.actor_name ?? (r.actor_id ? 'usuário' : 'sistema')} · {dateTime(r.created_at)}</span></p>
-            {Object.keys(r.data ?? {}).length > 0 && <p className="mt-0.5 truncate font-mono text-[11px] text-brand-muted">{JSON.stringify(r.data)}</p>}
+            {Object.keys(r.data ?? {}).length > 0 && <p className="mt-0.5 truncate font-mono text-caption text-brand-muted">{JSON.stringify(r.data)}</p>}
           </div>
         ))}
       </div>

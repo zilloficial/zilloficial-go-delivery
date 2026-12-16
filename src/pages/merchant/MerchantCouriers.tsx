@@ -99,7 +99,7 @@ export default function MerchantCouriers() {
         {err && <div className="mb-3"><Alert tone="red">{err}</Alert></div>}
         <div ref={mapWrapRef} className={fullscreen
           ? 'fixed inset-0 z-[70] overflow-hidden bg-white [--go-map-attrib-bottom:calc(env(safe-area-inset-bottom,0px)+5.75rem)] md:[--go-map-attrib-bottom:6.75rem]'
-          : 'relative overflow-hidden rounded-[2rem] shadow-soft ring-1 ring-black/5 lg:h-full lg:min-h-[540px]'}>
+          : 'relative overflow-hidden rounded-4xl shadow-soft ring-1 ring-black/5 lg:h-full lg:min-h-[540px]'}>
           {address ? (
             <MapView center={{ lat: address.lat, lng: address.lng }} zoom={14} padding={80} markers={markers} zones={zones}
               className={fullscreen ? 'h-full w-full' : 'h-[52dvh] min-h-[380px] md:h-[58dvh] lg:h-full'} />
@@ -112,7 +112,7 @@ export default function MerchantCouriers() {
           <div className="glass absolute left-3 top-3 space-y-1 rounded-2xl px-3 py-2 shadow-soft">
             <CourierLegend counts={{ available: available.length, busy: busy.length, offline }} />
             {offline > offlinePoints.length && (
-              <p className="pl-9 text-[11px] text-brand-muted">{offlinePoints.length} com última posição no mapa</p>
+              <p className="pl-9 text-caption text-brand-muted">{offlinePoints.length} com última posição no mapa</p>
             )}
             <p className="flex items-center gap-2 text-xs font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-go-gradient text-white"><MapPin className="h-4 w-4" /></span> Sua loja</p>
           </div>
@@ -122,12 +122,12 @@ export default function MerchantCouriers() {
             {fullscreen ? 'Sair' : 'Tela cheia'}
           </button>
           {fullscreen && (
-            <div className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] mx-auto flex max-w-2xl items-center gap-3 rounded-[1.75rem] bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
+            <div className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] mx-auto flex max-w-2xl items-center gap-3 rounded-3xl bg-brand-black/95 p-3 text-white shadow-lift backdrop-blur md:inset-x-6 md:bottom-6">
               <div className="min-w-0 flex-1 px-2">
                 <p className="truncate font-display font-extrabold">{available.length} disponível{available.length === 1 ? '' : 'is'} · {busy.length} ocupado{busy.length === 1 ? '' : 's'} · {offline} offline</p>
                 <p className="truncate text-xs text-white/60">{merchant?.trade_name ?? 'Sua loja'} · posições aproximadas, atualiza em tempo real</p>
               </div>
-              <Button size="lg" className="h-12 shrink-0 rounded-2xl px-5" disabled={!address}
+              <Button className="shrink-0" disabled={!address}
                 onClick={() => { void toggleFullscreen(); callAll(); }}>
                 <Bike className="h-5 w-5" /> Chamar
               </Button>
@@ -137,7 +137,7 @@ export default function MerchantCouriers() {
           )}
         </div>
 
-        <section className="-mt-8 relative z-10 mx-3 rounded-[2rem] bg-white p-5 shadow-lift ring-1 ring-black/5 md:p-6 lg:mx-0 lg:mt-0 lg:max-h-full lg:overflow-y-auto">
+        <section className="-mt-8 relative z-10 mx-3 rounded-4xl bg-white p-5 shadow-lift ring-1 ring-black/5 md:p-6 lg:mx-0 lg:mt-0 lg:max-h-full lg:overflow-y-auto">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-orange/10 text-brand-orange"><PackageCheck className="h-6 w-6" /></span>
@@ -164,10 +164,10 @@ export default function MerchantCouriers() {
             </p>
           </div>
 
-          <Button size="lg" block className="mt-4 h-14 rounded-3xl text-base" disabled={!address} onClick={callAll}>
+          <Button size="lg" block className="mt-4" disabled={!address} onClick={callAll}>
             <Bike className="h-5 w-5" /> Chamar entregador
           </Button>
-          <Button size="lg" block variant="outline" className="mt-2 h-14 rounded-3xl text-base" disabled={!address || available.length === 0}
+          <Button size="lg" block variant="outline" className="mt-2" disabled={!address || available.length === 0}
             onClick={() => setPicking((v) => !v)}>
             Chamar em específico
           </Button>
@@ -182,7 +182,7 @@ export default function MerchantCouriers() {
                       <span className="block truncate font-semibold">{c.name}</span>
                       <span className="flex items-center gap-1 text-xs text-brand-muted"><MapPin className="h-3 w-3" /> a {km(c.distanceM)} da loja</span>
                     </span>
-                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600">Disponível</span>
+                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700">Disponível</span>
                   </button>
                 </li>
               ))}

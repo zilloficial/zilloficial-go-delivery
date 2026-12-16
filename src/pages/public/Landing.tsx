@@ -35,7 +35,7 @@ const fade = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }
 function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
   return (
     <motion.div {...fade} className="card h-full p-6">
-      <div className="grid h-12 w-12 place-items-center rounded-2xl bg-orange-50 text-brand-orange">{icon}</div>
+      <div className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange">{icon}</div>
       <h3 className="mt-4 text-lg font-bold">{title}</h3>
       <p className="mt-1.5 text-sm leading-relaxed text-brand-muted">{text}</p>
     </motion.div>
@@ -131,7 +131,7 @@ export default function Landing() {
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link to="/cadastro/lojista"><Button size="lg" block className="sm:w-auto"><Store className="h-5 w-5" />Sou lojista</Button></Link>
-              <Link to="/cadastro/entregador"><Button size="lg" variant="outline" block className="border-white/15 bg-white/5 text-white hover:bg-white/10 sm:w-auto"><Bike className="h-5 w-5" />Sou entregador</Button></Link>
+              <Link to="/cadastro/entregador"><Button size="lg" variant="outlineDark" block className="sm:w-auto"><Bike className="h-5 w-5" />Sou entregador</Button></Link>
             </div>
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/60">
               <span className="flex items-center gap-1.5"><Route className="h-4 w-4 text-brand-yellow" />Preço pela rota real</span>
@@ -152,7 +152,7 @@ export default function Landing() {
             <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 }}
               className="glass absolute left-0 top-16 hidden rounded-2xl md:block px-4 py-3 text-brand-black shadow-soft">
               <p className="text-xs text-brand-muted">Entregador encontrado</p>
-              <p className="flex items-center gap-1.5 text-sm font-bold"><BadgeCheck className="h-4 w-4 text-emerald-600" />A caminho da coleta</p>
+              <p className="flex items-center gap-1.5 text-sm font-bold"><BadgeCheck className="h-4 w-4 text-emerald-700" />A caminho da coleta</p>
             </motion.div>
           </div>
         </div>
@@ -210,7 +210,7 @@ export default function Landing() {
           <motion.div {...fade} className="card mx-auto w-full max-w-md p-6 lg:max-w-lg lg:p-8">
             <div className="flex items-center justify-between">
               <div><p className="text-xs text-brand-muted">Sua entrega</p><p className="font-bold">A caminho do destino</p></div>
-              <span className="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-bold text-brand-orange">Ao vivo</span>
+              <span className="rounded-full bg-brand-orangeSoft px-2.5 py-1 text-xs font-bold text-brand-orange">Ao vivo</span>
             </div>
             <div className="mt-5 space-y-4">
               {['Solicitação criada', 'Entregador encontrado', 'Pedido coletado', 'A caminho do destino'].map((s, i) => (
@@ -220,7 +220,7 @@ export default function Landing() {
                 </div>
               ))}
             </div>
-            <p className="mt-5 text-[11px] text-brand-muted">Ilustração da tela de acompanhamento.</p>
+            <p className="mt-5 text-caption text-brand-muted">Ilustração da tela de acompanhamento.</p>
           </motion.div>
         </div>
       </section>
@@ -239,7 +239,7 @@ export default function Landing() {
             <p className="mt-3 text-white/65">Você vê quanto vai receber antes de aceitar. O ganho fica disponível no seu saldo assim que você finaliza a entrega.</p>
 
             {/* Plano do entregador: mensalidade e dias grátis vêm da API */}
-            <motion.div {...fade} className="mt-8 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+            <motion.div {...fade} className="mt-8 rounded-4xl border border-white/10 bg-white/[0.04] p-5">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-brand-yellow">Assinatura do entregador</p>
@@ -381,7 +381,7 @@ export default function Landing() {
                       <td className="px-5 py-4">
                         <span className="font-bold">{p.name}</span>
                         {p.badge && (
-                          <span className="ml-2 inline-block rounded-full bg-go-gradient px-2 py-0.5 align-middle text-[10px] font-extrabold uppercase tracking-wide text-white">
+                          <span className="ml-2 inline-block rounded-full bg-go-gradient px-2 py-0.5 align-middle text-caption font-extrabold uppercase tracking-wide text-white">
                             {p.badge}
                           </span>
                         )}
@@ -392,7 +392,7 @@ export default function Landing() {
                           ? `${pctFromBps(p.fee_bps)} · ${brl(p.fee_cents)}`
                           : 'Sem taxa'}
                       </td>
-                      <td className="px-5 py-4 font-display text-lg font-extrabold text-emerald-600">{brl(p.credits_cents)}</td>
+                      <td className="px-5 py-4 font-display text-lg font-extrabold text-emerald-700">{brl(p.credits_cents)}</td>
                       <td className="px-5 py-4 font-semibold">
                         até {ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas
                       </td>
@@ -500,14 +500,14 @@ export default function Landing() {
 
       {/* CTA */}
       <section className="px-5 pb-20">
-        <div className="relative mx-auto flex max-w-6xl xl:max-w-7xl items-center justify-between gap-8 overflow-hidden rounded-[2rem] bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left lg:px-16">
+        <div className="relative mx-auto flex max-w-6xl xl:max-w-7xl items-center justify-between gap-8 overflow-hidden rounded-4xl bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left lg:px-16">
           <div className="hidden shrink-0 md:block"><Mascot art="acenando" className="h-64" /></div>
           <div className="mx-auto md:mx-0">
           <h2 className="text-3xl font-extrabold md:text-4xl">Vamos mais longe juntos.</h2>
           <p className="mx-auto mt-3 max-w-xl text-white/90 md:mx-0">Entregas rápidas para quem vende e oportunidades para quem entrega.</p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row md:justify-start">
             <Link to="/cadastro/lojista"><Button size="lg" variant="dark" block>Sou lojista</Button></Link>
-            <Link to="/cadastro/entregador"><Button size="lg" variant="outline" block className="border-white/40 bg-white/10 text-white hover:bg-white/20">Sou entregador</Button></Link>
+            <Link to="/cadastro/entregador"><Button size="lg" variant="outlineDark" block>Sou entregador</Button></Link>
           </div>
           </div>
         </div>

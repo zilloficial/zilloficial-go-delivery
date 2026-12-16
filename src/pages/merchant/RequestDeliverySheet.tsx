@@ -232,7 +232,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
           )}
           {step === 1 && (
             <>
-              <div className="overflow-hidden rounded-[1.75rem] ring-1 ring-black/5">
+              <div className="overflow-hidden rounded-3xl ring-1 ring-black/5">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-black px-4 py-3 text-white">
                   <p className="flex items-center gap-2 font-display font-extrabold"><Route className="h-5 w-5 text-brand-orange" /> Trace a rota no mapa</p>
                   <p className="text-xs text-white/60">Toque para marcar 01, 02, 03… · arraste para mover</p>

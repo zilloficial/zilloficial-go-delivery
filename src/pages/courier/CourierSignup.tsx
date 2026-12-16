@@ -60,7 +60,8 @@ export default function CourierSignup() {
           <span>Li e aceito os <Link to="/termos" target="_blank" className="font-semibold text-brand-orange">Termos de uso</Link> e a <Link to="/privacidade" target="_blank" className="font-semibold text-brand-orange">Política de privacidade</Link>.</span>
         </label>
         {e.terms && <p className="text-xs font-medium text-red-600">{e.terms}</p>}
-        {err && <Alert tone="red">{err}</Alert>}
+        {err && <><Alert tone="red">{err}</Alert>
+        {/já possui cadastro/.test(err) && <p className="text-sm">É você? <Link to="/entrar?entregador=1" className="font-semibold text-brand-orange">Entrar</Link> ou <Link to="/entrar" className="font-semibold text-brand-orange">recuperar a senha</Link>.</p>}</>}
         <Button size="lg" block loading={loading} onClick={submit}>Criar conta</Button>
       </div>
     </AuthLayout>

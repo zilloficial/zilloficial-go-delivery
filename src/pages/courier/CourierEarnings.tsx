@@ -176,6 +176,11 @@ export default function CourierEarnings() {
         setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []);
         setSummary(data.payout_summary ?? null);
         setWoovi(data.woovi_subaccount ?? null);
+        // Saque em 2 toques: valor já vem preenchido com o saldo disponível.
+        const w = data.woovi_subaccount;
+        if (w && w.disponivel_cents >= w.withdraw_min_cents) {
+          setWithdrawReais((cur) => cur || (w.disponivel_cents / 100).toFixed(2).replace('.', ','));
+        }
         setTermsAcceptedAt(data.payout_terms_accepted_at ?? null);
         setLoading(false);
       })
@@ -253,26 +258,26 @@ export default function CourierEarnings() {
     <div className="min-h-dvh overflow-x-clip bg-brand-black text-white">
       <Page className="safe-top [--safe-top-pad:1.25rem]">
         {/* Card de saldo — estilo bancário, identidade GO */}
-        <section className="relative overflow-hidden rounded-[2rem] bg-go-gradient p-5 text-brand-black shadow-lift md:p-7">
+        <section className="relative overflow-hidden rounded-4xl bg-go-gradient p-5 text-brand-black shadow-lift md:p-7">
           <div aria-hidden className="absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/25 blur-2xl" />
           <div aria-hidden className="absolute -bottom-20 -left-10 h-44 w-44 rounded-full bg-black/10 blur-2xl" />
           <div className="relative flex items-center gap-3">
             <Avatar url={avatar} name={profile?.full_name} size={46} />
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-base font-extrabold leading-tight">{profile?.full_name ?? firstName}</p>
-              <p className="text-xs font-semibold text-black/60">Conta do entregador GO</p>
+              <p className="text-xs font-semibold text-black/70">Conta do entregador GO</p>
             </div>
             <NotificationBell to="/entregador/notificacoes" />
           </div>
 
           <div className="relative mt-6 flex items-end justify-between gap-3">
             <div>
-              <p className="flex items-center gap-2 text-sm font-semibold text-black/60">
+              <p className="flex items-center gap-2 text-sm font-semibold text-black/70">
                 Saldo disponível
                 <EyeToggle hidden={hidden} onToggle={toggleHidden} className="-my-2 bg-black/10 text-brand-black" />
               </p>
               <p className="font-display text-[2.6rem] font-extrabold leading-none tracking-tight md:text-6xl"><AnimatedMoney cents={wallet?.available_cents} hidden={hidden} /></p>
-              <p className="mt-2 text-xs font-semibold text-black/60">O ganho entra no saldo assim que você finaliza a entrega.</p>
+              <p className="mt-2 text-xs font-semibold text-black/70">O ganho entra no saldo assim que você finaliza a entrega.</p>
               {(wallet?.pending_cents ?? 0) > 0 && (
                 <p className="mt-1.5 inline-block rounded-full bg-black/10 px-2.5 py-1 text-xs font-bold text-black/70">
                   A liberar: {money(wallet?.pending_cents)}
@@ -285,7 +290,7 @@ export default function CourierEarnings() {
           <div className="relative mt-5 grid grid-cols-3 gap-2">
             {([['Hoje', sumSince(startDay)], ['Semana', sumSince(startWeek)], ['Mês', sumSince(startMonth)]] as const).map(([label, cents]) => (
               <div key={label} className="rounded-2xl bg-black/10 px-3 py-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-black/55">{label}</p>
+                <p className="text-caption font-bold uppercase tracking-wide text-black/70">{label}</p>
                 <p className="truncate font-display text-base font-extrabold"><AnimatedMoney cents={cents} hidden={hidden} /></p>
               </div>
             ))}
@@ -486,7 +491,7 @@ export default function CourierEarnings() {
                     é pago via Pix na chave cadastrada, após confirmação da equipe GO.
                   </p>
                   <button type="button" disabled={acceptingTerms} onClick={acceptTerms}
-                    className="mt-2 min-h-11 rounded-full bg-go-gradient px-4 text-sm font-bold text-white disabled:opacity-60">
+                    className="btn-primary mt-2 h-11 px-4 text-sm">
                     {acceptingTerms ? 'Registrando…' : 'Aceitar termos de repasse'}
                   </button>
                 </div>
@@ -500,7 +505,7 @@ export default function CourierEarnings() {
 
         {/* Repasse semanal: devido x acumulando x total, sempre separados */}
         {summary && (
-          <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+          <section className="mt-4 rounded-4xl border border-white/10 bg-white/[0.04] p-5">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
                 <PiggyBank className="h-5 w-5 text-brand-orange" /> Repasse semanal
@@ -513,23 +518,23 @@ export default function CourierEarnings() {
             </div>
             <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
               <div className="min-w-0 rounded-3xl bg-go-gradient p-3 text-brand-black sm:p-4">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-black/55">A receber</p>
+                <p className="text-caption font-bold uppercase tracking-wide text-black/70">A receber</p>
                 <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl"><AnimatedMoney cents={summary.due_cents} hidden={hidden} /></p>
-                <p className="text-[11px] font-semibold text-black/55">
+                <p className="text-caption font-semibold text-black/70">
                   {summary.due_payouts.length
                     ? `${summary.due_payouts.reduce((a, p) => a + p.deliveries_count, 0)} entrega(s) do ciclo fechado`
                     : 'nenhum ciclo fechado'}
                 </p>
               </div>
               <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-white/50">Acumulando</p>
+                <p className="text-caption font-bold uppercase tracking-wide text-white/50">Acumulando</p>
                 <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl"><AnimatedMoney cents={summary.accumulating_cents} hidden={hidden} /></p>
-                <p className="text-[11px] text-white/50">{summary.accumulating_deliveries} entrega(s) nesta semana</p>
+                <p className="text-caption text-white/50">{summary.accumulating_deliveries} entrega(s) nesta semana</p>
               </div>
               <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-white/50">Total</p>
+                <p className="text-caption font-bold uppercase tracking-wide text-white/50">Total</p>
                 <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl"><AnimatedMoney cents={summary.total_cents} hidden={hidden} /></p>
-                <p className="text-[11px] text-white/50">a receber + acumulando</p>
+                <p className="text-caption text-white/50">a receber + acumulando</p>
               </div>
             </div>
             {summary.due_cents > 0 && (
@@ -543,7 +548,7 @@ export default function CourierEarnings() {
         )}
 
         {/* Histórico financeiro por período */}
-        <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+        <section className="mt-4 rounded-4xl border border-white/10 bg-white/[0.04] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg font-extrabold">Meu histórico financeiro</h2>
             <div className="no-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-full bg-white/10 p-1" role="tablist" aria-label="Período do histórico">
@@ -565,7 +570,7 @@ export default function CourierEarnings() {
             </button>
             <p className="text-center text-sm font-semibold text-white/75">
               {history ? `${dayBR(history.range.start_date)} a ${dayBR(history.range.end_date)}` : '…'}
-              {histOffset === 0 && <span className="ml-2 rounded-full bg-brand-orange/20 px-2 py-0.5 text-[11px] font-bold text-brand-orange">atual</span>}
+              {histOffset === 0 && <span className="ml-2 rounded-full bg-brand-orange/20 px-2 py-0.5 text-caption font-bold text-brand-orange">atual</span>}
             </p>
             <button type="button" aria-label="Próximo período" disabled={histOffset >= 0}
               onClick={() => setHistOffset((o) => Math.min(0, o + 1))}
@@ -629,7 +634,7 @@ export default function CourierEarnings() {
 
         <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-5">
           {/* Gráfico */}
-          <section className="min-w-0 overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-3">
+          <section className="min-w-0 overflow-hidden rounded-4xl border border-white/10 bg-white/[0.04] p-5 lg:col-span-3">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-extrabold">Ganhos por dia</h2>
               <div className="flex gap-1 rounded-full bg-white/10 p-1">
@@ -646,7 +651,7 @@ export default function CourierEarnings() {
                 <BarChart key={range} data={chart}>
                   <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" tick={{ fill: 'rgba(255,255,255,0.55)' }} />
                   <Tooltip formatter={(v: number) => (hidden ? 'R$ ••••' : brl(Math.round(v * 100)))} cursor={{ fill: 'rgba(255,96,0,0.10)' }}
-                    contentStyle={{ background: '#1c1c1c', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 14, color: '#fff' }} />
+                    contentStyle={{ background: '#101010', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 14, color: '#fff' }} />
                   <Bar dataKey="value" radius={[8, 8, 0, 0]} isAnimationActive animationDuration={700} animationEasing="ease-out">
                     {chart.map((_, i) => <Cell key={i} fill={i === chart.length - 1 ? '#FFC000' : '#FF5A00'} />)}
                   </Bar>
@@ -656,7 +661,7 @@ export default function CourierEarnings() {
           </section>
 
           {/* Transações recentes / extrato */}
-          <section ref={extratoRef} className="min-w-0 scroll-mt-5 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-2">
+          <section ref={extratoRef} className="min-w-0 scroll-mt-5 rounded-4xl border border-white/10 bg-white/[0.04] p-5 lg:col-span-2">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-extrabold">Transações recentes</h2>
             </div>
@@ -692,7 +697,7 @@ export default function CourierEarnings() {
         </div>
 
         {/* Repasses */}
-        <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
+        <section className="mt-4 rounded-4xl border border-white/10 bg-white/[0.04] p-5">
           <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
             <h2 className="font-display text-lg font-extrabold">Repasses</h2>
             {payouts.some((p) => p.status === 'done') && (

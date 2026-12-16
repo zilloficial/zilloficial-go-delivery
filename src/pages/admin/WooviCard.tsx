@@ -106,9 +106,9 @@ export function WooviCard() {
 
   const stat = (label: string, value: string, hint?: string) => (
     <div className="rounded-2xl bg-brand-bg px-3 py-3 text-center">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-brand-muted">{label}</p>
+      <p className="text-caption font-bold uppercase tracking-wide text-brand-muted">{label}</p>
       <p className="truncate font-display font-extrabold">{value}</p>
-      {hint ? <p className="text-[11px] text-brand-muted">{hint}</p> : null}
+      {hint ? <p className="text-caption text-brand-muted">{hint}</p> : null}
     </div>
   );
 

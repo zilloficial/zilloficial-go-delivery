@@ -26,7 +26,7 @@ interface Recent { id: string; code: string; status: string; created_at: string;
 
 function Kpi({ icon, label, value, hint, to }: { icon: React.ReactNode; label: string; value: React.ReactNode; hint?: React.ReactNode; to?: string }) {
   const body = (
-    <div className="h-full rounded-[1.75rem] bg-white p-5 shadow-soft ring-1 ring-black/5 transition hover:shadow-lift">
+    <div className="h-full rounded-3xl bg-white p-5 shadow-soft ring-1 ring-black/5 transition hover:shadow-lift">
       <div className="flex items-center justify-between">
         <p className="text-xs font-bold uppercase tracking-wide text-brand-muted">{label}</p>
         <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-orange/10 text-brand-orange">{icon}</span>
@@ -90,14 +90,14 @@ export default function AdminDashboard() {
     <div className="mx-auto max-w-[1400px]">
       {/* topo: busca + alertas (layout da referência) */}
       <div className="mb-5 flex items-center gap-3">
-        <label className="flex h-12 max-w-md flex-1 items-center gap-2 rounded-full bg-white px-4 shadow-soft ring-1 ring-black/5">
+        <label className="flex h-12 max-w-md flex-1 items-center gap-2 rounded-2xl border border-black/10 bg-white px-4 shadow-soft transition focus-within:border-brand-orange focus-within:ring-4 focus-within:ring-brand-orange/15">
           <Search className="h-4 w-4 shrink-0 text-brand-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar entrega, loja, cliente ou motoboy…"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-brand-muted/70" />
+            className="w-full bg-transparent text-base text-brand-black outline-none placeholder:text-brand-muted" />
         </label>
         <Link to="/admin/avisos" aria-label="Avisos" className="relative grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white shadow-soft ring-1 ring-black/5">
           <Bell className="h-5 w-5" />
-          {attention > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1 text-[11px] font-bold text-white">{attention}</span>}
+          {attention > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1 text-caption font-bold text-white">{attention}</span>}
         </Link>
         <span className="hidden shrink-0 rounded-full bg-brand-black px-4 py-2 text-xs font-bold text-white sm:block">
           {info?.is_superadmin ? 'Super Admin' : 'Equipe'} · atualiza a cada 30s
@@ -107,21 +107,21 @@ export default function AdminDashboard() {
       {err && <p className="mb-4 text-sm text-red-600">{err}</p>}
       {!d ? (
         <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-          <div className="space-y-4"><Skeleton className="h-36 rounded-[2rem]" /><div className="grid grid-cols-2 gap-4 md:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32 rounded-[1.75rem]" />)}</div></div>
-          <Skeleton className="h-[520px] rounded-[2rem]" />
+          <div className="space-y-4"><Skeleton className="h-36 rounded-4xl" /><div className="grid grid-cols-2 gap-4 md:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32 rounded-3xl" />)}</div></div>
+          <Skeleton className="h-[520px] rounded-4xl" />
         </div>
       ) : (
         <div className="grid items-start gap-4 xl:grid-cols-[1fr_340px]">
           <div className="min-w-0">
             {/* banner de boas-vindas */}
-            <section className="relative overflow-hidden rounded-[2rem] bg-brand-black p-6 text-white md:p-8">
+            <section className="relative overflow-hidden rounded-4xl bg-brand-black p-6 text-white md:p-8">
               <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-go-gradient opacity-30 blur-2xl" />
               <div className="relative">
                 <h1 className="font-display text-2xl font-extrabold md:text-3xl">Olá, {firstName}! 👋</h1>
                 <p className="mt-1 text-sm text-white/70">Resumo de hoje da operação GO Delivery.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
-                  <Link to="/admin/entregas" className="rounded-full bg-brand-orange px-4 py-2 text-sm font-bold text-white">Ver entregas</Link>
-                  <Link to="/admin/motoboys" className="rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20">
+                  <Link to="/admin/entregas" className="btn-primary h-11 px-4 text-sm">Ver entregas</Link>
+                  <Link to="/admin/motoboys" className="inline-flex h-11 items-center rounded-2xl bg-white/10 px-4 text-sm font-semibold text-white transition hover:bg-white/20">
                     {d.couriers_pending > 0 ? `${d.couriers_pending} cadastro${d.couriers_pending > 1 ? 's' : ''} aguardando revisão` : 'Motoboys'}
                   </Link>
                 </div>
@@ -155,7 +155,7 @@ export default function AdminDashboard() {
                 to="/admin/motoboys" />
             </div>
 
-            <section className="mt-4 rounded-[1.75rem] bg-white p-5 shadow-soft ring-1 ring-black/5">
+            <section className="mt-4 rounded-3xl bg-white p-5 shadow-soft ring-1 ring-black/5">
               <div className="flex items-baseline justify-between">
                 <h2 className="font-bold">Entregas concluídas</h2>
                 <span className="text-xs font-semibold text-brand-muted">14 dias</span>
@@ -172,7 +172,7 @@ export default function AdminDashboard() {
             </section>
 
             {can('couriers') && (
-              <section className="mt-4 overflow-hidden rounded-[1.75rem] bg-white shadow-soft ring-1 ring-black/5">
+              <section className="mt-4 overflow-hidden rounded-3xl bg-white shadow-soft ring-1 ring-black/5">
                 <div className="flex items-center justify-between p-5 pb-3">
                   <h2 className="font-bold">Motoboys no mapa</h2>
                   <span className="flex items-center gap-3">
@@ -190,7 +190,7 @@ export default function AdminDashboard() {
           </div>
 
           {/* painel direito escuro: pendências + recentes */}
-          <aside className="rounded-[2rem] bg-brand-black p-5 text-white xl:sticky xl:top-6">
+          <aside className="rounded-4xl bg-brand-black p-5 text-white xl:sticky xl:top-6">
             <h2 className="font-display text-lg font-extrabold">Precisa de atenção</h2>
             {attention === 0 ? (
               <p className="mt-4 flex items-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-white/80">
@@ -229,7 +229,7 @@ export default function AdminDashboard() {
                     <Link to="/admin/entregas" className="block rounded-2xl bg-white/5 px-4 py-3 hover:bg-white/10">
                       <span className="flex items-center justify-between gap-2">
                         <b className="text-sm">{r.code}</b>
-                        <span className="rounded-full bg-brand-orange/15 px-2 py-0.5 text-[11px] font-bold text-brand-orange">
+                        <span className="rounded-full bg-brand-orange/15 px-2 py-0.5 text-caption font-bold text-brand-orangeDeep">
                           {STATUS_LABEL[r.status] ?? r.status}
                         </span>
                       </span>
@@ -244,7 +244,7 @@ export default function AdminDashboard() {
             )}
             <Pagination dark page={recentPage.page} totalPages={recentPage.totalPages} total={recentPage.total} onPage={recentPage.setPage} />
 
-            <Link to="/admin/entregas" className="mt-5 block rounded-full bg-brand-orange py-3.5 text-center font-display font-extrabold text-white">
+            <Link to="/admin/entregas" className="btn-primary mt-5 w-full">
               Ver todas as entregas
             </Link>
           </aside>

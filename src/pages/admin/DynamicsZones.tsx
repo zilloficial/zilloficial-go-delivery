@@ -142,7 +142,7 @@ export function DynamicsZones() {
           {kind === 'circle' && (
             <Field label={`Raio da zona: ${(radius / 1000).toFixed(1).replace('.', ',')} km`}>
               <input type="range" min={200} max={20000} step={100} value={radius}
-                onChange={(e) => setRadius(Number(e.target.value))} className="w-full accent-[#FF5A00]" />
+                onChange={(e) => setRadius(Number(e.target.value))} className="w-full accent-brand-orange" />
             </Field>
           )}
           <Field label="Tarifa mínima da zona (R$, opcional)"><Input inputMode="decimal" value={form.base} onChange={(e) => setForm({ ...form, base: e.target.value })} placeholder="Vazio = geral" /></Field>
@@ -157,7 +157,7 @@ export function DynamicsZones() {
             </div>
           </Field>
           <label className="flex items-center gap-2 pt-6 text-sm font-semibold">
-            <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} className="h-5 w-5 accent-[#FF5A00]" />
+            <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} className="h-5 w-5 accent-brand-orange" />
             Zona ativa
           </label>
           <div className="col-span-2 md:col-span-3">
@@ -185,8 +185,8 @@ export function DynamicsZones() {
                 {z.dispatch_radius_initial_m != null && ` · busca ${z.dispatch_radius_initial_m} m`}
               </p>
             </div>
-            <button type="button" aria-label={`Editar ${z.name}`} onClick={() => startEdit(z)} className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-bg"><Pencil className="h-4 w-4" /></button>
-            <button type="button" aria-label={`Apagar ${z.name}`} onClick={() => remove(z)} className="grid h-10 w-10 place-items-center rounded-2xl bg-red-50 text-red-600"><Trash2 className="h-4 w-4" /></button>
+            <button type="button" aria-label={`Editar ${z.name}`} onClick={() => startEdit(z)} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-bg"><Pencil className="h-4 w-4" /></button>
+            <button type="button" aria-label={`Apagar ${z.name}`} onClick={() => remove(z)} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-red-50 text-red-700"><Trash2 className="h-4 w-4" /></button>
           </li>
         ))}
       </ul>

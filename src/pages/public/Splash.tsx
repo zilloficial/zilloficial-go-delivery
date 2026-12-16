@@ -32,7 +32,7 @@ export default function Splash() {
     return () => { active = false; };
   }, [ready,shop]);
   const [minTime, setMinTime] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setMinTime(true), 1400); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setMinTime(true), 600); return () => clearTimeout(t); }, []);
 
   if (minTime && !loading && (!session || profile)) {
     if (session && profile && deliveryId) {
@@ -42,7 +42,7 @@ export default function Splash() {
   }
   if (art) return <img src={art} alt="GO Delivery" className="h-dvh w-full bg-black object-contain" />;
   return (
-    <div className="relative grid h-dvh place-items-center overflow-hidden bg-[#050505]">
+    <div className="relative grid h-dvh place-items-center overflow-hidden bg-brand-black">
       <div className="absolute h-[420px] w-[420px] rounded-full bg-brand-orange/20 blur-[100px]" />
       <div className="relative flex flex-col items-center">
         <motion.img src={logoMark} alt="GO Delivery" className="h-28 w-auto"

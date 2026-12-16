@@ -38,13 +38,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-8">
       <h2 className="font-display text-xl font-extrabold">{title}</h2>
-      <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-brand-black/90">{children}</div>
+      <div className="mt-3 space-y-3 text-base leading-relaxed text-brand-black/90">{children}</div>
     </section>
   );
 }
 
 const C = ({ children }: { children: ReactNode }) => (
-  <code className="rounded-md bg-orange-50 px-1.5 py-0.5 font-mono text-[13px] font-semibold text-brand-orange">{children}</code>
+  <code className="rounded-md bg-brand-orangeSoft px-1.5 py-0.5 font-mono text-[13px] font-semibold text-brand-orangeDeep">{children}</code>
 );
 
 export default function IntegrationDocs() {
@@ -85,7 +85,7 @@ export default function IntegrationDocs() {
 
       <Page className="pb-10 md:pb-10">
         <div className="mx-auto w-full max-w-3xl pb-10">
-          <p className="mt-6 text-[15px] leading-relaxed text-brand-black/90">
+          <p className="mt-6 text-base leading-relaxed text-brand-black/90">
             Qualquer PDV/sistema de pedidos integra com a chave do lojista. O lojista gera a
             chave em <strong>Perfil › Integração de pedidos</strong> (mostrada uma única vez;
             guardada no servidor só com hash) e cola no sistema dele. Ao finalizar o pedido, o
@@ -171,7 +171,7 @@ Content-Type: application/json`}</Code>
                   'delivery.returning', 'delivery.returned', 'delivery.cancelled',
                   'delivery.no_courier',
                 ].map((e) => (
-                  <span key={e} className="rounded-full bg-orange-50 px-2.5 py-1 font-mono text-xs font-semibold text-brand-orange">{e}</span>
+                  <span key={e} className="rounded-full bg-brand-orangeSoft px-2.5 py-1 font-mono text-xs font-semibold text-brand-orange">{e}</span>
                 ))}
               </p>
               <p className="mt-2 text-sm text-brand-muted">

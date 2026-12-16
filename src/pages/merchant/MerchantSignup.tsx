@@ -158,7 +158,8 @@ export default function MerchantSignup() {
           )}
         </motion.div>
       </AnimatePresence>
-      {submitError && <div className="mt-4"><Alert tone="red">{submitError}</Alert></div>}
+      {submitError && <div className="mt-4"><Alert tone="red">{submitError}</Alert>
+        {/já possui cadastro/.test(submitError) && <p className="mt-2 text-sm">É você? <Link to="/entrar?loja=1" className="font-semibold text-brand-orange">Entrar</Link> ou <Link to="/entrar" className="font-semibold text-brand-orange">recuperar a senha</Link>.</p>}</div>}
       <div className="mt-7 flex gap-3">
         {step > 0 && <Button variant="outline" size="lg" onClick={() => setStep((s) => s - 1)}>Voltar</Button>}
         {step < 2 ? <Button size="lg" block onClick={next}>Continuar</Button> : <Button size="lg" block loading={loading} onClick={submit}>{requireDocs?'Criar conta e enviar documentos':'Criar conta'}</Button>}

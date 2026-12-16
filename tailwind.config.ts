@@ -11,11 +11,27 @@ export default {
           DEFAULT: '#FF5A00',
           orange: '#FF5A00',
           orange2: '#FF8A00',
+          // Laranja para TEXTO pequeno sobre fundo claro: o #FF5A00 puro tem
+          // contraste ~3:1 (reprova no AA p/ texto normal); este tom mantém a
+          // identidade e passa (~4.9:1 sobre o orangeSoft). Ícone/fundo/botão
+          // continuam no orange puro.
+          orangeDeep: '#C2410C',
+          // Fundo laranja clarinho padrão (antes cada tela usava bg-orange-50
+          // do Tailwind, fora da identidade).
+          orangeSoft: '#FFF3E8',
           yellow: '#FFC000',
           black: '#101010',
           bg: '#F6F6F6',
-          muted: '#777777',
+          // #777 sobre branco = 4.48:1 e sobre o bg = 4.14:1 (abaixo do AA
+          // 4.5:1 p/ o texto secundário pequeno usado em todo o app).
+          // #5F5F5F = 6.4:1 / 5.9:1, ainda claramente "secundário".
+          muted: '#5F5F5F',
         },
+      },
+      fontSize: {
+        // Legenda mínima do app (antes text-[11px] espalhado em 42 lugares e
+        // text-[10px] em selos, pequeno demais p/ ler no celular).
+        caption: ['11px', { lineHeight: '1rem' }],
       },
       fontFamily: {
         display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],

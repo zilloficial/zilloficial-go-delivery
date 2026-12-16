@@ -17,7 +17,7 @@ export function AuthLayout({ title, subtitle, children, footer, back = '/boas-vi
           (sem buraco branco) e respiro que encolhe quando o teclado abre. */}
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 safe-top safe-bottom [--safe-top-pad:1rem] [--safe-bottom-pad:1.25rem] sm:px-6 md:max-w-lg md:justify-center md:[--safe-top-pad:2.5rem] md:[--safe-bottom-pad:2.5rem]">
         <div
-          className="relative overflow-hidden rounded-[1.75rem] bg-brand-black px-5 pb-3 pt-4 text-white shadow-[0_24px_48px_-24px_rgba(16,16,16,0.55)]"
+          className="card-dark relative overflow-hidden rounded-4xl px-5 pb-3 pt-4 shadow-[0_24px_48px_-24px_rgba(16,16,16,0.55)]"
           style={{ backgroundImage: 'radial-gradient(115% 95% at 88% -10%, rgba(255,138,0,0.38) 0%, rgba(255,90,0,0.14) 42%, transparent 68%)' }}
         >
           <div className="relative flex items-center justify-between">

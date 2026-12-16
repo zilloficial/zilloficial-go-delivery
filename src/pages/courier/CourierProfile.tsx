@@ -56,13 +56,13 @@ export default function CourierProfile() {
       <Page className="pt-4">
         <Card className="divide-y divide-black/5 p-2">
           <Link to="/entregador/notificacoes" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Bell className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Bell className="h-5 w-5" /></span>
             <span className="flex-1 font-semibold">Notificações</span>
             {unread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/entregador/ocorrencias" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><AlertTriangle className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><AlertTriangle className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Minhas ocorrências</span>
               <span className="block text-xs text-brand-muted">Chamados enviados ao lojista e respostas</span>
@@ -70,7 +70,7 @@ export default function CourierProfile() {
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/entregador/suporte" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Headset className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Headset className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Suporte GO</span>
               <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
@@ -79,7 +79,7 @@ export default function CourierProfile() {
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/entregador/comunidade" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Users className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Users className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Comunidade</span>
               <span className="block text-xs text-brand-muted">Ideias e sugestões — só motoboys</span>
@@ -87,7 +87,7 @@ export default function CourierProfile() {
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/entregador/comunidade#avaliar-app" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Star className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Star className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Avaliar o GO Delivery</span>
               <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GO</span>
@@ -95,7 +95,7 @@ export default function CourierProfile() {
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/entregador/assinatura" className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Crown className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Crown className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Minha Assinatura</span>
               <span className="block text-xs text-brand-muted">Plano, vencimento e pagamentos — 100% das entregas são suas</span>
@@ -103,12 +103,12 @@ export default function CourierProfile() {
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <div className="flex items-center gap-3 p-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><FileCheck2 className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><FileCheck2 className="h-5 w-5" /></span>
             <span className="flex-1">
               <span className="block font-semibold">Documentos</span>
               <span className="block text-xs text-brand-muted">{courier?.approval_status === 'approved' ? 'CNH e documento do veículo aprovados' : 'Em análise pela equipe'}</span>
             </span>
-            {courier?.approval_status === 'approved' && <BadgeCheck className="h-5 w-5 text-emerald-600" />}
+            {courier?.approval_status === 'approved' && <BadgeCheck className="h-5 w-5 text-emerald-700" />}
           </div>
         </Card>
 
@@ -124,9 +124,9 @@ export default function CourierProfile() {
               <span className="rounded-lg bg-brand-black px-2.5 py-1.5 font-mono text-sm font-bold tracking-widest text-white">{vehicle.plate}</span>
             </div>
             <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-[11px] text-brand-muted">Placa</dt><dd className="font-mono text-sm font-bold">{vehicle.plate}</dd></div>
-              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-[11px] text-brand-muted">Modelo</dt><dd className="truncate text-sm font-bold">{vehicle.model}</dd></div>
-              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-[11px] text-brand-muted">Ano</dt><dd className="text-sm font-bold">{vehicle.year}</dd></div>
+              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-caption text-brand-muted">Placa</dt><dd className="font-mono text-sm font-bold">{vehicle.plate}</dd></div>
+              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-caption text-brand-muted">Modelo</dt><dd className="truncate text-sm font-bold">{vehicle.model}</dd></div>
+              <div className="rounded-2xl bg-brand-bg p-3"><dt className="text-caption text-brand-muted">Ano</dt><dd className="text-sm font-bold">{vehicle.year}</dd></div>
             </dl>
           </Card>
         ) : (

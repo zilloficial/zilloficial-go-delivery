@@ -22,7 +22,7 @@ type DocType = 'cnh' | 'vehicle_document' | 'selfie';
 function FileBox({ label, done, onFile, accept = 'image/*', capture }: { label: string; done: boolean; onFile: (f: File) => void; accept?: string; capture?: 'user' | 'environment' }) {
   return (
     <label className={cn('flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed p-4 transition', done ? 'border-emerald-300 bg-emerald-50' : 'border-black/10 hover:bg-brand-bg')}>
-      {done ? <CheckCircle2 className="h-6 w-6 text-emerald-600" /> : capture ? <Camera className="h-6 w-6 text-brand-orange" /> : <Upload className="h-6 w-6 text-brand-orange" />}
+      {done ? <CheckCircle2 className="h-6 w-6 text-emerald-700" /> : capture ? <Camera className="h-6 w-6 text-brand-orange" /> : <Upload className="h-6 w-6 text-brand-orange" />}
       <span className="flex-1 text-sm font-medium">{label}</span>
       <span className="text-xs text-brand-muted">{done ? 'Enviado' : 'Enviar'}</span>
       <input type="file" accept={accept} capture={capture} className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
@@ -165,7 +165,7 @@ export default function CourierOnboarding() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="mx-auto w-full max-w-md px-6 pb-10 safe-top [--safe-top-pad:1.5rem] md:max-w-2xl md:px-8">
-        <div className="flex items-center justify-between rounded-[2rem] bg-brand-black p-5 text-white">
+        <div className="flex items-center justify-between rounded-4xl bg-brand-black p-5 text-white">
           <div>
             <Logo size={26} dark />
             <p className="mt-2 text-sm text-white/60">Complete seu cadastro para começar a entregar.</p>

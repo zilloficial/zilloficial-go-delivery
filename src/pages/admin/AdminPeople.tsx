@@ -338,7 +338,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
 }
 
 function Info({ k, v }: { k: string; v: string }) {
-  return <div className="rounded-xl bg-brand-bg p-2.5"><p className="text-[11px] text-brand-muted">{k}</p><p className="truncate font-medium">{v}</p></div>;
+  return <div className="rounded-xl bg-brand-bg p-2.5"><p className="text-caption text-brand-muted">{k}</p><p className="truncate font-medium">{v}</p></div>;
 }
 
 export function AdminCouriers() {
@@ -507,7 +507,7 @@ function MerchantCredits({ shopId }: { shopId: string }) {
                 <p className="truncate font-medium">{t.description || t.kind}{t.delivery_code ? ` · ${t.delivery_code}` : ''}</p>
                 <p className="text-xs text-brand-muted">{dateTime(t.created_at)} · saldo após: {brl(t.balance_after_cents)}</p>
               </div>
-              <span className={`font-bold ${t.amount_cents >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+              <span className={`font-bold ${t.amount_cents >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
                 {t.amount_cents >= 0 ? '+' : '−'}{brl(Math.abs(t.amount_cents))}
               </span>
             </div>

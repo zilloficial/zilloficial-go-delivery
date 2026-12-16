@@ -247,7 +247,7 @@ export function InfinitePayCard() {
                 <Badge tone={isConfirmedStatus(p.status) ? 'green' : p.status === 'pending' ? 'yellow' : 'gray'}>
                   {PAYMENT_STATUS_LABEL[p.status] ?? p.status}
                 </Badge>
-                <p className={cn('font-display font-bold', isConfirmedStatus(p.status) && 'text-emerald-600')}>
+                <p className={cn('font-display font-bold', isConfirmedStatus(p.status) && 'text-emerald-700')}>
                   {brl(p.paid_amount_cents ?? p.amount_cents)}
                 </p>
                 {isConfirmedStatus(p.status) && (

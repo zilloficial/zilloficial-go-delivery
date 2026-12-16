@@ -216,8 +216,8 @@ function FilterBar({ f, setF }: { f: Filters; setF: (f: Filters) => void }) {
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Período">
         {PRESETS.map((p) => (
           <button key={p.value} type="button" onClick={() => setF({ ...f, preset: p.value })}
-            className={cn('rounded-2xl border px-3.5 py-2 text-sm font-semibold transition',
-              f.preset === p.value ? 'border-brand-orange bg-orange-50 text-brand-orange' : 'border-black/10 hover:bg-brand-bg')}>
+            aria-pressed={f.preset === p.value}
+            className={cn('chip', f.preset === p.value && 'chip-active')}>
             {p.label}
           </button>
         ))}
@@ -619,13 +619,13 @@ function PackagesTab() {
           {packages.map((p) => (
             <Card key={p.id} className="relative p-5">
               {p.badge && (
-                <span className="absolute -top-3 left-4 rounded-full bg-go-gradient px-2.5 py-1 text-[11px] font-bold text-white">{p.badge}</span>
+                <span className="absolute -top-3 left-4 rounded-full bg-go-gradient px-2.5 py-1 text-caption font-bold text-white">{p.badge}</span>
               )}
               <p className="font-bold">{p.name}</p>
               <p className="mt-1 font-display text-3xl font-extrabold text-brand-orange">{brl(p.amount_cents)}</p>
               <dl className="mt-3 space-y-1 text-sm">
                 <div className="flex justify-between"><dt className="text-brand-muted">Taxa inclusa ({pctFromBps(p.fee_bps)})</dt><dd>{brl(p.fee_cents)}</dd></div>
-                <div className="flex justify-between"><dt className="text-brand-muted">Receita GO por venda</dt><dd className="font-semibold text-emerald-600">{brl(p.fee_cents)}</dd></div>
+                <div className="flex justify-between"><dt className="text-brand-muted">Receita GO por venda</dt><dd className="font-semibold text-emerald-700">{brl(p.fee_cents)}</dd></div>
                 <div className="flex justify-between font-bold"><dt>Saldo p/ lojista</dt><dd>{brl(p.credits_cents)}</dd></div>
               </dl>
               <div className="mt-4 flex gap-2">
@@ -976,7 +976,7 @@ function ConfigTab() {
               <button key={m.value} type="button" role="radio" aria-checked={active}
                 onClick={() => { if (!active) setPendingModel(m.value); }}
                 className={cn('rounded-3xl border-2 p-4 text-left transition',
-                  active ? 'border-brand-orange bg-orange-50/60 ring-4 ring-brand-orange/15' : 'border-black/5 bg-white hover:border-brand-orange/40')}>
+                  active ? 'border-brand-orange bg-brand-orangeSoft/60 ring-4 ring-brand-orange/15' : 'border-black/5 bg-white hover:border-brand-orange/40')}>
                 <span className="flex items-center justify-between gap-2">
                   <span className="font-display font-extrabold">{m.title}</span>
                   {active && <Badge tone="orange">Atual</Badge>}

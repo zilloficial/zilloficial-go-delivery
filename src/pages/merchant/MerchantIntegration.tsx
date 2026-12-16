@@ -171,7 +171,7 @@ export default function MerchantIntegration() {
       <PageHeader title="Integração de pedidos"
         subtitle="Pedido finalizado no seu sistema chega pronto — você só chama o entregador" />
       <Page wide>
-        <Link to="/docs" className="mb-4 flex min-h-[44px] items-center gap-2 rounded-2xl bg-orange-50 px-4 py-3 text-sm font-semibold text-brand-orange">
+        <Link to="/docs" className="mb-4 flex min-h-[44px] items-center gap-2 rounded-2xl bg-brand-orangeSoft px-4 py-3 text-sm font-semibold text-brand-orange">
           <BookOpen className="h-5 w-5 shrink-0" />
           Documentação da integração — página privada para você e o programador do seu sistema
         </Link>
@@ -280,7 +280,7 @@ export default function MerchantIntegration() {
         <h2 className="mt-6 font-display text-lg font-extrabold">Ponte para o sistema da loja (MySQL)</h2>
         <Card className="mt-3 space-y-4">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Database className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Database className="h-5 w-5" /></span>
             <div className="flex-1">
               <p className="font-semibold">Configure uma vez só, no computador da loja</p>
               <p className="text-sm text-brand-muted">
@@ -312,7 +312,7 @@ export default function MerchantIntegration() {
         <h2 className="mt-6 font-display text-lg font-extrabold">Seu sistema de pedidos</h2>
         <Card className="mt-3 space-y-4">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><KeyRound className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><KeyRound className="h-5 w-5" /></span>
             <div className="flex-1">
               <p className="font-semibold">Chave de integração</p>
               <p className="text-xs text-brand-muted">
@@ -323,7 +323,7 @@ export default function MerchantIntegration() {
             </div>
           </div>
           {newKey && (
-            <div className="space-y-2 rounded-2xl bg-orange-50 p-3 text-sm">
+            <div className="space-y-2 rounded-2xl bg-brand-orangeSoft p-3 text-sm">
               <p className="font-bold">Guarde agora — não mostramos de novo:</p>
               <p className="break-all"><strong>Chave:</strong> {newKey.api_key}
                 <button className="ml-2 text-brand-orange" onClick={() => copy(newKey.api_key)} aria-label="Copiar chave"><Copy className="inline h-4 w-4" /></button></p>
@@ -348,7 +348,7 @@ export default function MerchantIntegration() {
                 Desligado, fica aguardando você tocar em Chamar.
               </span>
             </span>
-            <input type="checkbox" className="h-6 w-6 accent-[#FF5A00]"
+            <input type="checkbox" className="h-6 w-6 accent-brand-orange"
               checked={!!cfg?.auto_call} disabled={busy === 'cfg' || !cfg}
               onChange={(e) => void patchCfg({ auto_call: e.target.checked })} />
           </label>

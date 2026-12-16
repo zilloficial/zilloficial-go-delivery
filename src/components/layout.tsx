@@ -119,13 +119,13 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
     const ios = /iphone|ipad|ipod/i.test(ua);
     const android = /android/i.test(ua);
     setPlatform(ios ? 'iphone' : 'android');
-    if ((ios || android) && !installDismissedRecently()) setOpen(true);
-    const h = (e: Event) => { e.preventDefault(); setEvt(e as BeforeInstallPromptEvent); if (!installDismissedRecently()) setOpen(true); };
+    if ((ios || android) && !welcome && !installDismissedRecently()) setOpen(true);
+    const h = (e: Event) => { e.preventDefault(); setEvt(e as BeforeInstallPromptEvent); if (!welcome && !installDismissedRecently()) setOpen(true); };
     const installed = () => { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* sem storage */ } setOpen(false); setStandalone(true); };
     window.addEventListener('beforeinstallprompt', h);
     window.addEventListener('appinstalled', installed);
     return () => { window.removeEventListener('beforeinstallprompt', h); window.removeEventListener('appinstalled', installed); };
-  }, []);
+  }, [welcome]);
   if (legacy === ready || (!legacy && !welcome) || standalone) return null;
   const dismiss = () => { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* sem storage */ } setOpen(false); };
   return (
@@ -191,7 +191,7 @@ export function NotificationBell({ to }: { to: string }) {
   return (
     <Link to={to} className="relative grid h-11 min-h-[44px] w-11 min-w-[44px] place-items-center rounded-2xl bg-brand-bg" aria-label="Notificações">
       <Bell className="h-5 w-5" />
-      {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1 text-[10px] font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
+      {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1 text-caption font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
     </Link>
   );
 }
@@ -211,7 +211,7 @@ export function UpdateBadge({ count, className }: { count: number; className?: s
   if (count <= 0) return null;
   return (
     <span aria-label={`${count} ${count === 1 ? 'atualização disponível' : 'atualizações disponíveis'}`}
-      className={cn('grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white shadow', className)}>
+      className={cn('grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-caption font-bold text-white shadow', className)}>
       {count > 9 ? '9+' : count}
     </span>
   );
@@ -224,9 +224,9 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
   const left = withBadge.slice(0, 2), right = withBadge.slice(2);
   const link = (i: NavItem) => (
     <NavLink key={i.to} to={i.to} end={i.end}
-      className={({ isActive }) => cn('flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
+      className={({ isActive }) => cn('flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-caption font-semibold transition', isActive ? 'text-brand-orange' : 'text-brand-muted')}>
       {({ isActive }) => (<>
-        <span className={cn('relative grid h-8 w-14 place-items-center rounded-full transition', isActive && 'bg-orange-100')}>
+        <span className={cn('relative grid h-8 w-14 place-items-center rounded-full transition', isActive && 'bg-brand-orange/15')}>
           {i.icon}
           {!!i.badge && <UpdateBadge count={i.badge} className="absolute -right-0.5 -top-1" />}
         </span>
@@ -240,7 +240,7 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
       <div className="mx-auto flex max-w-xl items-end px-2 md:max-w-3xl">
         {left.map(link)}
         {action && (
-          <Link to={action.to} className="-mt-7 flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold text-brand-black" aria-label={action.label} title={action.label}>
+          <Link to={action.to} className="-mt-7 flex flex-1 flex-col items-center gap-1 text-caption font-semibold text-brand-black" aria-label={action.label} title={action.label}>
             <span className="grid h-14 w-14 place-items-center rounded-full bg-go-gradient text-white shadow-lift ring-4 ring-white">{action.icon ?? <Plus className="h-7 w-7" />}</span>
           </Link>
         )}

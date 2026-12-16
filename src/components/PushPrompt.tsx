@@ -43,7 +43,7 @@ export function PushPromptOnce() {
   };
 
   return (
-    <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-[70] mx-auto max-w-md rounded-3xl bg-brand-black p-4 text-white shadow-2xl sm:inset-x-auto sm:bottom-5 sm:right-5 sm:mx-0">
+    <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-[70] mx-auto max-w-md card-dark p-4 shadow-2xl sm:inset-x-auto sm:bottom-5 sm:right-5 sm:mx-0">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-orange">
           <BellRing className="h-5 w-5" />
@@ -65,7 +65,7 @@ export function PushPromptOnce() {
         </button>
       </div>
       <div className="mt-4 flex gap-2">
-        <Button variant="outline" className="flex-1 border-white/25 bg-transparent text-white hover:bg-white/10" onClick={dismiss}>
+        <Button variant="outlineDark" className="flex-1" onClick={dismiss}>
           Agora não
         </Button>
         <Button className="flex-1" loading={busy} onClick={accept}>Ativar</Button>

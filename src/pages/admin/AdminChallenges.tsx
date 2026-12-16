@@ -109,7 +109,7 @@ export function AdminChallenges() {
             <Field label="Início"><Input type="datetime-local" value={form.starts} onChange={(e) => setForm({ ...form, starts: e.target.value })} /></Field>
             <Field label="Validade (fim)"><Input type="datetime-local" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} /></Field>
             <label className="flex items-center gap-2 pt-6 text-sm font-semibold">
-              <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} className="h-5 w-5 accent-[#FF5A00]" />
+              <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} className="h-5 w-5 accent-brand-orange" />
               Desafio ativo
             </label>
           </div>
@@ -136,8 +136,8 @@ export function AdminChallenges() {
                     {' · '}até {dateTime(c.ends_at)} · {c.completions_count} completou(aram)
                   </p>
                 </div>
-                <button type="button" aria-label={`Editar ${c.title}`} onClick={() => startEdit(c)} className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-bg"><Pencil className="h-4 w-4" /></button>
-                <button type="button" aria-label={`Apagar ${c.title}`} onClick={() => remove(c)} className="grid h-10 w-10 place-items-center rounded-2xl bg-red-50 text-red-600"><Trash2 className="h-4 w-4" /></button>
+                <button type="button" aria-label={`Editar ${c.title}`} onClick={() => startEdit(c)} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-bg"><Pencil className="h-4 w-4" /></button>
+                <button type="button" aria-label={`Apagar ${c.title}`} onClick={() => remove(c)} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-red-50 text-red-700"><Trash2 className="h-4 w-4" /></button>
               </li>
             ))}
           </ul>
@@ -153,7 +153,7 @@ export function AdminChallenges() {
                   <p className="truncate font-semibold">{c.courier_name}</p>
                   <p className="text-xs text-brand-muted">{c.challenge_title} · {c.deliveries_count} entregas · {dateTime(c.completed_at)}</p>
                 </div>
-                {c.bonus_cents != null && <b className="text-emerald-600">+{brl(c.bonus_cents)}</b>}
+                {c.bonus_cents != null && <b className="text-emerald-700">+{brl(c.bonus_cents)}</b>}
               </li>
             ))}
           </ul>

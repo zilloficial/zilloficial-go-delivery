@@ -39,7 +39,7 @@ export function SubscriptionCard({ dark = false }: { dark?: boolean }) {
 
   return (
     <section aria-label="Minha Assinatura" className={cn(
-      'rounded-[2rem] p-5',
+      'rounded-4xl p-5',
       blocked
         ? 'border border-red-500/40 bg-red-500/10'
         : dark ? 'border border-white/10 bg-white/[0.04] text-white' : 'bg-brand-black text-white shadow-soft',

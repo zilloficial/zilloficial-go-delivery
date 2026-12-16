@@ -71,7 +71,7 @@ export function AddressSearch({ onSelect, bias, placeholder = 'Buscar endereço'
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }}
         onFocus={() => items.length && setOpen(true)} />
       <button type="button" onClick={() => void search()} disabled={busy || q.trim().length < 3}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-brand-orange px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
+        className="btn-primary absolute right-1.5 top-1/2 h-9 -translate-y-1/2 rounded-xl px-3 text-sm shadow-none">
         {busy ? 'Buscando…' : 'Buscar'}
       </button>
       {open && items.length > 0 && (

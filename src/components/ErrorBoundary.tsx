@@ -58,11 +58,11 @@ export class ErrorBoundary extends Component<Props, State> {
           {!reloading && (
             <div className="mt-5 flex flex-col gap-2">
               <button type="button" onClick={() => { this.setState({ reloading: true }); void autoReloadOnce(Date.now(), true); }}
-                className="h-12 rounded-2xl bg-go-gradient font-bold text-white">
+                className="btn-primary">
                 Recarregar
               </button>
               <button type="button" onClick={() => { window.location.href = '/app'; }}
-                className="h-12 rounded-2xl bg-brand-bg font-bold">
+                className="btn-secondary">
                 Voltar ao início
               </button>
             </div>

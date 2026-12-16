@@ -55,7 +55,7 @@ export function Pagination({ page, totalPages, total, onPage, dark, className }:
       </button>
       <p className={cn('text-center text-xs font-semibold', dark ? 'text-white/60' : 'text-brand-muted')}>
         Página {page} de {totalPages}
-        <span className={dark ? 'text-white/40' : 'text-brand-muted/70'}> · {total} {total === 1 ? 'item' : 'itens'}</span>
+        <span className={dark ? 'text-white/60' : 'text-brand-muted'}> · {total} {total === 1 ? 'item' : 'itens'}</span>
       </p>
       <button type="button" aria-label="Próxima página" disabled={page >= totalPages}
         onClick={() => onPage(page + 1)} className={btn}>

@@ -130,7 +130,7 @@ export default function CourierDelivery() {
         <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>
       </div>
-      <main className="relative -mt-6 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pb-16 pt-6 md:max-w-3xl md:px-8 lg:max-w-4xl">
+      <main className="relative -mt-6 mx-auto w-full max-w-xl rounded-t-4xl bg-white px-5 pb-16 pt-6 md:max-w-3xl md:px-8 lg:max-w-4xl">
         {activeDeliveries.length > 1 && (
           <div className="mb-4">
             <p className="mb-2 text-xs font-bold uppercase tracking-wide text-brand-muted">
@@ -159,7 +159,7 @@ export default function CourierDelivery() {
           {['Coleta', 'Retirada', 'Destino', 'Confirmação'].map((label, i) => (
             <li key={label} className="flex-1">
               <span className={cn('block h-1.5 rounded-full', i < stepIdx ? 'bg-go-gradient' : 'bg-black/10')} />
-              <span className={cn('mt-1.5 block text-center text-[10px] font-semibold', i + 1 === stepIdx ? 'text-brand-orange' : 'text-brand-muted')}>{label}</span>
+              <span className={cn('mt-1.5 block text-center text-caption font-semibold', i + 1 === stepIdx ? 'text-brand-orange' : 'text-brand-muted')}>{label}</span>
             </li>
           ))}
         </ol>
@@ -173,7 +173,7 @@ export default function CourierDelivery() {
             <ol className="mt-4 space-y-2">
               {stops.map((x) => (
                 <li key={x.seq} className={cn('flex items-center gap-3 rounded-2xl p-3 text-sm',
-                  x.status === 'delivered' ? 'bg-emerald-50 text-emerald-800' : x.seq === nextStop?.seq ? 'bg-orange-50 font-semibold' : 'bg-brand-bg text-brand-muted')}>
+                  x.status === 'delivered' ? 'bg-emerald-50 text-emerald-800' : x.seq === nextStop?.seq ? 'bg-brand-orangeSoft font-semibold' : 'bg-brand-bg text-brand-muted')}>
                   <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-extrabold text-white',
                     x.status === 'delivered' ? 'bg-emerald-500' : 'bg-brand-black')}>{x.status === 'delivered' ? '✓' : String(x.seq).padStart(2, '0')}</span>
                   <span className="min-w-0 flex-1 truncate">{x.recipient_name} · {x.address}{x.number ? `, ${x.number}` : ''}{x.district ? ` - ${x.district}` : ''}</span>
@@ -184,7 +184,7 @@ export default function CourierDelivery() {
           <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
             <span className="rounded-full bg-brand-bg px-3 py-1.5">{km(d.distance_m)}</span>
             <span className="rounded-full bg-brand-bg px-3 py-1.5">{minutes(d.duration_s)}</span>
-            <span className="rounded-full bg-orange-50 px-3 py-1.5 text-brand-orange">Você recebe {brl(d.courier_payout_cents)}</span>
+            <span className="rounded-full bg-brand-orangeSoft px-3 py-1.5 text-brand-orange">Você recebe {brl(d.courier_payout_cents)}</span>
           </div>
         </Card>
 
@@ -252,7 +252,7 @@ export default function CourierDelivery() {
           <span className="text-brand-muted">Você recebe</span><span className="font-display text-lg font-bold">{brl(d.courier_payout_cents)}</span>
         </div>
         {d.status !== 'returning' && (
-          <Button variant="ghost" block className="mt-3 text-red-600" onClick={() => setIncidentOpen(true)}><AlertTriangle className="h-4 w-4" />Registrar ocorrência</Button>
+          <Button variant="dangerGhost" block className="mt-3" onClick={() => setIncidentOpen(true)}><AlertTriangle className="h-4 w-4" />Registrar ocorrência</Button>
         )}
       </main>
       {navOpen && (

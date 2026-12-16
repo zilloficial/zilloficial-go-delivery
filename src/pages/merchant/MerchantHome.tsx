@@ -136,7 +136,7 @@ export default function MerchantHome() {
 
       <main className="mx-auto w-full max-w-xl px-5 pb-32 md:max-w-7xl md:px-8 md:pb-10">
         {merchant && needsDocs && <MerchantDocuments shop={merchant} hasAddress={!!address} reload={reload} />}
-        <div className="relative overflow-hidden rounded-[2rem]">
+        <div className="relative overflow-hidden rounded-4xl">
           {address ? (
             <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} padding={70} className="h-[38dvh] min-h-[300px] md:h-[48dvh] lg:h-[54dvh]"
               markers={mapMarkers} />
