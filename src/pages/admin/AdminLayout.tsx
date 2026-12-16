@@ -3,7 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, Layers, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy } from 'lucide-react';
 import { Logo } from '@/components/brand';
-import goSimbolo from '@/assets/go-simbolo.png';
+import goSimbolo from '@/assets/go-simbolo';
 import { FullScreenLoader, UpdateBadge } from '@/components/layout';
 import { Badge } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';

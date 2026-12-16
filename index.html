@@ -70,7 +70,35 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Splash de boot: nunca tela branca enquanto o JS carrega. O React
+         substitui este conteúdo ao montar. Se em 10 s nada montou (chunk
+         antigo quebrado após deploy, rede travada), recarrega uma vez
+         buscando a versão nova, com trava anti-loop. -->
+    <div id="root">
+      <div id="go-boot" style="display:grid;min-height:100dvh;place-items:center;background:#101010;color:#fff;font-family:Inter,system-ui,sans-serif;text-align:center">
+        <div>
+          <div style="font-size:2rem;font-weight:800;letter-spacing:-.02em">GO <span style="color:#FF5A00">Delivery</span></div>
+          <p id="go-boot-msg" style="margin-top:.5rem;font-size:.875rem;opacity:.65">Carregando…</p>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        if (!document.getElementById('go-boot')) return; // app montou
+        var KEY = 'go:boot-reload-at';
+        var last = 0;
+        try { last = Number(sessionStorage.getItem(KEY)) || 0; } catch (e) {}
+        if (Date.now() - last > 60000) {
+          try { sessionStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+          var url = new URL(window.location.href);
+          url.searchParams.set('go-reload', String(Date.now()));
+          window.location.replace(url.toString());
+        } else {
+          var msg = document.getElementById('go-boot-msg');
+          if (msg) msg.innerHTML = 'A conexão está lenta. <a href="" onclick="location.reload();return false" style="color:#FF5A00;font-weight:700">Tocar para tentar de novo</a>';
+        }
+      }, 10000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

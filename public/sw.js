@@ -3,7 +3,7 @@
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
  */
-const VERSION = 'go-v5';
+const VERSION = 'go-v6';
 const SHELL = ['/offline.html', '/offline.js', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
@@ -27,13 +27,32 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return; // Supabase, Google, Asaas: sempre rede, nunca cache
 
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/offline.html')));
+    // Rede primeiro, mas com prazo: fetch pendurado (deploy/rede lenta)
+    // deixava a tela branca ao reabrir/voltar ao app. Passou de 3,5 s,
+    // serve o shell em cache (app abre e se atualiza sozinho); sem
+    // cache, espera a rede e só então cai na página offline.
+    e.respondWith((async () => {
+      const cache = await caches.open(VERSION);
+      const shell = await cache.match('/index.html');
+      const network = fetch(req).then((res) => {
+        if (res.ok) cache.put('/index.html', res.clone()).catch(() => undefined);
+        return res;
+      });
+      if (!shell) return network.catch(() => caches.match('/offline.html'));
+      const timeout = new Promise((resolve) => setTimeout(() => resolve(shell), 3500));
+      return Promise.race([network.catch(() => shell), timeout]);
+    })());
     return;
   }
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/mascote/')) {
     e.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+        // Nunca cachear HTML no lugar de JS/CSS: chunk antigo após deploy
+        // pode receber o fallback SPA (200 text/html) e envenenar o
+        // cache, quebrando toda abertura seguinte com tela branca.
+        const type = res.headers.get('content-type') || '';
+        const poison = /\.(?:js|css)$/.test(url.pathname) && type.includes('text/html');
+        if (res.ok && !poison) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
         return res;
       })),
     );

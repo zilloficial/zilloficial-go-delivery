@@ -53,3 +53,58 @@ describe('sw.js notificationclick — origem validada', () => {
     expect(url).toBe('/app?entrega=a%26b%3D1');
   });
 });
+
+describe('sw.js fetch — sem tela branca nem cache envenenado', () => {
+  function loadFetch() {
+    const code = readFileSync(path.join(process.cwd(), 'public/sw.js'), 'utf8');
+    const handlers: Record<string, (e: unknown) => void> = {};
+    const puts: string[] = [];
+    const cache = {
+      match: async (k: string) => (k === '/index.html' ? new Response('<html>shell</html>') : undefined),
+      put: async (k: unknown) => { puts.push(String((k as Request)?.url ?? k)); },
+      addAll: async () => undefined,
+    };
+    const selfMock = {
+      location: { origin: 'https://godelivery.shardweb.app' },
+      addEventListener: (name: string, fn: (e: unknown) => void) => { handlers[name] = fn; },
+      clients: { matchAll: async () => [], openWindow: async () => undefined, claim: async () => undefined },
+      registration: { showNotification: vi.fn() },
+      skipWaiting: vi.fn(),
+    };
+    new Function('self', 'caches', code)(selfMock, {
+      open: async () => cache, keys: async () => [], match: async () => undefined,
+    });
+    return { handlers, puts };
+  }
+
+  it('navegação com rede pendurada serve o shell em cache após o prazo', async () => {
+    vi.useFakeTimers();
+    const { handlers } = loadFetch();
+    vi.stubGlobal('fetch', () => new Promise(() => undefined)); // rede nunca responde
+    let responded: Promise<Response> | undefined;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'navigate', url: 'https://godelivery.shardweb.app/entregador' },
+      respondWith: (p: Promise<Response>) => { responded = p; },
+    });
+    await vi.advanceTimersByTimeAsync(3600);
+    const res = await responded!;
+    expect(await res.text()).toContain('shell');
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('não cacheia HTML no lugar de chunk JS (fallback SPA após deploy)', async () => {
+    const { handlers, puts } = loadFetch();
+    vi.stubGlobal('fetch', async () => new Response('<html>spa</html>', {
+      status: 200, headers: { 'content-type': 'text/html' },
+    }));
+    let responded: Promise<Response> | undefined;
+    handlers.fetch({
+      request: { method: 'GET', mode: 'cors', url: 'https://godelivery.shardweb.app/assets/index-velho.js' },
+      respondWith: (p: Promise<Response>) => { responded = p; },
+    });
+    await responded!;
+    expect(puts).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+});

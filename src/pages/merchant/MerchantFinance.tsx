@@ -5,6 +5,7 @@ import {
 import { BottomNav, merchantNav, Page } from '@/components/layout';
 import { CourierHero as GoHero } from '@/pages/courier/ui';
 import { EmptyState } from '@/components/brand';
+import { AnimatedMoney, EyeToggle, HIDDEN_MONEY, HIDDEN_VALUE, useHiddenValues } from '@/components/animated-money';
 import { Badge, Button, Chips, Field, Input, Skeleton } from '@/components/ui';
 import { apiGet, unwrapList } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
@@ -58,6 +59,8 @@ const ENTRY_ICON: Record<WalletEntryKind, typeof ArrowDownLeft> = {
  * RechargeSection) e GET /merchant/payments.
  */
 export default function MerchantFinance() {
+  const { hidden, toggleHidden } = useHiddenValues('go-merchant-wallet-hidden');
+  const money = (cents: number | null | undefined) => (hidden ? HIDDEN_MONEY : brl(cents));
   const { profile } = useAuth();
   const { caps } = useCapabilities();
   const [rows, setRows] = useState<PaymentRow[]>([]);
@@ -128,11 +131,11 @@ export default function MerchantFinance() {
             <div className="flex items-center gap-4">
               <div className="grid h-12 w-12 place-items-center rounded-2xl bg-go-gradient"><Wallet className="h-6 w-6" /></div>
               <div>
-                <p className="text-sm text-white/60">Saldo disponível</p>
-                <p className="font-display text-4xl font-extrabold leading-none">{balance != null ? brl(balance) : '—'}</p>
+                <p className="flex items-center gap-1 text-sm text-white/60">Saldo disponível<EyeToggle hidden={hidden} onToggle={toggleHidden} className="-my-2 bg-white/10 text-white" /></p>
+                <p className="font-display text-4xl font-extrabold leading-none">{balance != null ? <AnimatedMoney cents={balance} hidden={hidden} /> : '—'}</p>
                 <p className="mt-2 text-xs leading-relaxed text-white/50">
                   Use o saldo para chamar entregadores sem Pix ou cartão.
-                  {totalBalance != null && reserved ? <> Saldo total: {brl(totalBalance)}.</> : null}
+                  {totalBalance != null && reserved ? <> Saldo total: {money(totalBalance)}.</> : null}
                 </p>
               </div>
             </div>
@@ -143,14 +146,15 @@ export default function MerchantFinance() {
           <div className="mt-6 grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
             <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Reservado em entregas</p>
-              <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{reserved != null ? brl(reserved) : '—'}</p>
+              <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{reserved != null ? <AnimatedMoney cents={reserved} hidden={hidden} /> : '—'}</p>
               <p className="text-[11px] text-white/45">Corridas em andamento</p>
             </div>
             <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Última recarga</p>
               <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">
                 {lastRecharge
-                  ? `${['paid', 'confirmed', 'approved', 'credited'].includes(lastRecharge.status) ? '+' : ''}${brl(lastRecharge.credits_cents)}`
+                  ? <AnimatedMoney cents={lastRecharge.credits_cents} hidden={hidden}
+                      prefix={['paid', 'confirmed', 'approved', 'credited'].includes(lastRecharge.status) ? '+' : ''} />
                   : '—'}
               </p>
               <p className="text-[11px] text-white/45">
@@ -161,12 +165,12 @@ export default function MerchantFinance() {
             </div>
             <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Gasto hoje</p>
-              <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(totals.today)}</p>
+              <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl"><AnimatedMoney cents={totals.today} hidden={hidden} /></p>
             </div>
             <div className="rounded-2xl bg-white/[0.06] p-4">
               <p className="text-xs text-white/55">Gasto no mês</p>
-              <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(totals.month)}</p>
-              <p className="text-[11px] text-white/45">Semana: {brl(totals.week)}</p>
+              <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl"><AnimatedMoney cents={totals.month} hidden={hidden} /></p>
+              <p className="text-[11px] text-white/45">Semana: {money(totals.week)}</p>
             </div>
           </div>
         </section>
@@ -194,10 +198,10 @@ export default function MerchantFinance() {
                     <p className="truncate font-semibold">
                       {t.description || CREDIT_TX_LABEL[t.kind] || t.kind}{t.delivery_code ? ` · ${t.delivery_code}` : ''}
                     </p>
-                    <p className="text-xs text-brand-muted">{dateTime(t.created_at)} · saldo após: {brl(t.balance_after_cents)}</p>
+                    <p className="text-xs text-brand-muted">{dateTime(t.created_at)} · saldo após: {money(t.balance_after_cents)}</p>
                   </div>
                   <p className={`font-display font-bold ${t.amount_cents >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {t.amount_cents >= 0 ? '+' : '−'}{brl(Math.abs(t.amount_cents))}
+                    {hidden ? HIDDEN_VALUE : `${t.amount_cents >= 0 ? '+' : '−'}${brl(Math.abs(t.amount_cents))}`}
                   </p>
                 </div>
               );
@@ -242,7 +246,7 @@ export default function MerchantFinance() {
                     {r.receipt_url && <a href={r.receipt_url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-brand-orange">Comprovante</a>}
                   </div>
                 </div>
-                <p className="font-display font-bold">{brl(r.amount_cents)}</p>
+                <p className="font-display font-bold">{hidden ? HIDDEN_VALUE : brl(r.amount_cents)}</p>
               </div>
             ))}
           </div>

@@ -10,7 +10,7 @@
      áreas de toque continuam confortáveis (h-12 ≈ 45px). */
   html { font-size: 15px; }
   @media (max-width: 767px) { html { font-size: 14.5px; } }
-  html, body, #root { height: 100%; }
+  html, body, #root { height: 100%; max-width: 100%; overflow-x: clip; }
   body {
     @apply bg-white font-sans text-brand-black antialiased;
     -webkit-tap-highlight-color: transparent;

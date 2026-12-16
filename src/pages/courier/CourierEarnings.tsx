@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import {
   ArrowDownLeft, ArrowUpRight, Bike, CalendarClock, ChevronLeft, ChevronRight, Clock,
-  Eye, EyeOff, Landmark, Package, PiggyBank, QrCode, ReceiptText, Star,
+  Landmark, Package, PiggyBank, QrCode, ReceiptText, Star,
 } from 'lucide-react';
 import { Avatar, BottomNav, courierAction, courierNav, NotificationBell, Page } from '@/components/layout';
 import { fmtDuration } from './ui';
 import { SubscriptionCard } from './SubscriptionCard';
 import { EmptyState } from '@/components/brand';
+import { AnimatedMoney, AnimatedNumber, EyeToggle, useHiddenValues } from '@/components/animated-money';
 import { Badge, Skeleton } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
@@ -85,13 +86,8 @@ export default function CourierEarnings() {
   const [histOffset, setHistOffset] = useState(0);
   const [history, setHistory] = useState<HistoryData | null>(null);
   const [histLoading, setHistLoading] = useState(false);
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } });
+  const { hidden, toggleHidden } = useHiddenValues(HIDE_KEY);
   const extratoRef = useRef<HTMLDivElement>(null);
-
-  const toggleHidden = () => setHidden((h) => {
-    try { localStorage.setItem(HIDE_KEY, h ? '0' : '1'); } catch { /* sem storage */ }
-    return !h;
-  });
   /** Valor em R$ ou •••• quando o olhinho está fechado. */
   const money = (cents: number | null | undefined) => (hidden ? 'R$ ••••' : brl(cents));
 
@@ -179,7 +175,7 @@ export default function CourierEarnings() {
   );
 
   return (
-    <div className="min-h-dvh bg-brand-black text-white">
+    <div className="min-h-dvh overflow-x-clip bg-brand-black text-white">
       <Page className="safe-top [--safe-top-pad:1.25rem]">
         {/* Card de saldo — estilo bancário, identidade GO */}
         <section className="relative overflow-hidden rounded-[2rem] bg-go-gradient p-5 text-brand-black shadow-lift md:p-7">
@@ -198,12 +194,9 @@ export default function CourierEarnings() {
             <div>
               <p className="flex items-center gap-2 text-sm font-semibold text-black/60">
                 Saldo disponível
-                <button type="button" onClick={toggleHidden} aria-label={hidden ? 'Mostrar valores' : 'Ocultar valores'}
-                  className="grid h-8 w-8 place-items-center rounded-full bg-black/10 text-brand-black transition active:scale-95">
-                  {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+                <EyeToggle hidden={hidden} onToggle={toggleHidden} className="-my-2 bg-black/10 text-brand-black" />
               </p>
-              <p className="font-display text-[2.6rem] font-extrabold leading-none tracking-tight md:text-6xl">{money(wallet?.available_cents)}</p>
+              <p className="font-display text-[2.6rem] font-extrabold leading-none tracking-tight md:text-6xl"><AnimatedMoney cents={wallet?.available_cents} hidden={hidden} /></p>
               <p className="mt-2 text-xs font-semibold text-black/60">O ganho entra no saldo assim que você finaliza a entrega.</p>
               {(wallet?.pending_cents ?? 0) > 0 && (
                 <p className="mt-1.5 inline-block rounded-full bg-black/10 px-2.5 py-1 text-xs font-bold text-black/70">
@@ -218,7 +211,7 @@ export default function CourierEarnings() {
             {([['Hoje', sumSince(startDay)], ['Semana', sumSince(startWeek)], ['Mês', sumSince(startMonth)]] as const).map(([label, cents]) => (
               <div key={label} className="rounded-2xl bg-black/10 px-3 py-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-black/55">{label}</p>
-                <p className="truncate font-display text-base font-extrabold">{money(cents)}</p>
+                <p className="truncate font-display text-base font-extrabold"><AnimatedMoney cents={cents} hidden={hidden} /></p>
               </div>
             ))}
           </div>
@@ -295,7 +288,7 @@ export default function CourierEarnings() {
             <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
               <div className="min-w-0 rounded-3xl bg-go-gradient p-3 text-brand-black sm:p-4">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-black/55">A receber</p>
-                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl">{money(summary.due_cents)}</p>
+                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl"><AnimatedMoney cents={summary.due_cents} hidden={hidden} /></p>
                 <p className="text-[11px] font-semibold text-black/55">
                   {summary.due_payouts.length
                     ? `${summary.due_payouts.reduce((a, p) => a + p.deliveries_count, 0)} entrega(s) do ciclo fechado`
@@ -304,12 +297,12 @@ export default function CourierEarnings() {
               </div>
               <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-white/50">Acumulando</p>
-                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl">{money(summary.accumulating_cents)}</p>
+                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl"><AnimatedMoney cents={summary.accumulating_cents} hidden={hidden} /></p>
                 <p className="text-[11px] text-white/50">{summary.accumulating_deliveries} entrega(s) nesta semana</p>
               </div>
               <div className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-white/50">Total</p>
-                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl">{money(summary.total_cents)}</p>
+                <p className="whitespace-nowrap font-display text-[13px] font-extrabold leading-tight min-[420px]:text-base sm:text-2xl"><AnimatedMoney cents={summary.total_cents} hidden={hidden} /></p>
                 <p className="text-[11px] text-white/50">a receber + acumulando</p>
               </div>
             </div>
@@ -327,7 +320,7 @@ export default function CourierEarnings() {
         <section className="mt-4 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg font-extrabold">Meu histórico financeiro</h2>
-            <div className="flex gap-1 rounded-full bg-white/10 p-1" role="tablist" aria-label="Período do histórico">
+            <div className="no-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-full bg-white/10 p-1" role="tablist" aria-label="Período do histórico">
               {HISTORY_TABS.map((t) => (
                 <button key={t.value} type="button" role="tab" aria-selected={histPeriod === t.value}
                   onClick={() => { setHistPeriod(t.value); setHistOffset(0); }}
@@ -357,10 +350,10 @@ export default function CourierEarnings() {
           {histLoading ? <Skeleton className="mt-4 h-40" /> : history ? (
             <>
               <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-                {darkStat('Total ganho', money(history.totals.total_earned_cents), <PiggyBank className="h-3.5 w-3.5 text-brand-orange" />)}
-                {darkStat('Entregas', history.totals.deliveries, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
-                {darkStat('Repasses recebidos', money(history.totals.payouts_received_cents), <Landmark className="h-3.5 w-3.5 text-brand-orange" />)}
-                {darkStat('Bônus', money(history.totals.bonus_cents), <Star className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Total ganho', <AnimatedMoney cents={history.totals.total_earned_cents} hidden={hidden} />, <PiggyBank className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Entregas', <AnimatedNumber value={history.totals.deliveries} />, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Repasses recebidos', <AnimatedMoney cents={history.totals.payouts_received_cents} hidden={hidden} />, <Landmark className="h-3.5 w-3.5 text-brand-orange" />)}
+                {darkStat('Bônus', <AnimatedMoney cents={history.totals.bonus_cents} hidden={hidden} />, <Star className="h-3.5 w-3.5 text-brand-orange" />)}
               </div>
               {history.items.length === 0 ? (
                 <p className="mt-4 text-sm text-white/50">Nenhuma movimentação neste período.</p>
@@ -400,17 +393,17 @@ export default function CourierEarnings() {
 
         {/* Resumo rápido */}
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {darkStat('Entregas na semana', weekCount, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
-          {darkStat('Entregas no mês', monthCount, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
+          {darkStat('Entregas na semana', <AnimatedNumber value={weekCount} />, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
+          {darkStat('Entregas no mês', <AnimatedNumber value={monthCount} />, <Package className="h-3.5 w-3.5 text-brand-orange" />)}
           {darkStat('Online hoje', fmtDuration(today?.online_seconds ?? 0), <Clock className="h-3.5 w-3.5 text-brand-orange" />)}
           {darkStat('Avaliação', 'Em breve', <Star className="h-3.5 w-3.5 text-brand-orange" />)}
         </div>
 
         <div className="mt-4"><SubscriptionCard dark /></div>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-5">
+        <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-5">
           {/* Gráfico */}
-          <section className="rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-3">
+          <section className="min-w-0 overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-3">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-extrabold">Ganhos por dia</h2>
               <div className="flex gap-1 rounded-full bg-white/10 p-1">
@@ -422,13 +415,13 @@ export default function CourierEarnings() {
                 ))}
               </div>
             </div>
-            <div className="h-48 md:h-64">
+            <div className="h-48 w-full min-w-0 md:h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chart}>
+                <BarChart key={range} data={chart}>
                   <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" tick={{ fill: 'rgba(255,255,255,0.55)' }} />
                   <Tooltip formatter={(v: number) => (hidden ? 'R$ ••••' : brl(Math.round(v * 100)))} cursor={{ fill: 'rgba(255,96,0,0.10)' }}
                     contentStyle={{ background: '#1c1c1c', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 14, color: '#fff' }} />
-                  <Bar dataKey="value" radius={[8, 8, 0, 0]}>
+                  <Bar dataKey="value" radius={[8, 8, 0, 0]} isAnimationActive animationDuration={700} animationEasing="ease-out">
                     {chart.map((_, i) => <Cell key={i} fill={i === chart.length - 1 ? '#FFC000' : '#FF5A00'} />)}
                   </Bar>
                 </BarChart>
@@ -437,7 +430,7 @@ export default function CourierEarnings() {
           </section>
 
           {/* Transações recentes / extrato */}
-          <section ref={extratoRef} className="scroll-mt-5 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-2">
+          <section ref={extratoRef} className="min-w-0 scroll-mt-5 rounded-[2rem] border border-white/10 bg-white/[0.04] p-5 lg:col-span-2">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-extrabold">Transações recentes</h2>
             </div>

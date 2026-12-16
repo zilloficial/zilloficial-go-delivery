@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
 import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole } from '@/components/layout';
-import { MapsProvider } from '@/components/map/MapView';
 import { UpdateToast } from '@/components/UpdateToast';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PushPromptOnce } from '@/components/PushPrompt';
@@ -152,14 +151,12 @@ export default function App() {
     <BrowserRouter>
       <ErrorBoundary>
       <AuthProvider>
-        <MapsProvider>
           <OfflineBanner />
           <UpdateToast />
           <AppRoutes />
 
           <InstallPrompt legacy />
           <PushPromptOnce />
-        </MapsProvider>
       </AuthProvider>
       </ErrorBoundary>
     </BrowserRouter>

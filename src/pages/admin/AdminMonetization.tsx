@@ -23,6 +23,7 @@ import {
   DistancePricingFields, formFromPricing, pricingFromForm, type DistancePricingForm,
 } from './DistancePricingFields';
 import { InfinitePayCard } from './InfinitePayCard';
+import { AnimatedMoney, AnimatedNumber, EyeToggle, HIDDEN_MONEY, useHiddenValues } from '@/components/animated-money';
 import { PayoutsTab } from './AdminPayouts';
 
 /* ------------------------------------------------------------------ utils */
@@ -250,6 +251,10 @@ function OverviewTab({ filters }: { filters: Filters }) {
   const q = filterQuery(filters);
   const { data, loading, error, reload } = useFetch<Row>(`/admin/monetization/dashboard${q}`);
   const [exporting, setExporting] = useState<string | null>(null);
+  const { hidden, toggleHidden } = useHiddenValues('go-admin-finance-hidden');
+  /** Valor em R$ animado (ou •••• com o olhinho fechado). */
+  const moneyNode = (cents: number) => <AnimatedMoney cents={cents} hidden={hidden} />;
+  const countNode = (value: number) => <AnimatedNumber value={value} />;
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
 
   const n = (key: string) => pickNum(data ?? {}, [key]) ?? 0;
@@ -299,7 +304,7 @@ function OverviewTab({ filters }: { filters: Filters }) {
     setExporting(null);
   };
 
-  const bigStat = (label: string, value: string, hint: string, dark = false) => (
+  const bigStat = (label: string, value: ReactNode, hint: ReactNode, dark = false) => (
     <div className={cn('rounded-3xl p-5 shadow-soft', dark ? 'bg-brand-black text-white' : 'bg-white')}>
       <p className={cn('text-xs font-bold uppercase tracking-wide', dark ? 'text-white/55' : 'text-brand-muted')}>{label}</p>
       <p className="mt-1 font-display text-3xl font-extrabold">{value}</p>
@@ -307,7 +312,7 @@ function OverviewTab({ filters }: { filters: Filters }) {
     </div>
   );
 
-  const block = (title: string, hint: string, rows: [string, string][]) => (
+  const block = (title: string, hint: string, rows: [string, ReactNode][]) => (
     <Card className="p-5">
       <h3 className="font-display text-lg font-extrabold">{title}</h3>
       <p className="mt-0.5 text-xs text-brand-muted">{hint}</p>
@@ -325,6 +330,7 @@ function OverviewTab({ filters }: { filters: Filters }) {
   return (
     <LoadState loading={loading} error={error} onRetry={reload}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <EyeToggle hidden={hidden} onToggle={toggleHidden} className="bg-white text-brand-black shadow-soft" />
         <p className="mr-auto text-sm text-brand-muted">
           Período: <b className="text-brand-black">{dateBR(period.from)} a {dateBR(period.to)}</b>
           {' '}· saldos e assinaturas são a foto de agora
@@ -343,46 +349,46 @@ function OverviewTab({ filters }: { filters: Filters }) {
 
       {/* Os 4 números que importam */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {bigStat('Dinheiro recebido', brl(n('received_total_cents')),
+        {bigStat('Dinheiro recebido', moneyNode(n('received_total_cents')),
           'Recargas + mensalidades no período', true)}
-        {bigStat('A repassar aos motoboys', brl(n('payouts_due_cents')),
+        {bigStat('A repassar aos motoboys', moneyNode(n('payouts_due_cents')),
           n('payouts_due_count')
             ? `${n('payouts_due_count')} ciclo(s) fechado(s) esperando o Pix`
             : 'Nenhum ciclo fechado esperando')}
-        {bigStat('Saldo dos lojistas', brl(n('merchant_balance_cents')),
+        {bigStat('Saldo dos lojistas', moneyNode(n('merchant_balance_cents')),
           'Créditos ainda nas carteiras das lojas')}
-        {bigStat('Entregas no período', n('deliveries').toLocaleString('pt-BR'),
-          `Tarifa média de ${brl(n('average_fare_cents'))}`)}
+        {bigStat('Entregas no período', countNode(n('deliveries')),
+          <>Tarifa média de {moneyNode(n('average_fare_cents'))}</>)}
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
         {block('Dinheiro recebido', 'O que entrou na GO no período', [
-          ['Recargas dos lojistas', brl(n('received_recharges_cents'))],
-          ['Mensalidades dos motoboys', brl(n('received_subscriptions_cents'))],
-          ['Total recebido', brl(n('received_total_cents'))],
-          ['Desse total, taxas de recarga (receita da GO)', brl(n('recharge_fee_revenue_cents'))],
-          ['Recargas feitas', n('recharges_count').toLocaleString('pt-BR')],
+          ['Recargas dos lojistas', moneyNode(n('received_recharges_cents'))],
+          ['Mensalidades dos motoboys', moneyNode(n('received_subscriptions_cents'))],
+          ['Total recebido', moneyNode(n('received_total_cents'))],
+          ['Desse total, taxas de recarga (receita da GO)', moneyNode(n('recharge_fee_revenue_cents'))],
+          ['Recargas feitas', countNode(n('recharges_count'))],
         ])}
         {block('Repasse aos motoboys', 'Ciclo semanal: fecha, congela e você paga o Pix', [
-          ['A repassar (ciclos fechados)', brl(n('payouts_due_cents'))],
-          ['Acumulando na semana atual', brl(n('courier_accumulating_cents'))],
-          ['Repasses feitos no período', brl(n('payouts_cents'))],
+          ['A repassar (ciclos fechados)', moneyNode(n('payouts_due_cents'))],
+          ['Acumulando na semana atual', moneyNode(n('courier_accumulating_cents'))],
+          ['Repasses feitos no período', moneyNode(n('payouts_cents'))],
         ])}
         {block('Saldo dos lojistas', 'Créditos comprados e ainda não usados', [
-          ['Saldo nas carteiras', brl(n('merchant_balance_cents'))],
-          ['Reservado em entregas em andamento', brl(n('reserved_cents'))],
-          ['Créditos vendidos no período', brl(n('credits_sold_cents'))],
+          ['Saldo nas carteiras', moneyNode(n('merchant_balance_cents'))],
+          ['Reservado em entregas em andamento', moneyNode(n('reserved_cents'))],
+          ['Créditos vendidos no período', moneyNode(n('credits_sold_cents'))],
         ])}
         {block('Assinaturas dos motoboys', 'Mensalidade para receber chamados — foto de agora', [
-          ['Ativas (pagas)', n('active_subscriptions').toLocaleString('pt-BR')],
-          ['No período grátis', n('trial_subscriptions').toLocaleString('pt-BR')],
-          ['Vencidas / aguardando pagamento', n('overdue_subscriptions').toLocaleString('pt-BR')],
-          ['Novas no período', n('new_subscriptions').toLocaleString('pt-BR')],
+          ['Ativas (pagas)', countNode(n('active_subscriptions'))],
+          ['No período grátis', countNode(n('trial_subscriptions'))],
+          ['Vencidas / aguardando pagamento', countNode(n('overdue_subscriptions'))],
+          ['Novas no período', countNode(n('new_subscriptions'))],
         ])}
         {block('Entregas', 'Movimento no período', [
-          ['Entregas concluídas', n('deliveries').toLocaleString('pt-BR')],
-          ['Valor total das entregas', brl(n('volume_cents'))],
-          ['Tarifa média', brl(n('average_fare_cents'))],
+          ['Entregas concluídas', countNode(n('deliveries'))],
+          ['Valor total das entregas', moneyNode(n('volume_cents'))],
+          ['Tarifa média', moneyNode(n('average_fare_cents'))],
         ])}
         <Card className="p-5">
           <h3 className="font-display text-lg font-extrabold">Entradas × repasses por dia</h3>
@@ -390,14 +396,14 @@ function OverviewTab({ filters }: { filters: Filters }) {
           {hasFlow ? (
             <div className="mt-3 h-56">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={points}>
+                <BarChart key={q} data={points}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#00000012" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tickFormatter={moneyTick} tick={{ fontSize: 11 }} width={64} />
-                  <Tooltip formatter={(v: unknown, name: string) => [brl(Number(v)), name]} />
+                  <YAxis tickFormatter={hidden ? () => HIDDEN_MONEY : moneyTick} tick={{ fontSize: 11 }} width={64} />
+                  <Tooltip formatter={(v: unknown, name: string) => [hidden ? HIDDEN_MONEY : brl(Number(v)), name]} />
                   <Legend />
-                  <Bar dataKey="entrada" name="Entradas" fill="#16a34a" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="saida" name="Repasses pagos" fill="#101010" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="entrada" name="Entradas" fill="#16a34a" radius={[6, 6, 0, 0]} isAnimationActive animationDuration={700} animationEasing="ease-out" />
+                  <Bar dataKey="saida" name="Repasses pagos" fill="#101010" radius={[6, 6, 0, 0]} isAnimationActive animationDuration={700} animationEasing="ease-out" />
                 </BarChart>
               </ResponsiveContainer>
             </div>

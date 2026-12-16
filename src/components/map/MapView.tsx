@@ -229,9 +229,34 @@ export function MapView({
       : null;
     resizeObserver?.observe(containerRef.current);
     requestAnimationFrame(() => m.resize());
+    // Voltou do background (outro app/configurações de localização): no
+    // iOS o canvas WebGL volta em branco e o mapa não repinta sozinho.
+    // Resize + repaint na retomada, sem recarregar a página.
+    const repaint = () => {
+      requestAnimationFrame(() => { m.resize(); m.triggerRepaint(); });
+    };
+    window.addEventListener('go:resume', repaint);
+    // Contexto WebGL perdido (memória/GPU retomada pelo iOS): tenta
+    // restaurar; se não voltar em 2,5 s, recarrega uma vez buscando a
+    // versão atual (trava anti-loop) em vez de mapa branco para sempre.
+    const canvas = m.getCanvas();
+    let contextTimer: number | undefined;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextTimer = window.setTimeout(() => {
+        void import('@/lib/recovery').then((r) => r.autoReloadOnce());
+      }, 2500);
+    };
+    const onContextRestored = () => { window.clearTimeout(contextTimer); repaint(); };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
     const markersMap = markersRef.current;
     return () => {
       window.clearTimeout(failTimer);
+      window.clearTimeout(contextTimer);
+      window.removeEventListener('go:resume', repaint);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       resizeObserver?.disconnect();
       markersMap.forEach(({ marker, root }) => { marker.remove(); root.unmount(); });
       markersMap.clear();

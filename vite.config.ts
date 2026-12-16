@@ -50,11 +50,11 @@ export default defineConfig({
     target: 'es2020',
     rollupOptions: {
       output: {
+        // Só react fixo: motion/charts/pdf como manualChunks eram
+        // modulepreload na entrada (baixados em toda abertura, mesmo
+        // sem usar). Sem eles, o Rollup separa por rota sob demanda.
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
-          motion: ['framer-motion'],
-          charts: ['recharts'],
-          pdf: ['jspdf', 'jspdf-autotable'],
         },
       },
     },

@@ -9,7 +9,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { missingConfig } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Logo, Mascot } from './brand';
-import goSimbolo from '@/assets/go-simbolo.png';
+import goSimbolo from '@/assets/go-simbolo';
 import { Button, Spinner } from './ui';
 
 export function FullScreenLoader() {

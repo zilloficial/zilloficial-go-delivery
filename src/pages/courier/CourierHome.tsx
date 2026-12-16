@@ -211,6 +211,15 @@ export default function CourierHome() {
     return () => clearInterval(t);
   }, [profile, online, realtimeOk, loadOffers]);
 
+  // Voltou ao app: relê ofertas na hora (o polling pode ter dormido no
+  // background) sem esperar o próximo ciclo nem refresh manual.
+  useEffect(() => {
+    if (!profile || !online) return;
+    const onResume = () => loadOffers();
+    window.addEventListener('go:resume', onResume);
+    return () => window.removeEventListener('go:resume', onResume);
+  }, [profile, online, loadOffers]);
+
   // remove ofertas vencidas da tela
   useEffect(() => {
     if (!offers.length) return;
