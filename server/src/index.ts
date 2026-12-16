@@ -14,6 +14,7 @@ import { communityRoutes } from './routes/community';
 import { authRoutes } from './routes/auth';
 import { courierRoutes } from './routes/courier';
 import { deliveryRoutes } from './routes/deliveries';
+import { integrationRoutes } from './routes/integration';
 import { occurrenceRoutes } from './routes/occurrences';
 import { eventRoutes } from './routes/events';
 import { fileRoutes } from './routes/files';
@@ -55,7 +56,7 @@ async function main(): Promise<void> {
     } else if (origin && config.allowedOrigins.includes(origin)) {
       reply.header('Access-Control-Allow-Origin', origin);
     }
-    reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key, x-go-device');
+    reply.header('Access-Control-Allow-Headers', 'authorization, content-type, idempotency-key, x-go-device, x-go-api-key');
     reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     reply.header('Vary', 'Origin');
     if (req.method === 'OPTIONS') return reply.code(204).send();
@@ -89,6 +90,7 @@ async function main(): Promise<void> {
   monetizationRoutes(app);
   courierRoutes(app);
   deliveryRoutes(app);
+  integrationRoutes(app);
   occurrenceRoutes(app);
   webhookRoutes(app);
   fileRoutes(app);

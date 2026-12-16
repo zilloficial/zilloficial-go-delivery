@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, ChevronRight, Headset, MapPin, Star, Users } from 'lucide-react';
+import { Camera, ChevronRight, Headset, MapPin, PlugZap, Star, Users } from 'lucide-react';
 import { Avatar, BottomNav, merchantNav, Page } from '@/components/layout';
 import { CourierHero as GoHero } from '@/pages/courier/ui';
 import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
@@ -95,6 +95,16 @@ export default function MerchantProfile() {
               <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
             </span>
             {supportUnread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{supportUnread > 9 ? '9+' : supportUnread}</span>}
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+        </Card>
+        <Card className="p-2">
+          <Link to="/lojista/integracao" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><PlugZap className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Integração de pedidos</span>
+              <span className="block text-xs text-brand-muted">Seu sistema envia o pedido pronto — você só chama o entregador</span>
+            </span>
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
         </Card>

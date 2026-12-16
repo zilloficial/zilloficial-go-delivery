@@ -29,6 +29,7 @@ const MerchantCouriers = lazyRetry(() => import('@/pages/merchant/MerchantCourie
 const DeliveryTracking = lazyRetry(() => import('@/pages/merchant/DeliveryTracking'));
 const MerchantFinance = lazyRetry(() => import('@/pages/merchant/MerchantFinance'));
 const MerchantProfile = lazyRetry(() => import('@/pages/merchant/MerchantProfile'));
+const MerchantIntegration = lazyRetry(() => import('@/pages/merchant/MerchantIntegration'));
 const CourierSignup = lazyRetry(() => import('@/pages/courier/CourierSignup'));
 const CourierOnboarding = lazyRetry(() => import('@/pages/courier/CourierOnboarding'));
 const CourierHome = lazyRetry(() => import('@/pages/courier/CourierHome'));
@@ -107,6 +108,7 @@ function AppRoutes() {
           <Route path="/lojista/entregas/:id" element={<DeliveryTracking />} />
           <Route path="/lojista/financeiro" element={<MerchantFinance />} />
           <Route path="/lojista/perfil" element={<MerchantProfile />} />
+          <Route path="/lojista/integracao" element={<MerchantIntegration />} />
           <Route path="/lojista/notificacoes" element={<Notifications />} />
           <Route path="/lojista/ocorrencias" element={<Occurrences role="merchant" />} />
           <Route path="/lojista/suporte" element={<SupportChat />} />

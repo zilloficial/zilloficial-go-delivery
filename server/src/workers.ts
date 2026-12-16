@@ -2,6 +2,7 @@ import { query, tx } from './db';
 import { closeDueCycles } from './payouts';
 import { processRefunds } from './refunds';
 import { runAutoRenewals, sweepSubscriptionNotifications } from './subscription';
+import { processIntegrationWebhooks } from './routes/integration';
 
 /**
  * Workers internos (substituem pg_cron + Edge Function cron-jobs):
@@ -60,6 +61,10 @@ export function startWorkers(log: (msg: string) => void): void {
   job('subscriptions', 10 * 60_000, async () => {
     await tx(null, (db) => sweepSubscriptionNotifications(db));
     await runAutoRenewals(log);
+  });
+  // Webhook de status para o sistema de pedidos do lojista (assinado, retry).
+  job('integration_webhooks', 60_000, async () => {
+    await processIntegrationWebhooks();
   });
   log('workers internos ativos (dispatch 2s, limpeza 10min, estornos 5min, fechamento de repasse 1h, assinaturas 10min)');
 }
