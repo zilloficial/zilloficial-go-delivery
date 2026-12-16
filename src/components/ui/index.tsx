@@ -1,6 +1,6 @@
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -99,24 +99,47 @@ export function Stat({ label, value, icon }: { label: string; value: ReactNode; 
 
 // ---------------- Bottom sheet
 export function Sheet({ open, onClose, title, children, full }: { open: boolean; onClose: () => void; title?: string; children: ReactNode; full?: boolean }) {
+  const dragControls = useDragControls();
+  // Trava a rolagem da página atrás enquanto o modal está aberto: o gesto
+  // rola só o conteúdo do modal (overscroll contido), sem arrastar o fundo
+  // nem fazer a barra do navegador aparecer/sumir e redimensionar o modal.
+  useEffect(() => {
+    if (!open) return;
+    const prevHtml = document.documentElement.style.overflow;
+    const prevBody = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.documentElement.style.overflow = prevHtml;
+      document.body.style.overflow = prevBody;
+    };
+  }, [open ]);
   return (
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="fixed inset-0 z-40 bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div className="fixed inset-0 z-40 touch-none overscroll-none bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
           <motion.div
             role="dialog" aria-modal="true"
-            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-[2rem] bg-white shadow-2xl md:max-w-3xl md:rounded-[2rem] md:bottom-4 lg:max-w-4xl', full ? 'h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)] md:h-[92dvh]' : 'max-h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)] md:max-h-[90dvh]')}
+            // svh (não dvh): altura estável — dvh muda quando a barra do
+            // navegador recolhe/aparece durante a rolagem e fazia o modal
+            // (e o mapa dentro dele) encolher e crescer ao rolar.
+            className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-xl flex-col rounded-t-[2rem] bg-white shadow-2xl md:max-w-3xl md:rounded-[2rem] md:bottom-4 lg:max-w-4xl', full ? 'h-[calc(100svh-env(safe-area-inset-top,0px)-0.75rem)] md:h-[92svh]' : 'max-h-[calc(100svh-env(safe-area-inset-top,0px)-0.75rem)] md:max-h-[90svh]')}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-            drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.4 }}
+            // Arrastar para fechar só pela alça/cabeçalho: gesto no conteúdo
+            // rola o modal (e no mapa, move o mapa), nunca arrasta a folha.
+            drag="y" dragListener={false} dragControls={dragControls}
+            dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.4 }}
             onDragEnd={(_, i) => { if (i.offset.y > 140) onClose(); }}
           >
-            <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-black/10" />
-            <div className="flex items-center justify-between px-5 pb-2 pt-3">
-              <h3 className="text-lg font-bold">{title}</h3>
-              <button onClick={onClose} className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" aria-label="Fechar"><X className="h-5 w-5" /></button>
+            <div className="shrink-0 touch-none" onPointerDown={(e) => dragControls.start(e)}>
+              <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-black/10" />
+              <div className="flex items-center justify-between px-5 pb-2 pt-3">
+                <h3 className="text-lg font-bold">{title}</h3>
+                <button onClick={onClose} onPointerDown={(e) => e.stopPropagation()} className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" aria-label="Fechar"><X className="h-5 w-5" /></button>
+              </div>
             </div>
-            <div className="flex-1 overflow-y-auto px-5 safe-bottom [--safe-bottom-pad:1.5rem] md:px-8">{children}</div>
+            <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 safe-bottom [--safe-bottom-pad:1.5rem] [-webkit-overflow-scrolling:touch] md:px-8">{children}</div>
           </motion.div>
         </>
       )}

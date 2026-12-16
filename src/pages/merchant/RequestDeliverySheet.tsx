@@ -243,7 +243,9 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                   <p className="text-xs text-white/60">Toque para marcar 01, 02, 03… · arraste para mover</p>
                 </div>
                 <div className="relative">
-                  <MapView center={pickupPoint} zoom={14} className="h-[46dvh] min-h-[320px] md:h-[52dvh] lg:h-[56dvh]" padding={50}
+                  {/* Altura fixa em px (não dvh): rolar o modal não encolhe nem
+                      estica o mapa quando a barra do navegador recolhe. */}
+                  <MapView center={pickupPoint} zoom={14} className="h-[340px] shrink-0 touch-none sm:h-[380px] md:h-[440px] lg:h-[480px]" padding={50}
                     onMapClick={addStopAt} onRouteInfo={setRouteInfo}
                     routePoints={stopPoints.length ? [pickupPoint, ...stopPoints] : undefined}
                     markers={[
@@ -360,7 +362,7 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
               {quoting && <div className="grid h-64 place-items-center"><div className="text-center"><Spinner className="mx-auto" /><p className="mt-2 text-sm text-brand-muted">Calculando a rota real…</p></div></div>}
               {quote && (
                 <>
-                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!, ...extraStops.map((x) => x.point!)]} className="h-[38dvh] min-h-[260px] rounded-3xl md:h-[44dvh]" padding={40}
+                  <MapView center={pickupPoint} polyline={quote.route_polyline} routePoints={[pickupPoint, destPoint!, ...extraStops.map((x) => x.point!)]} className="h-[300px] shrink-0 touch-none rounded-3xl md:h-[380px]" padding={40}
                     markers={[{ id: 'a', kind: 'store', position: pickupPoint }, { id: 'b', kind: 'dest', label: '01', position: destPoint! }, ...extraStops.map((x, i) => ({ id: `s${i}`, kind: 'dest' as const, label: String(i + 2).padStart(2, '0'), position: x.point! }))]} />
                   <div className="card space-y-3 p-4 text-sm">
                     <div><p className="text-xs text-brand-muted">Coleta</p><p className="font-medium">{pickupAddr}</p></div>
