@@ -1,5 +1,5 @@
 import { loadUser } from '../auth';
-import { pool } from '../db';
+import { one, pool, tx } from '../db';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth';
 import { addSubscriber } from '../events';
@@ -22,7 +22,12 @@ export function eventRoutes(app: FastifyInstance): void {
       'X-Accel-Buffering': 'no',
     });
     reply.raw.write(': conectado\n\n');
-    const remove = addSubscriber(req.user!.id, reply);
+    // Plantonista recebe ping do chat de suporte (só ids; texto é pela API).
+    const isSupport = req.user!.role === 'admin' && !!(await tx(req.user!.id, (db) =>
+      one(db, `select 1 from public.admin_members
+                where user_id = $1 and active
+                  and (is_superadmin or 'support' = any(permissions))`, [req.user!.id])));
+    const remove = addSubscriber(req.user!.id, reply, isSupport);
     const heartbeat = setInterval(async () => {
       try {
         if (!await loadUser(pool,req.user!.id)) { reply.raw.end(); return; }

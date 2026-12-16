@@ -38,6 +38,10 @@ const CourierEarnings = lazyRetry(() => import('@/pages/courier/CourierEarnings'
 const CourierProfile = lazyRetry(() => import('@/pages/courier/CourierProfile'));
 const CourierSubscription = lazyRetry(() => import('@/pages/courier/CourierSubscription'));
 const Notifications = lazyRetry(() => import('@/pages/shared/Notifications'));
+const Occurrences = lazyRetry(() => import('@/pages/shared/Occurrences'));
+const SupportChat = lazyRetry(() => import('@/pages/shared/SupportChat'));
+const Community = lazyRetry(() => import('@/pages/shared/Community'));
+const AdminCommunity = lazyRetry(() => import('@/pages/admin/AdminCommunity'));
 const AdminLayout = lazyRetry(() => import('@/pages/admin/AdminLayout'));
 const AdminDashboard = lazyRetry(() => import('@/pages/admin/AdminDashboard'));
 const AdminFirstAccess = lazyRetry(() => import('@/pages/admin/AdminAccess').then((m) => ({ default: m.AdminFirstAccess })));
@@ -47,6 +51,7 @@ const AdminMerchants = lazyRetry(() => import('@/pages/admin/AdminPeople').then(
 const AdminDeliveries = lazyRetry(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminDeliveries })));
 const AdminFinance = lazyRetry(() => import('@/pages/admin/AdminOps').then((m) => ({ default: m.AdminFinance })));
 const AdminBroadcast = lazyRetry(() => import('@/pages/admin/AdminBroadcast').then((m) => ({ default: m.AdminBroadcast })));
+const AdminSupport = lazyRetry(() => import('@/pages/admin/AdminSupport').then((m) => ({ default: m.AdminSupport })));
 const AdminRelease = lazyRetry(() => import('@/pages/admin/AdminRelease').then((m) => ({ default: m.AdminRelease })));
 const AdminPricing = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminPricing })));
 const AdminSettings = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) => ({ default: m.AdminSettings })));
@@ -103,6 +108,9 @@ function AppRoutes() {
           <Route path="/lojista/financeiro" element={<MerchantFinance />} />
           <Route path="/lojista/perfil" element={<MerchantProfile />} />
           <Route path="/lojista/notificacoes" element={<Notifications />} />
+          <Route path="/lojista/ocorrencias" element={<Occurrences role="merchant" />} />
+          <Route path="/lojista/suporte" element={<SupportChat />} />
+          <Route path="/lojista/comunidade" element={<Community role="merchant" />} />
           </Route>
         </Route>
 
@@ -115,6 +123,9 @@ function AppRoutes() {
           <Route path="/entregador/perfil" element={<CourierProfile />} />
           <Route path="/entregador/assinatura" element={<CourierSubscription />} />
           <Route path="/entregador/notificacoes" element={<Notifications />} />
+          <Route path="/entregador/ocorrencias" element={<Occurrences role="courier" />} />
+          <Route path="/entregador/suporte" element={<SupportChat />} />
+          <Route path="/entregador/comunidade" element={<Community role="courier" />} />
         </Route>
         <Route path="/admin/primeiro-acesso" element={<AdminFirstAccess />} />
         <Route path="/admin/convite/:token" element={<AdminAcceptInvite />} />
@@ -124,8 +135,11 @@ function AppRoutes() {
             <Route path="/admin/motoboys" element={<RequirePerm perm="couriers"><AdminCouriers /></RequirePerm>} />
             <Route path="/admin/lojistas" element={<RequirePerm perm="merchants"><AdminMerchants /></RequirePerm>} />
             <Route path="/admin/entregas" element={<RequirePerm perm="deliveries"><AdminDeliveries /></RequirePerm>} />
+            <Route path="/admin/ocorrencias" element={<RequirePerm perm="deliveries"><Occurrences role="admin" /></RequirePerm>} />
             <Route path="/admin/financeiro" element={<RequirePerm perm="finance"><AdminFinance /></RequirePerm>} />
             <Route path="/admin/avisos" element={<RequirePerm perm="broadcast"><AdminBroadcast /></RequirePerm>} />
+            <Route path="/admin/suporte" element={<RequirePerm perm="support"><AdminSupport /></RequirePerm>} />
+            <Route path="/admin/comunidade" element={<RequirePerm perm="broadcast"><AdminCommunity /></RequirePerm>} />
             <Route path="/admin/tarifas" element={<RequirePerm perm="pricing"><AdminPricing /></RequirePerm>} />
             <Route path="/admin/configuracoes" element={<RequirePerm perm="settings"><AdminSettings /></RequirePerm>} />
             <Route path="/admin/equipe" element={<RequirePerm perm="team"><AdminTeam /></RequirePerm>} />

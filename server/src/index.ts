@@ -10,15 +10,18 @@ import { vapidPublicKey } from './push';
 import { accountRoutes } from './routes/account';
 import { adminRoutes } from './routes/admin';
 import { callSoundRoutes } from './routes/callSound';
+import { communityRoutes } from './routes/community';
 import { authRoutes } from './routes/auth';
 import { courierRoutes } from './routes/courier';
 import { deliveryRoutes } from './routes/deliveries';
+import { occurrenceRoutes } from './routes/occurrences';
 import { eventRoutes } from './routes/events';
 import { fileRoutes } from './routes/files';
 import { merchantRoutes } from './routes/merchant';
 import { monetizationRoutes } from './routes/monetization';
 import { publicRoutes } from './routes/public';
 import { releaseRoutes } from './routes/releases';
+import { supportRoutes } from './routes/support';
 import { webhookRoutes } from './routes/webhooks';
 import { startWorkers } from './workers';
 
@@ -85,12 +88,15 @@ async function main(): Promise<void> {
   monetizationRoutes(app);
   courierRoutes(app);
   deliveryRoutes(app);
+  occurrenceRoutes(app);
   webhookRoutes(app);
   fileRoutes(app);
   eventRoutes(app);
   adminRoutes(app);
   callSoundRoutes(app);
+  communityRoutes(app);
   releaseRoutes(app);
+  supportRoutes(app);
 
   fs.mkdirSync(config.uploadDir, { recursive: true });
   await runMigrations((m) => app.log.info(m));

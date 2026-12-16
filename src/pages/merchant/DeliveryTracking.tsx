@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/errors';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, dateTime, km, maskPhone, minutes, STATUS_LABEL, time } from '@/lib/format';
 import { haversine, whatsappLink, type LatLng } from '@/lib/geo';
+import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 
 interface Delivery {
   id: string; code: string; status: string; courier_id: string | null; created_at: string; pickup_name: string; pickup_address: string;
@@ -234,7 +235,24 @@ export default function DeliveryTracking() {
             <Button block className="mt-4" loading={busy} onClick={() => act('confirm-return')}>Confirmar que recebi o pedido de volta</Button>
           </Card>
         )}
+        {d.status === 'returned' && (
+          <Card className="mt-4">
+            <p className="font-semibold">Pedido devolvido à loja.</p>
+            <p className="text-sm text-brand-muted">A corrida foi cobrada normalmente e o entregador recebeu pelo percurso. Se algo estiver errado, conteste — vai direto ao suporte GO, sem estorno automático.</p>
+            <Button variant="outline" block className="mt-4" loading={busy} onClick={async () => {
+              setBusy(true); setMsg(null);
+              try {
+                await apiPost('/occurrences', { delivery_id: d.id, reason: 'return_contested', description: 'Lojista contestou a devolução desta corrida.' });
+                setMsg('Contestação enviada ao suporte GO. Veja em Ocorrências.');
+              } catch (e) { setMsg(errorMessage(e)); }
+              setBusy(false);
+            }}>Contestar devolução</Button>
+          </Card>
+        )}
         {d.status === 'cancelled' && <div className="mt-4"><Alert tone="gray">Cancelada: {d.cancel_reason}</Alert></div>}
+        {['delivered', 'returned'].includes(d.status) && (
+          <DeliveryRatingCard deliveryId={d.id} targetLabel="o motoboy" />
+        )}
         {proofUrl && <Card className="mt-4"><p className="mb-2 text-sm font-semibold">Comprovante da entrega</p><img src={proofUrl} alt="Comprovante" className="w-full rounded-2xl" /></Card>}
 
         {stops.length > 1 && (

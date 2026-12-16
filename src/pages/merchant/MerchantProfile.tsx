@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, MapPin } from 'lucide-react';
+import { Camera, ChevronRight, Headset, MapPin, Star, Users } from 'lucide-react';
 import { Avatar, BottomNav, merchantNav, Page } from '@/components/layout';
 import { CourierHero as GoHero } from '@/pages/courier/ui';
 import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
@@ -12,6 +12,8 @@ import { publicUrl, uploadFile } from '@/lib/storage';
 import { isValidPhone, maskCEP, maskPhone, onlyDigits } from '@/lib/format';
 import type { LatLng } from '@/lib/geo';
 import { AccountSettings } from '../shared/AccountSettings';
+import { Link } from 'react-router-dom';
+import { useSupportUnread } from '@/hooks/useSupportUnread';
 
 export default function MerchantProfile() {
   const { profile, refreshProfile } = useAuth();
@@ -20,6 +22,7 @@ export default function MerchantProfile() {
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [addrOpen, setAddrOpen] = useState(false);
+  const supportUnread = useSupportUnread();
 
   useEffect(() => {
     if (merchant && profile) setForm({ trade_name: merchant.trade_name, business_phone: maskPhone(merchant.business_phone ?? ''), full_name: profile.full_name, phone: maskPhone(profile.phone ?? '') });
@@ -82,6 +85,36 @@ export default function MerchantProfile() {
             </div>
           </div>
           <Button variant="outline" block className="mt-3" onClick={() => setAddrOpen(true)}>{address ? 'Alterar endereço' : 'Cadastrar endereço'}</Button>
+        </Card>
+
+        <Card className="p-2">
+          <Link to="/lojista/suporte" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Headset className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Suporte GO</span>
+              <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
+            </span>
+            {supportUnread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{supportUnread > 9 ? '9+' : supportUnread}</span>}
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+        </Card>
+        <Card className="divide-y divide-black/5 p-2">
+          <Link to="/lojista/comunidade" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Users className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Comunidade</span>
+              <span className="block text-xs text-brand-muted">Ideias e sugestões — só lojistas</span>
+            </span>
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <Link to="/lojista/comunidade#avaliar-app" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Star className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Avaliar o GO Delivery</span>
+              <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GO</span>
+            </span>
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
         </Card>
 
         <AccountSettings />

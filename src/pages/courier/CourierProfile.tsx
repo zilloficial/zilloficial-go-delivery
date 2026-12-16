@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Bell, Bike, ChevronRight, Crown, FileCheck2, KeyRound } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Bell, Bike, ChevronRight, Crown, FileCheck2, KeyRound, Headset, Star, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Avatar, BottomNav, courierAction, courierNav, Page } from '@/components/layout';
 import { Mascot } from '@/components/brand';
 import { useNotifications } from '@/hooks/useNotifications';
+import { useSupportUnread } from '@/hooks/useSupportUnread';
 import { CourierHero } from './ui';
 import { Alert, Button, Card, Field, Input, Textarea } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
@@ -18,6 +19,7 @@ export default function CourierProfile() {
   const { profile, refreshProfile } = useAuth();
   const { courier, vehicle, reload } = useCourier();
   const { unread } = useNotifications();
+  const supportUnread = useSupportUnread();
   const avatar = useSignedUrl('avatars', profile?.avatar_path);
   const [phone, setPhone] = useState('');
   const [pixRequest, setPixRequest] = useState('');
@@ -57,6 +59,39 @@ export default function CourierProfile() {
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Bell className="h-5 w-5" /></span>
             <span className="flex-1 font-semibold">Notificações</span>
             {unread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{unread > 9 ? '9+' : unread}</span>}
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <Link to="/entregador/ocorrencias" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><AlertTriangle className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Minhas ocorrências</span>
+              <span className="block text-xs text-brand-muted">Chamados enviados ao lojista e respostas</span>
+            </span>
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <Link to="/entregador/suporte" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Headset className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Suporte GO</span>
+              <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
+            </span>
+            {supportUnread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{supportUnread > 9 ? '9+' : supportUnread}</span>}
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <Link to="/entregador/comunidade" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Users className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Comunidade</span>
+              <span className="block text-xs text-brand-muted">Ideias e sugestões — só motoboys</span>
+            </span>
+            <ChevronRight className="h-5 w-5 text-brand-muted" />
+          </Link>
+          <Link to="/entregador/comunidade#avaliar-app" className="flex items-center gap-3 p-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Star className="h-5 w-5" /></span>
+            <span className="flex-1">
+              <span className="block font-semibold">Avaliar o GO Delivery</span>
+              <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GO</span>
+            </span>
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
           <Link to="/entregador/assinatura" className="flex items-center gap-3 p-3">

@@ -26,8 +26,8 @@ import { BROADCAST_TEMPLATES, isInternalAppLink, pixStatus, templateAudienceErro
  *    superadmin copia e envia; a pessoa define a própria senha ao abrir.
  */
 type Perm = 'dashboard' | 'couriers' | 'merchants' | 'deliveries' | 'finance' | 'pricing'
-  | 'broadcast' | 'settings' | 'audit' | 'team' | 'releases';
-const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'broadcast', 'settings', 'audit', 'team', 'releases'] as const;
+  | 'broadcast' | 'settings' | 'audit' | 'team' | 'releases' | 'support';
+const PERMS = ['dashboard', 'couriers', 'merchants', 'deliveries', 'finance', 'pricing', 'broadcast', 'settings', 'audit', 'team', 'releases', 'support'] as const;
 
 function adminTx<T>(req: FastifyRequest, perm: Perm | null, fn: (db: PoolClient) => Promise<T>): Promise<T> {
   return tx(req.user!.id, async (db) => {
@@ -1107,6 +1107,11 @@ export function adminRoutes(app: FastifyInstance): void {
       permissions: z.array(z.enum(PERMS)).max(PERMS.length), is_superadmin: z.boolean().optional(),
     }), req);
     const token = newToken();
+    // Plantonista de suporte é cadastro do super admin (dono, 2026-12-16).
+    if (b.permissions.includes('support')) {
+      const ok = await adminTx(req, 'team', (db) => one(db, 'select 1 where public.is_superadmin()'));
+      if (!ok) throw new ApiError(403, 'forbidden_permission', 'Somente o Super Admin cadastra o plantão de suporte.');
+    }
     const row = await adminTx(req, null, (db) => one<{ id: string }>(db, 'select public.admin_create_invite($1, $2, $3, $4, $5) as id',
       [b.email.trim().toLowerCase(), b.full_name, b.permissions, !!b.is_superadmin, sha256Hex(token)]));
     return reply.code(201).send({ id: row?.id, link: inviteLink(token), token, expires_in_days: 7 });
@@ -1120,7 +1125,7 @@ export function adminRoutes(app: FastifyInstance): void {
         `select is_superadmin, permissions from public.admin_invites
           where id = $1 and accepted_at is null`, [id]);
       if (!inv) throw new ApiError(404, 'invite_not_found', 'Convite não encontrado.');
-      if ((inv.is_superadmin || inv.permissions.includes('team'))
+      if ((inv.is_superadmin || inv.permissions.includes('team') || inv.permissions.includes('support'))
           && !await one(db, 'select 1 where public.is_superadmin()')) {
         throw new ApiError(403, 'forbidden_permission', 'Somente o Super Admin gerencia este convite.');
       }

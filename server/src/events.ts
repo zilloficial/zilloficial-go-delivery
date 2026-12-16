@@ -27,6 +27,8 @@ interface NotifyPayload {
 interface Subscriber {
   userId: string;
   reply: FastifyReply;
+  /** Plantão de suporte: recebe ping de mensagem nova (payload sem texto). */
+  isSupport?: boolean;
 }
 
 const subscribers = new Set<Subscriber>();
@@ -39,6 +41,7 @@ function eventName(p: NotifyPayload): string | null {
     case 'delivery_locations': return 'delivery.location.updated';
     case 'payments': return 'payment.updated';
     case 'wallets': return 'wallet.updated';
+    case 'support_messages': return 'support.message';
     default: return null;
   }
 }
@@ -65,11 +68,14 @@ function dispatch(p: NotifyPayload): void {
   const name = eventName(p);
   if (!name) return;
   const to = eventRecipients(p);
+  // Chat de suporte: dono da conversa + plantão (quem tem a permissão).
+  // O payload não leva o texto; a leitura é pela API, que confere acesso.
+  if (p.table === 'support_messages' && p.user_id) to.add(p.user_id);
   const data = JSON.stringify({
     id: p.id, delivery_id: p.delivery_id, status: p.status, type: p.type,
   });
   for (const sub of subscribers) {
-    if (!to.has(sub.userId)) continue;
+    if (!to.has(sub.userId) && !(p.table === 'support_messages' && sub.isSupport)) continue;
     try {
       sub.reply.raw.write(`event: ${name}\ndata: ${data}\n\n`);
     } catch {
@@ -82,8 +88,8 @@ function dispatch(p: NotifyPayload): void {
   }
 }
 
-export function addSubscriber(userId: string, reply: FastifyReply): () => void {
-  const sub: Subscriber = { userId, reply };
+export function addSubscriber(userId: string, reply: FastifyReply, isSupport = false): () => void {
+  const sub: Subscriber = { userId, reply, isSupport };
   subscribers.add(sub);
   return () => subscribers.delete(sub);
 }

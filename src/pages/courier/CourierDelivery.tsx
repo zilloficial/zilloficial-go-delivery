@@ -14,6 +14,7 @@ import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
 import { RouteTimeline } from './ui';
+import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 import { cn } from '@/lib/cn';
 import { whatsappLink, type LatLng } from '@/lib/geo';
 
@@ -89,7 +90,7 @@ export default function CourierDelivery() {
   if (d.status === 'delivered' || d.status === 'returned') {
     const took = d.assigned_at && d.delivered_at ? (new Date(d.delivered_at).getTime() - new Date(d.assigned_at).getTime()) / 1000 : 0;
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-brand-black px-6 text-center text-white">
+      <div className="flex min-h-dvh flex-col items-center justify-center overflow-y-auto bg-brand-black px-6 py-10 text-center text-white">
         <motion.div initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', damping: 10 }} className="relative">
           <Mascot art="comemoracao" className="h-64" />
           <span className="absolute -right-2 top-6 grid h-14 w-14 place-items-center rounded-full bg-emerald-500 text-white shadow-lift">
@@ -104,7 +105,8 @@ export default function CourierDelivery() {
           <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Tempo</p><p className="font-bold">{minutes(took)}</p></div>
           <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Hoje</p><p className="font-bold">{brl(stats?.earnings_cents)}</p></div>
         </div>
-        <Button size="lg" className="mt-10 w-full max-w-sm" onClick={() => nav('/entregador', { replace: true })}>Buscar próxima entrega</Button>
+        <DeliveryRatingCard deliveryId={d.id} targetLabel="o lojista" dark />
+        <Button size="lg" className="mt-6 w-full max-w-sm" onClick={() => nav('/entregador', { replace: true })}>Buscar próxima entrega</Button>
       </div>
     );
   }
@@ -195,7 +197,13 @@ export default function CourierDelivery() {
             {d.pickup_phone && <ContactButtons phone={d.pickup_phone} label="Falar com lojista" />}
             {d.status === 'courier_assigned'
               ? <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('arrived_pickup')}>Cheguei à coleta</Button>
-              : <Alert tone="gray">Ao entregar o pedido de volta, o lojista confirma o recebimento no app dele.</Alert>}
+              : (<>
+                  <Alert tone="gray">Devolva o pedido na loja. A corrida é cobrada do lojista e você recebe o valor igual.</Alert>
+                  <Button size="lg" block className="mt-4" loading={busy}
+                    onClick={() => run(async () => { await apiPost(`/deliveries/${d.id}/confirm-return-courier`); })}>
+                    Devolvi na loja — confirmar
+                  </Button>
+                </>)}
           </>
         )}
 
@@ -260,10 +268,10 @@ export default function CourierDelivery() {
       <IncidentSheet open={incidentOpen} onClose={() => setIncidentOpen(false)} status={d.status}
         onSubmit={(type, notes) => run(async () => {
           if (type === 'release') await apiPost(`/deliveries/${d.id}/release`, { reason: notes || 'Desistência do entregador' });
-          else await apiPost(`/deliveries/${d.id}/incident`, { type, notes });
+          else await apiPost('/occurrences', { delivery_id: d.id, reason: type, description: notes || undefined });
           setIncidentOpen(false);
           if (type === 'release' || (type === 'vehicle_problem' && ['courier_assigned', 'arrived_pickup'].includes(d.status))) nav('/entregador', { replace: true });
-        }, 'Ocorrência registrada.')} busy={busy} />
+        }, 'Ocorrência enviada direto ao lojista.') } busy={busy} />
     </div>
   );
 }
@@ -294,7 +302,7 @@ function IncidentSheet({ open, onClose, status, onSubmit, busy }: { open: boolea
   const beforePickup = ['courier_assigned', 'arrived_pickup'].includes(status);
   const options = beforePickup
     ? [{ v: 'release', l: 'Não consigo fazer esta entrega', icon: <Undo2 className="h-4 w-4" /> }, { v: 'vehicle_problem', l: 'Problema com a moto' }, { v: 'location_failure', l: 'Falha de GPS / localização' }, { v: 'other', l: 'Outra ocorrência' }]
-    : [{ v: 'recipient_absent', l: 'Destinatário ausente (devolver)' }, { v: 'wrong_address', l: 'Endereço incorreto (devolver)' }, { v: 'vehicle_problem', l: 'Problema com a moto' }, { v: 'location_failure', l: 'Falha de GPS / localização' }, { v: 'other', l: 'Outra ocorrência' }];
+    : [{ v: 'recipient_absent', l: 'Cliente não atendeu (devolver à loja)' }, { v: 'wrong_address', l: 'Endereço errado (devolver à loja)' }, { v: 'recipient_refused', l: 'Cliente recusou (devolver à loja)' }, { v: 'product_problem', l: 'Produto com problema (devolver à loja)' }, { v: 'vehicle_problem', l: 'Problema com a moto' }, { v: 'location_failure', l: 'Falha de GPS / localização' }, { v: 'other', l: 'Outra ocorrência' }];
   const [type, setType] = useState(options[0].v);
   const [notes, setNotes] = useState('');
   useEffect(() => { setType(options[0].v); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps

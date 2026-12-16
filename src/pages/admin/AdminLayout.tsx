@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, Layers, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy } from 'lucide-react';
+  AlertTriangle, Bike, Gauge, PanelLeftClose, SlidersHorizontal, PanelLeftOpen, Coins, History, Layers, LogOut, Megaphone, Package, Receipt, Rocket, Settings2, Store, Users, Wallet, Trophy, Headset, MessagesSquare } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import goSimbolo from '@/assets/go-simbolo';
 import { FullScreenLoader, UpdateBadge } from '@/components/layout';
@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { useAdmin, type AdminPerm } from '@/hooks/useAdmin';
 import { cn } from '@/lib/cn';
-import { apiGet } from '@/lib/api';
+import { apiGet, subscribeEvents } from '@/lib/api';
 import { APP_VERSION, BUILD_ID } from '@/lib/version';
 
 const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
@@ -17,8 +17,11 @@ const NAV: { to: string; label: string; perm: AdminPerm; icon: ReactNode }[] = [
   { to: '/admin/motoboys', label: 'Motoboys', perm: 'couriers', icon: <Bike className="h-4 w-4" /> },
   { to: '/admin/lojistas', label: 'Lojistas', perm: 'merchants', icon: <Store className="h-4 w-4" /> },
   { to: '/admin/entregas', label: 'Entregas', perm: 'deliveries', icon: <Package className="h-4 w-4" /> },
+  { to: '/admin/ocorrencias', label: 'Ocorrências', perm: 'deliveries', icon: <AlertTriangle className="h-4 w-4" /> },
   { to: '/admin/financeiro', label: 'Financeiro', perm: 'finance', icon: <Wallet className="h-4 w-4" /> },
   { to: '/admin/avisos', label: 'Avisos', perm: 'broadcast', icon: <Megaphone className="h-4 w-4" /> },
+  { to: '/admin/suporte', label: 'Suporte', perm: 'support', icon: <Headset className="h-4 w-4" /> },
+  { to: '/admin/comunidade', label: 'Comunidade e avaliações', perm: 'broadcast', icon: <MessagesSquare className="h-4 w-4" /> },
   { to: '/admin/tarifas', label: 'Tarifas e regras', perm: 'pricing', icon: <Receipt className="h-4 w-4" /> },
   { to: '/admin/equipe', label: 'Equipe', perm: 'team', icon: <Users className="h-4 w-4" /> },
   { to: '/admin/configuracoes', label: 'Configurações', perm: 'settings', icon: <Settings2 className="h-4 w-4" /> },
@@ -64,6 +67,24 @@ export default function AdminLayout() {
     document.addEventListener('visibilitychange', onVisible);
     return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, [isSuperadmin]);
+  // Badge do Suporte: conversas aguardando + mensagens não lidas do plantão.
+  const [supportBadge, setSupportBadge] = useState(0);
+  const canSupport = can('support');
+  useEffect(() => {
+    if (!canSupport) { setSupportBadge(0); return; }
+    let alive = true;
+    const load = () => {
+      apiGet<{ counts: { waiting: number; unread: number } | null }>('/admin/support/conversations?status=waiting')
+        .then((r) => { if (alive) setSupportBadge((r.counts?.waiting ?? 0) + (r.counts?.unread ?? 0)); })
+        .catch(() => undefined);
+    };
+    load();
+    const off = subscribeEvents((event) => {
+      if (event.type === 'support.message') load();
+    });
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; off(); clearInterval(t); };
+  }, [canSupport]);
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\)\s*/, '');
     document.title = pendingUpdates > 0 ? `(${pendingUpdates}) ${base}` : base;
@@ -94,6 +115,9 @@ export default function AdminLayout() {
       {n.icon}{collapsed ? <span className="sr-only">{n.label}</span> : n.label}
       {n.to === '/admin/versao' && (
         <UpdateBadge count={pendingUpdates} className={collapsed ? 'absolute -right-1 -top-1' : 'ml-auto'} />
+      )}
+      {n.to === '/admin/suporte' && (
+        <UpdateBadge count={supportBadge} className={collapsed ? 'absolute -right-1 -top-1' : 'ml-auto'} />
       )}
     </NavLink>
     );

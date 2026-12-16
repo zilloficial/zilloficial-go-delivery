@@ -2,7 +2,7 @@ import { useFeatureReleased, usePendingUpdateCount } from '@/hooks/useAppVersion
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Check, Download, Home, LogOut, MoreVertical, Package, PanelLeftClose, PanelLeftOpen, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Bell, Check, Download, Home, LogOut, MoreVertical, Package, PanelLeftClose, PanelLeftOpen, Plus, Share, SquarePlus, User, Users, Wallet, WifiOff, X, Headset } from 'lucide-react';
 import { homeFor, useAuth, type Role } from '@/context/AuthProvider';
 import { useOnline } from '@/hooks/useOnline';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -291,7 +291,9 @@ export function MerchantShell() {
     ...merchantNav.slice(0, 1),
     { to: '/lojista/entregadores', label: 'Entregadores', icon: <Users className="h-5 w-5" /> },
     ...merchantNav.slice(1),
+    { to: '/lojista/ocorrencias', label: 'Ocorrências', icon: <AlertTriangle className="h-5 w-5" /> },
     { to: '/lojista/notificacoes', label: 'Notificações', icon: <Bell className="h-5 w-5" /> },
+    { to: '/lojista/suporte', label: 'Suporte GO', icon: <Headset className="h-5 w-5" /> },
   ];
   const toggle = (
     <button type="button" onClick={() => setCollapsed((v) => !v)}

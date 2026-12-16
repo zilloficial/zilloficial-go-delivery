@@ -80,6 +80,12 @@ async function ensureConfigured(): Promise<boolean> {
  *  Espelhado no front em notificationLink (src/lib/notificationLink.ts). */
 export function pushUrl(type: string, role: string | null, data: unknown): string {
   const deliveryId = (data as { delivery_id?: string } | null)?.delivery_id;
+  if (type === 'occurrence') {
+    const oid = (data as { occurrence_id?: string } | null)?.occurrence_id;
+    const base = role === 'courier' ? '/entregador/ocorrencias'
+      : role === 'merchant' ? '/lojista/ocorrencias' : '/admin/ocorrencias';
+    return oid ? `${base}?ocorrencia=${oid}` : base;
+  }
   if (type === 'new_offer') return '/entregador/entregas?aba=pendentes';
   if (type.startsWith('delivery_')) {
     if (!deliveryId) return role === 'courier' ? '/entregador/entregas' : '/lojista/entregas';
@@ -89,6 +95,11 @@ export function pushUrl(type: string, role: string | null, data: unknown): strin
   if (type.startsWith('subscription_')) return '/entregador/assinatura';
   if (type === 'payout_done' || type === 'payout_closed' || type === 'challenge_completed') {
     return '/entregador/ganhos';
+  }
+  if (type === 'support_message') {
+    if (role === 'courier') return '/entregador/suporte';
+    if (role === 'merchant') return '/lojista/suporte';
+    return '/admin/suporte';
   }
   if (type === 'recharge_confirmed') return '/lojista/financeiro';
   if (type === 'account_update') return role === 'courier' ? '/entregador/perfil' : '/lojista/perfil';
