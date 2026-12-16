@@ -13,12 +13,12 @@ delete process.env.GO_TEST_PAYMENTS;
 
 const {
   createInfinitePayLink, derivePublicBaseUrl, infinitepayWebhookUrl,
-  maskHandle, validatePaymentCheck,
+  maskHandle, normalizePhoneE164, validatePaymentCheck,
 } = await import('../dist/infinitepay.js');
 const { confirmInfinitePayPayment } = await import('../dist/infinitepay-payments.js');
 const { assertCanCharge } = await import('../dist/monetization.js');
-const { prepareRecharge } = await import('../dist/recharge.js');
-const { deriveSubscription } = await import('../dist/subscription.js');
+const { prepareRecharge, rechargeCheckoutCustomer } = await import('../dist/recharge.js');
+const { deriveSubscription, subscriptionCheckoutCustomer } = await import('../dist/subscription.js');
 
 const CFG = {
   model: 4, plan_name: 'GO Entregador', subscriptions_enabled: true,
@@ -92,7 +92,7 @@ test('criação de link: payload, options e header X-Api-Key', async () => {
   assert.equal(b.order_nsu, '11111111-1111-4111-8111-111111111111');
   assert.equal(b.redirect_url, 'https://app.exemplo.com.br/lojista/financeiro');
   assert.equal(b.webhook_url, 'https://api.exemplo.com.br/webhooks/infinitepay');
-  assert.deepEqual(b.customer, { name: 'Loja Teste', email: 'loja@exemplo.com', phone_number: '66999990000' });
+  assert.deepEqual(b.customer, { name: 'Loja Teste', email: 'loja@exemplo.com', phone_number: '+5566999990000' });
   assert.equal(b.options.single_payment, true);
   assert.equal(b.options.require_delivery_address, false);
   assert.equal(b.options.assured_installments, 0);
@@ -358,4 +358,71 @@ test('preço da assinatura vem da config vigente, não da linha antiga', () => {
   assert.equal(d.price_cents, 9990);
   assert.equal(d.amount_due_cents, 9990);
   assert.equal(d.blocked, true); // vencida continua bloqueada até pagar
+});
+
+test('telefone do comprador normaliza para E.164 (+55)', () => {
+  assert.equal(normalizePhoneE164('(66) 99999-0000'), '+5566999990000');
+  assert.equal(normalizePhoneE164('66999990000'), '+5566999990000');
+  assert.equal(normalizePhoneE164('+55 66 99999-0000'), '+5566999990000');
+  assert.equal(normalizePhoneE164('5566999990000'), '+5566999990000');
+  assert.equal(normalizePhoneE164('066999990000'), '+5566999990000');
+  assert.equal(normalizePhoneE164('66 3333-0000'), '+556633330000');
+  assert.equal(normalizePhoneE164('123'), undefined);
+  assert.equal(normalizePhoneE164(''), undefined);
+  assert.equal(normalizePhoneE164(null), undefined);
+  assert.equal(normalizePhoneE164(undefined), undefined);
+});
+
+test('customer das duas cobranças é quem paga, nunca a titular/Admin', async () => {
+  const recarga = rechargeCheckoutCustomer({
+    merchant: { trade_name: 'Loja Teste', business_phone: '6633330000' },
+    profile: { full_name: 'Responsável Teste', email: 'loja@exemplo.com', phone: '(66) 99999-0000' },
+  });
+  assert.deepEqual(recarga, {
+    name: 'Responsável Teste', email: 'loja@exemplo.com', phone: '(66) 99999-0000',
+  });
+  // Sem telefone do responsável, cai para o telefone da loja.
+  assert.equal(rechargeCheckoutCustomer({
+    merchant: { trade_name: 'Loja Teste', business_phone: '6633330000' },
+    profile: { full_name: 'Responsável Teste', email: null, phone: null },
+  }).phone, '6633330000');
+
+  const mensalidade = subscriptionCheckoutCustomer({
+    courier: { full_name: 'Motoboy Teste', email: 'moto@exemplo.com', phone: '66988887777' },
+  });
+  assert.deepEqual(mensalidade, {
+    name: 'Motoboy Teste', email: 'moto@exemplo.com', phone: '66988887777',
+  });
+
+  // Payload final dos dois links leva o telefone E.164 do pagador.
+  for (const [customer, description] of [
+    [recarga, 'GO Delivery - créditos'], [mensalidade, 'GO Delivery - assinatura'],
+  ]) {
+    const calls = mockFetch(() => ({ data: { url: 'https://checkout.infinitepay.io/abc' } }));
+    await createInfinitePayLink({
+      orderNsu: 'x', amountCents: 10000, description,
+      redirectUrl: 'https://app.exemplo.com.br', webhookUrl: infinitepayWebhookUrl(),
+      customer,
+    });
+    assert.match(calls[0].body.customer.phone_number, /^\+55669\d{8}$/);
+    assert.equal(calls[0].body.customer.email, customer.email);
+  }
+});
+
+test('telefone inválido/ausente não quebra a cobrança', async () => {
+  for (const customer of [
+    { name: 'Sem Fone', email: 'a@exemplo.com', phone: null },
+    { name: 'Fone Ruim', email: 'b@exemplo.com', phone: '123' },
+    { name: null, email: null, phone: undefined },
+    undefined,
+  ]) {
+    const calls = mockFetch(() => ({ data: { url: 'https://checkout.infinitepay.io/abc' } }));
+    const link = await createInfinitePayLink({
+      orderNsu: 'x', amountCents: 10000, description: 'GO Delivery - créditos',
+      redirectUrl: 'https://app.exemplo.com.br', webhookUrl: infinitepayWebhookUrl(),
+      customer,
+    });
+    assert.equal(link.checkout_url, 'https://checkout.infinitepay.io/abc');
+    assert.equal(calls[0].body.customer?.phone_number, undefined);
+  }
 });

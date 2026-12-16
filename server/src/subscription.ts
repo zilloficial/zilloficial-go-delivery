@@ -742,6 +742,15 @@ export interface SubscriptionCharge {
   provider_payment_id: string;
 }
 
+/** Comprador da mensalidade = o próprio motoboy (código vai para ele). */
+export function subscriptionCheckoutCustomer(prepared: PreparedSubscriptionPayment) {
+  return {
+    name: prepared.courier.full_name,
+    email: prepared.courier.email,
+    phone: prepared.courier.phone,
+  };
+}
+
 /**
  * Cria a cobrança da mensalidade: link InfinitePay (Pix e cartão no
  * checkout dela; method do body é compatibilidade — o método real é
@@ -778,11 +787,7 @@ export async function createGatewayCharge(
     description: 'GO Delivery - assinatura',
     redirectUrl: `${config.publicAppUrl}/entregador/assinatura`,
     webhookUrl: infinitepayWebhookUrl(opts.publicBaseUrl),
-    customer: {
-      name: prepared.courier.full_name,
-      email: prepared.courier.email,
-      phone: prepared.courier.phone,
-    },
+    customer: subscriptionCheckoutCustomer(prepared),
   });
   await tx(null, (db) => query(db,
     `update public.subscription_payments set checkout_url = $2, invoice_url = $2,

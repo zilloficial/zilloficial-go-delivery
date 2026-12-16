@@ -38,13 +38,33 @@ export interface InfinitePayCustomer {
   phone?: string | null;
 }
 
+/**
+ * Telefone do comprador em E.164 (+55DDDnumero), formato que o checkout
+ * reconhece para pré-preencher o contato e mandar o código de verificação
+ * para quem paga. Sem o DDI o pré-preenchimento é ignorado e o checkout
+ * pode reaproveitar dados da conta do vendedor (código foi para a titular
+ * no teste do dono em 2026-12-15). Inválido/ausente → undefined: a
+ * cobrança segue só com o que existir, nunca inventa número.
+ */
+export function normalizePhoneE164(phone: string | null | undefined): string | undefined {
+  let digits = (phone ?? '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = digits.slice(1); // 0 + DDD
+  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    const ddd = digits.slice(2, 4);
+    if (ddd[0] === '0') return undefined;
+    return `+${digits}`;
+  }
+  return undefined;
+}
+
 function customerPayload(customer?: InfinitePayCustomer): Record<string, string> | undefined {
   if (!customer) return undefined;
   const out: Record<string, string> = {};
   if (customer.name?.trim()) out.name = customer.name.trim().slice(0, 120);
   if (customer.email?.includes('@')) out.email = customer.email.trim().slice(0, 160);
-  const phone = (customer.phone ?? '').replace(/\D/g, '');
-  if (phone.length >= 10 && phone.length <= 13) out.phone_number = phone;
+  const phone = normalizePhoneE164(customer.phone);
+  if (phone) out.phone_number = phone;
   return Object.keys(out).length ? out : undefined;
 }
 
