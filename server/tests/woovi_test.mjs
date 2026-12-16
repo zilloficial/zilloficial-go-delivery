@@ -1,0 +1,428 @@
+// Woovi fluxo completo: subconta, recarga, crédito pós-entrega e saque
+// (semanal + botão do motoboy, mínimo R$ 150, taxa R$ 1 descontada).
+// Fetch e Db mockados — sem rede, sem Postgres, sem chave real.
+// Rode: npm run test:unit (dentro de server/).
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+process.env.DATABASE_URL = 'postgres://teste:teste@localhost:5432/teste';
+process.env.JWT_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres';
+process.env.WOOVI_ENABLED = 'true';
+process.env.WOOVI_APP_ID = 'app-id-de-teste';
+delete process.env.GO_TEST_PAYMENTS;
+
+const woovi = await import('../dist/woovi.js');
+const { assertCanCharge } = await import('../dist/monetization.js');
+const { closeDueCycles, confirmManualPayout } = await import('../dist/payouts.js');
+
+const COURIER = '11111111-1111-4111-8111-111111111111';
+const DELIVERY = '22222222-2222-4222-8222-222222222222';
+const PAYOUT = '33333333-3333-4333-8333-333333333333';
+const WITHDRAWAL = '44444444-4444-4444-8444-444444444444';
+const CPF = '12345678909';
+
+const CFG_ROW = {
+  model: 4, plan_name: 'GO', subscriptions_enabled: true,
+  commission_enabled: false, recharge_fee_enabled: true, trial_enabled: true,
+  trial_days: 30, coupons_enabled: true, bonuses_enabled: true,
+  auto_renew_enabled: true, delinquency_block_enabled: true,
+  subscription_price_cents: 9990, grace_days: 0, commission_bps: 0,
+  custom_min_cents: 2000, custom_max_cents: null,
+  infinitepay_enabled: true, infinitepay_recharges_enabled: true,
+  infinitepay_subscription_enabled: true, payout_close_weekday: 1,
+  recharge_provider: 'woovi', woovi_withdraw_mode: 'both',
+  woovi_withdraw_fee_policy: 'courier', woovi_withdraw_fee_cents: 100,
+  woovi_withdraw_min_cents: 15000, version: 9,
+};
+const cfgRoute = ['from public.monetization_config', [CFG_ROW]];
+
+function mockFetch(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ url, init, body });
+    const out = handler(url, body, init) ?? {};
+    if (out.throw) throw new Error('rede fora');
+    const { status = 200, data = {} } = out;
+    return {
+      ok: status >= 200 && status < 300, status,
+      text: async () => JSON.stringify(data),
+    };
+  };
+  return calls;
+}
+
+function mockDb(routes) {
+  const calls = [];
+  return {
+    calls,
+    async query(text, params = []) {
+      calls.push({ text, params });
+      for (const [needle, rows] of routes) {
+        if (text.includes(needle)) {
+          return { rows: typeof rows === 'function' ? rows(text, params) : rows };
+        }
+      }
+      return { rows: [] };
+    },
+  };
+}
+const runTxFor = (db) => async (fn) => fn(db);
+const updates = (db, table) => db.calls.filter((c) => c.text.includes(`update public.${table}`));
+
+// ---------------------------------------------------------------- flag
+test('flag desligada: nenhuma chamada à Woovi', async () => {
+  process.env.WOOVI_ENABLED = 'false';
+  const calls = mockFetch(() => ({ data: {} }));
+  const db = mockDb([cfgRoute]);
+  assert.equal((await woovi.processWooviSubaccounts({}, runTxFor(db))).enabled, false);
+  assert.equal((await woovi.processWooviCredits({}, runTxFor(db))).enabled, false);
+  assert.equal((await woovi.processWooviWithdrawals({}, runTxFor(db))).enabled, false);
+  assert.equal(calls.length, 0);
+  process.env.WOOVI_ENABLED = 'true';
+});
+
+// ------------------------------------------------------------ subconta
+const subaccountDb = (candidate) => mockDb([
+  ['status = \'pendente\', next_attempt_at = now()', []],
+  ['s.status = any', [candidate]],
+  ['set status = \'processando\', pix_key', [{ attempts: 1 }]],
+  ['set status = $2, last_error', []],
+]);
+const CANDIDATE = {
+  courier_id: COURIER, full_name: 'Motoboy Teste', approval_status: 'approved',
+  pix_key: CPF, sub_status: 'pendente', sub_pix_key: CPF, attempts: 0,
+};
+
+test('subconta: cria via API com AppID cru, CPF e nome GO Delivery', async () => {
+  const calls = mockFetch((url) => url.endsWith('/api/v1/subaccount')
+    && calls.length === 0
+    ? { status: 400, data: { error: 'Não foram encontradas subcontas para esta empresa' } }
+    : { data: { subAccount: { name: 'GO Delivery - Motoboy Teste', pixKey: CPF } } });
+  const db = subaccountDb(CANDIDATE);
+  const result = await woovi.processWooviSubaccounts({}, runTxFor(db));
+  assert.equal(result.created, 1);
+  const post = calls.find((c) => c.init.method === 'POST');
+  assert.equal(post.init.headers.Authorization, 'app-id-de-teste');
+  assert.ok(!post.init.headers.Authorization.startsWith('Bearer'));
+  assert.match(post.init.headers['User-Agent'], /GO-Delivery/);
+  assert.deepEqual(post.body, {
+    name: 'GO Delivery - Motoboy Teste', pixKey: CPF, pixKeyType: 'CPF',
+  });
+  assert.ok(updates(db, 'courier_woovi_subaccounts')
+    .some((c) => c.params[1] === 'ativa'));
+});
+
+test('subconta: já existe na lista vincula sem POST duplicado', async () => {
+  const calls = mockFetch(() => ({ data: { subaccounts: [{ pixKey: CPF }] } }));
+  const db = subaccountDb(CANDIDATE);
+  const result = await woovi.processWooviSubaccounts({}, runTxFor(db));
+  assert.equal(result.linked, 1);
+  assert.equal(calls.filter((c) => c.init.method === 'POST').length, 0);
+});
+
+test('subconta: chave inválida marca erro sem travar; rede fica pendente', async () => {
+  let n = 0;
+  mockFetch(() => (++n === 1
+    ? { status: 400, data: { error: 'Não foram encontradas subcontas para esta empresa' } }
+    : { status: 400, data: { error: 'Chave Pix inválida' } }));
+  let db = subaccountDb(CANDIDATE);
+  let result = await woovi.processWooviSubaccounts({}, runTxFor(db));
+  assert.equal(result.errors, 1);
+  assert.ok(updates(db, 'courier_woovi_subaccounts').some((c) => c.params[1] === 'erro'));
+
+  mockFetch(() => ({ throw: true }));
+  db = subaccountDb(CANDIDATE);
+  result = await woovi.processWooviSubaccounts({}, runTxFor(db));
+  assert.equal(result.pending, 1);
+  const retry = updates(db, 'courier_woovi_subaccounts')
+    .find((c) => c.params[1] === 'pendente' && c.params[3]);
+  assert.ok(retry, 'retry com backoff gravado');
+});
+
+test('backfill idempotente: quem já está ativa não é chamado', async () => {
+  const calls = mockFetch(() => ({ data: {} }));
+  const db = mockDb([
+    ['limit 2000', [{ courier_id: COURIER }]],
+    ['left join public.courier_woovi_subaccounts s on s.courier_id = c.id\n    where c.id',
+      [{ ...CANDIDATE, sub_status: 'ativa' }]],
+    ['status = \'pendente\', next_attempt_at = now()', []],
+    ['s.status = any', []],
+  ]);
+  const result = await woovi.backfillWooviSubaccounts(runTxFor(db));
+  assert.equal(result.eligible, 1);
+  assert.equal(result.attempted, 0);
+  assert.equal(calls.length, 0);
+});
+
+// ------------------------------------------------------------- recarga
+test('recarga Woovi: cobrança Pix com correlationID, QR e copia-e-cola', async () => {
+  const calls = mockFetch(() => ({
+    data: {
+      charge: {
+        correlationID: 'rec-1', value: 10000, status: 'ACTIVE',
+        brCode: '000201copiaecola', qrCodeImage: 'data:image/png;base64,abc',
+        paymentLinkUrl: 'https://woovi.com/pay/rec-1',
+        expiresDate: '2026-12-16T20:00:00.000Z',
+      },
+    },
+  }));
+  const charge = await woovi.createWooviCharge({
+    correlationId: 'rec-1', amountCents: 10000, comment: 'GO Delivery - créditos',
+    customer: { name: 'Loja Teste', taxId: '12.345.678/0001-90', email: 'loja@teste.com', phone: '66999990000' },
+  });
+  assert.equal(charge.br_code, '000201copiaecola');
+  assert.equal(calls[0].url, 'https://api.woovi.com/api/v1/charge');
+  assert.equal(calls[0].body.correlationID, 'rec-1');
+  assert.equal(calls[0].body.value, 10000);
+  assert.equal(calls[0].body.customer.taxID, '12345678000190');
+  assert.equal(calls[0].body.splits, undefined, 'sem split na recarga');
+});
+
+test('provedor: recarga Woovi só com flag+chave; mensalidade segue InfinitePay', () => {
+  process.env.INFINITEPAY_HANDLE = 'handle-teste';
+  process.env.INFINITEPAY_API_KEY = 'chave-teste';
+  const cfg = { ...CFG_ROW };
+  assert.equal(assertCanCharge(cfg, 'recharge'), 'woovi');
+  assert.equal(assertCanCharge(cfg, 'subscription'), 'infinitepay');
+  process.env.WOOVI_ENABLED = 'false';
+  assert.throws(() => assertCanCharge(cfg, 'recharge'),
+    (e) => e.code === 'payments_disabled');
+  process.env.WOOVI_ENABLED = 'true';
+  delete process.env.INFINITEPAY_HANDLE;
+  delete process.env.INFINITEPAY_API_KEY;
+});
+
+test('webhook: assinatura RSA sobre o corpo cru', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = publicKey.export({ type: 'spki', format: 'pem' });
+  process.env.WOOVI_WEBHOOK_PUBLIC_KEY_BASE64 = Buffer.from(pem).toString('base64');
+  const raw = JSON.stringify({ event: 'OPENPIX:CHARGE_COMPLETED' });
+  const signer = crypto.createSign('sha256');
+  signer.write(raw); signer.end();
+  const signature = signer.sign(privateKey, 'base64');
+  assert.equal(woovi.verifyWooviWebhookSignature(raw, signature), true);
+  assert.equal(woovi.verifyWooviWebhookSignature(`${raw} `, signature), false);
+  assert.equal(woovi.verifyWooviWebhookSignature(raw, null), false);
+  delete process.env.WOOVI_WEBHOOK_PUBLIC_KEY_BASE64;
+});
+
+// ------------------------------------------------------ crédito entrega
+test('enqueue: entregue e devolvida creditam; cancelada não', async () => {
+  for (const [status, expected] of [['delivered', true], ['returned', true], ['cancelled', false]]) {
+    const db = mockDb([
+      cfgRoute,
+      ['from public.deliveries where id', [{
+        courier_id: COURIER, status, courier_payout_cents: 1200,
+      }]],
+      ['left join public.courier_woovi_subaccounts', [{ ...CANDIDATE, sub_status: 'ativa' }]],
+      ['insert into public.woovi_delivery_credits', [{ delivery_id: DELIVERY }]],
+    ]);
+    assert.equal(await woovi.maybeEnqueueWooviCredit(db, DELIVERY), expected, status);
+  }
+});
+
+const creditDb = (credit) => mockDb([
+  ['status = \'pendente\', next_attempt_at = now()', []],
+  ['from public.woovi_delivery_credits c', [credit]],
+  ['set status = \'processando\', attempts', [{ attempts: credit.attempts + 1 }]],
+  ['set status = $2, last_error', []],
+]);
+const CREDIT = {
+  delivery_id: DELIVERY, courier_id: COURIER, amount_cents: 1200,
+  gross_amount_cents: 1200, status: 'pendente',
+  description: `GO entrega ${DELIVERY}`, attempts: 0,
+  pix_key: CPF, sub_status: 'ativa',
+};
+
+test('crédito pós-entrega: 100% do frete uma vez, description única', async () => {
+  const calls = mockFetch(() => ({ data: { pixKey: CPF, value: 1200, success: 'ok' } }));
+  const db = creditDb(CREDIT);
+  const result = await woovi.processWooviCredits({}, runTxFor(db));
+  assert.equal(result.done, 1);
+  assert.equal(calls[0].url, `https://api.woovi.com/api/v1/subaccount/${CPF}/credit`);
+  assert.deepEqual(calls[0].body, { value: 1200, description: `GO entrega ${DELIVERY}` });
+});
+
+test('crédito: saldo insuficiente fica pendente sem travar a entrega', async () => {
+  mockFetch(() => ({ status: 400, data: { error: 'Saldo insuficiente' } }));
+  const db = creditDb(CREDIT);
+  const result = await woovi.processWooviCredits({}, runTxFor(db));
+  assert.equal(result.pending, 1);
+  assert.ok(updates(db, 'woovi_delivery_credits')
+    .some((c) => c.params[1] === 'pendente' && c.params[3]));
+});
+
+test('crédito: retry confere extrato e não duplica', async () => {
+  const calls = mockFetch((url) => url.includes('/statement')
+    ? { data: { transactions: [{ description: `GO entrega ${DELIVERY}`, value: 1200 }] } }
+    : { data: {} });
+  const db = creditDb({ ...CREDIT, attempts: 1 });
+  const result = await woovi.processWooviCredits({}, runTxFor(db));
+  assert.equal(result.done, 1);
+  assert.equal(calls.filter((c) => c.url.includes('/credit')).length, 0);
+});
+
+// ---------------------------------------------------------------- saque
+test('taxa: desconta R$ 1 em todo saque; plataforma e um-grátis configuráveis', () => {
+  const base = { woovi_withdraw_fee_cents: 100 };
+  assert.deepEqual(
+    woovi.wooviWithdrawFee({ ...base, woovi_withdraw_fee_policy: 'courier' }, 15000, 0),
+    { fee_cents: 100, send_cents: 14900, payer: 'courier' });
+  assert.deepEqual(
+    woovi.wooviWithdrawFee({ ...base, woovi_withdraw_fee_policy: 'platform' }, 15000, 3),
+    { fee_cents: 100, send_cents: 15000, payer: 'platform' });
+  assert.equal(woovi.wooviWithdrawFee(
+    { ...base, woovi_withdraw_fee_policy: 'one_free_weekly' }, 15000, 0).send_cents, 15000);
+  assert.equal(woovi.wooviWithdrawFee(
+    { ...base, woovi_withdraw_fee_policy: 'one_free_weekly' }, 15000, 1).send_cents, 14900);
+});
+
+const withdrawDb = (withdrawal) => mockDb([
+  cfgRoute,
+  ['update public.woovi_withdrawals\n          set status = \'pendente\'', []],
+  ['insert into public.woovi_withdrawals', []],
+  ['from public.woovi_withdrawals w', [withdrawal]],
+  ['set status = \'processando\', attempts', [{ attempts: 1 }]],
+  ['select count(*)::int as n from public.woovi_withdrawals', [{ n: 1 }]],
+  ['select available_cents from public.wallets', [{ available_cents: 50000 }]],
+]);
+const WITHDRAWAL_ROW = {
+  id: WITHDRAWAL, kind: 'weekly', payout_id: PAYOUT, courier_id: COURIER,
+  amount_cents: 20000, correlation_id: `go-woovi-saque-${PAYOUT}`,
+  status: 'pendente', attempts: 0, pix_key: CPF, sub_status: 'ativa',
+};
+
+test('saque semanal: saca bruto−R$1, debita a taxa de volta, baixa carteira', async () => {
+  const calls = mockFetch(() => ({
+    data: { transaction: { status: 'CREATED', value: 19900, correlationID: WITHDRAWAL_ROW.correlation_id } },
+  }));
+  const db = withdrawDb(WITHDRAWAL_ROW);
+  const result = await woovi.processWooviWithdrawals({}, runTxFor(db));
+  assert.equal(result.done, 1);
+  const withdraw = calls.find((c) => c.url.includes('/withdraw'));
+  assert.deepEqual(withdraw.body, {
+    value: 19900, correlationID: WITHDRAWAL_ROW.correlation_id,
+  });
+  const debit = calls.find((c) => c.url.includes('/debit'));
+  assert.equal(debit.body.value, 100, 'taxa volta da subconta p/ conta principal');
+  assert.ok(db.calls.some((c) => c.text.includes('available_cents = available_cents - $2')
+    && c.params[1] === 20000), 'carteira baixa o bruto');
+  assert.ok(db.calls.some((c) => c.text.includes("set status = 'pago'")));
+});
+
+test('saque do motoboy: mínimo R$ 150, parcial deixa resto, acima do saldo recusa', async () => {
+  const makeDb = (available) => mockDb([
+    cfgRoute,
+    ['status in (\'pendente\', \'processando\')\n        order by created_at limit 1', []],
+    ['from public.courier_woovi_subaccounts where courier_id', [{ status: 'ativa' }]],
+    ['coalesce(sum(amount_cents), 0)::bigint as total', [{ total: available }]],
+    ['select count(*)::int as n from public.woovi_withdrawals', [{ n: 0 }]],
+    ['insert into public.woovi_withdrawals', [{ id: WITHDRAWAL }]],
+    ['from public.woovi_delivery_credits\n      where courier_id = $1 and status = \'creditado\'',
+      [{ delivery_id: DELIVERY, amount_cents: available }]],
+  ]);
+  // R$ 149,99 bloqueia; resto de R$ 50 após parcial também bloqueia.
+  await assert.rejects(
+    woovi.requestCourierWithdraw(COURIER, {}, runTxFor(makeDb(14999))),
+    (e) => e.code === 'below_minimum');
+  await assert.rejects(
+    woovi.requestCourierWithdraw(COURIER, {}, runTxFor(makeDb(5000))),
+    (e) => e.code === 'below_minimum');
+  // Acima do saldo recusa no servidor.
+  await assert.rejects(
+    woovi.requestCourierWithdraw(COURIER, { amountCents: 20001 }, runTxFor(makeDb(20000))),
+    (e) => e.code === 'above_balance');
+  // Parcial: saldo R$ 200, saca R$ 150, restam R$ 50.
+  const db = makeDb(20000);
+  const partial = await woovi.requestCourierWithdraw(
+    COURIER, { amountCents: 15000 }, runTxFor(db));
+  assert.equal(partial.amount_cents, 15000);
+  const allocUpdate = updates(db, 'woovi_delivery_credits')
+    .find((c) => c.text.includes('set amount_cents = $2'));
+  assert.equal(allocUpdate.params[1], 5000, 'restam R$ 50 disponíveis');
+  // Sacar tudo zera.
+  const dbAll = makeDb(20000);
+  const all = await woovi.requestCourierWithdraw(COURIER, {}, runTxFor(dbAll));
+  assert.equal(all.amount_cents, 20000);
+  assert.equal(updates(dbAll, 'woovi_delivery_credits')
+    .find((c) => c.text.includes('set amount_cents = $2')).params[1], 0);
+});
+
+test('saque do motoboy: duplo toque devolve o saque já ativo', async () => {
+  const db = mockDb([
+    cfgRoute,
+    ['status in (\'pendente\', \'processando\')\n        order by created_at limit 1',
+      [{ id: WITHDRAWAL, amount_cents: 15000, status: 'processando' }]],
+  ]);
+  const result = await woovi.requestCourierWithdraw(COURIER, {}, runTxFor(db));
+  assert.equal(result.already_active, true);
+  assert.equal(result.withdrawal_id, WITHDRAWAL);
+});
+
+// ------------------------------------------------- fechamento e manual
+test('fechamento: abaixo de R$ 150 acumula; acima congela parte Woovi', async () => {
+  const makeDb = (creditsCents) => mockDb([
+    cfgRoute,
+    ['select courier_id from public.wallets', [{ courier_id: COURIER }]],
+    ['select available_cents from public.wallets', [{ available_cents: creditsCents }]],
+    ['as unpaid_cents', [{ unpaid_cents: creditsCents, frozen_cents: 0, last_cycle_end: null }]],
+    ['as n from public.financial_transactions', [{ n: 10 }]],
+    ['select pix_key, pix_key_type from public.couriers', [{ pix_key: CPF, pix_key_type: 'cpf' }]],
+    ['from public.woovi_delivery_credits',
+      [{ delivery_id: DELIVERY, amount_cents: creditsCents }]],
+    ['insert into public.payouts', [{ id: PAYOUT }]],
+  ]);
+  const below = makeDb(14999);
+  assert.equal((await closeDueCycles(below)).length, 0, 'não saca nem cai no manual');
+  assert.ok(!below.calls.some((c) => c.text.includes('insert into public.payouts')));
+
+  const above = makeDb(20000);
+  const closed = await closeDueCycles(above);
+  assert.equal(closed.length, 1);
+  const insert = above.calls.find((c) => c.text.includes('insert into public.payouts'));
+  assert.equal(insert.params[9], 'woovi_subaccount');
+  assert.equal(insert.params[10], 20000);
+});
+
+test('confirmar manual em ciclo misto baixa só a parte manual', async () => {
+  const db = mockDb([
+    ['select * from public.payouts where id', [{
+      id: PAYOUT, courier_id: COURIER, amount_cents: 25000, status: 'scheduled',
+      method: 'misto', provider_transfer_id: null, pix_key_snapshot: `cpf:${CPF}`,
+      woovi_amount_cents: 20000, manual_confirmed_at: null,
+    }]],
+    ['select available_cents from public.wallets', [{ available_cents: 25000 }]],
+  ]);
+  const result = await confirmManualPayout(db, PAYOUT, COURIER);
+  assert.equal(result.manual_amount_cents, 5000);
+  assert.equal(result.woovi_amount_cents, 20000);
+  assert.ok(db.calls.some((c) => c.text.includes('available_cents = available_cents - $2')
+    && c.params[1] === 5000));
+});
+
+// ------------------------------------------------------------ privacidade
+test('privacidade: lojista não vê CPF/subconta; views sem segredo', async () => {
+  const merchant = readFileSync(new URL('../src/routes/merchant.ts', import.meta.url), 'utf8');
+  assert.ok(!/woovi|courier_woovi|subaccount/i.test(merchant));
+  const db = mockDb([
+    cfgRoute,
+    ['as eligible', [{
+      eligible: 1, ativa: 1, pendente: 0, erro: 0, revisao: 0, sem_subconta: 0,
+    }]],
+    ['as creditos_pendentes', [{
+      creditos_pendentes: 0, creditos_erro: 0, creditos_pendentes_cents: 0,
+      saques_pendentes: 0, saques_erro: 0, saques_ciclo_cents: 0, divida_cents: 0,
+    }]],
+    ['from public.woovi_withdrawals w', []],
+  ]);
+  const view = await woovi.wooviAdminView(db);
+  const text = JSON.stringify(view);
+  assert.ok(!text.includes('app-id-de-teste'));
+  assert.ok(!text.includes(CPF));
+  assert.equal(view.key_configured, true);
+  assert.equal(woovi.sanitizeWooviError(`falha app-id-de-teste ${CPF}`),
+    'falha [oculto] 123***');
+});

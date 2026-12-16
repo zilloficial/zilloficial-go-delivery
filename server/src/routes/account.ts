@@ -7,6 +7,7 @@ import { ApiError } from '../errors';
 import { isAllowedPushEndpoint } from '../push';
 import { removeFileFromDisk, sanitizePath } from '../uploads';
 import { digits, pagination, parseBody } from './helpers';
+import { isValidCpf } from '../cpf';
 import { notificationPage, parseNotificationCursor } from '../notifications';
 
 export function accountRoutes(app: FastifyInstance): void {
@@ -24,10 +25,19 @@ export function accountRoutes(app: FastifyInstance): void {
       phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).nullable().optional(),
       avatar_path: z.string().max(300).nullable().optional(),
       birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      cpf: z.string().transform(digits).pipe(z.string().regex(/^\d{11}$/)).optional(),
+      cpf: z.string().transform(digits).pipe(z.string().regex(/^\d{11}$/).refine(isValidCpf)).optional(),
     }), req);
     const profile = await tx(req.user!.id, async (db) => {
-      const current = await one<{ cpf: string | null }>(db, 'select cpf from public.profiles where id = $1', [req.user!.id]);
+      const current = await one<{ cpf: string | null; full_name: string; birth_date: string | null; approved: boolean }>(db,
+        `select p.cpf, p.full_name, p.birth_date::text as birth_date,
+                coalesce(c.approval_status = 'approved', false)
+                  or coalesce(m.document_status in ('approved','legacy'), false) as approved
+           from public.profiles p
+           left join public.couriers c on c.id = p.id
+           left join public.merchants m on m.id = p.id where p.id = $1`, [req.user!.id]);
+      if (current?.approved && ((b.full_name !== undefined && b.full_name !== current.full_name)
+          || (b.birth_date !== undefined && b.birth_date !== current.birth_date)))
+        throw new ApiError(403, 'identity_locked', 'Nome e nascimento aprovados só mudam pelo suporte, com nova conferência.');
       if (b.cpf !== undefined && current?.cpf && current.cpf !== b.cpf) {
         throw new ApiError(400, 'protected_fields', 'O CPF cadastrado não pode ser alterado.');
       }

@@ -365,7 +365,11 @@ export async function prepareSubscriptionPayment(
   if (!courier || courier.approval_status !== 'approved') {
     throw new ApiError(403, 'forbidden_role', 'A mensalidade vale depois que seu cadastro for aprovado.');
   }
-  const sub = await ensureSubscriptionRow(db, courierId);
+  await ensureSubscriptionRow(db, courierId);
+  // Trava a linha da assinatura: prepara/renovações simultâneas (ex.: R$ 0)
+  // serializam aqui e relêem o período vigente, sem empilhar meses.
+  const sub = await one<SubscriptionRow>(db,
+    'select * from public.courier_subscriptions where courier_id = $1 for update', [courierId]);
   const d = deriveSubscription(sub, cfg, new Date(), 'pro');
   if (d.status === 'exempt') {
     throw new ApiError(409, 'subscription_exempt', 'Sua assinatura está isenta; não há mensalidade a pagar.');
@@ -402,11 +406,22 @@ export async function prepareSubscriptionPayment(
     `insert into public.subscription_payments(
        courier_id, amount_cents, discount_cents, method, status, provider, environment,
        auto_renew, idempotency_key)
-     values ($1, $2, $3, $4, 'pending', $5, $6, $7, $8) returning id`,
+     values ($1, $2, $3, $4, 'pending', $5, $6, $7, $8)
+     on conflict (idempotency_key) do nothing returning id`,
     [courierId, d.amount_due_cents, discount, method,
      provider, provider === 'infinitepay' ? 'production' : provider, autoRenew, idem]);
+  if (!row) {
+    const raced = await one<Record<string, unknown>>(db,
+      'select * from public.subscription_payments where idempotency_key = $1', [idem]);
+    return {
+      payment_id: String(raced!.id), amount_cents: Number(raced!.amount_cents),
+      discount_cents: Number(raced!.discount_cents ?? 0), method,
+      provider: String(raced!.provider ?? provider), courier: profile!,
+      asaas_customer_id: courier.asaas_customer_id, auto_renew: autoRenew, existing: raced!,
+    };
+  }
   return {
-    payment_id: row!.id, amount_cents: d.amount_due_cents, discount_cents: discount,
+    payment_id: row.id, amount_cents: d.amount_due_cents, discount_cents: discount,
     method, provider, courier: profile!, asaas_customer_id: courier.asaas_customer_id,
     auto_renew: autoRenew,
   };
@@ -457,6 +472,36 @@ export async function confirmSubscriptionPayment(
   const sub = await one<SubscriptionRow>(db,
     'select * from public.courier_subscriptions where courier_id = $1 for update', [courierId]);
   const now = new Date();
+  // Cobrança pendente paga DEPOIS de o admin cancelar/suspender não
+  // reativa nem estende: fica registrada p/ estorno manual (auditoria),
+  // sem divergir TS (bloqueia) x SQL (elegibilidade).
+  if (sub && (sub.cancelled_at || sub.suspended_at
+      || sub.status === 'cancelled' || sub.status === 'suspended')) {
+    await query(db,
+      `update public.subscription_payments
+          set status = 'failed', paid_at = coalesce(paid_at, now()),
+              failure_reason = 'Assinatura cancelada/suspensa pelo admin; estornar o valor pago',
+              updated_at = now()
+        where id = $1`, [paymentId]);
+    await query(db,
+      `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+       values (null, 'subscription_payment.blocked_cancelled', 'subscription_payments', $1, $2::jsonb)`,
+      [paymentId, JSON.stringify({ courier_id: courierId, amount_cents: Number(pay.amount_cents) })]);
+    return { duplicate: true, courier_id: courierId };
+  }
+  // R$ 0 sob concorrência: confirmações simultâneas serializam no lock da
+  // assinatura; a segunda vê período vigente e não empilha outro mês.
+  if (Number(pay.amount_cents) === 0) {
+    const paidUntil = toDate(sub?.paid_until);
+    if (paidUntil && dueDayBlockAt(paidUntil) > now) {
+      await query(db,
+        `update public.subscription_payments
+            set status = 'failed', failure_reason = 'Período vigente já ativo (R$ 0 não empilha)',
+                updated_at = now()
+          where id = $1`, [paymentId]);
+      return { duplicate: true, courier_id: courierId };
+    }
+  }
   const ends = [toDate(sub?.paid_until), toDate(sub?.exempt_until)]
     .filter((x): x is Date => !!x && dueDayBlockAt(x) > now);
   const periodStart = ends.length ? new Date(Math.max(...ends.map((x) => x.getTime()))) : now;
@@ -591,24 +636,37 @@ export async function refundSubscriptionPayment(
   const periodEnd = toDate(pay.period_end as string | null);
   const periodStart = toDate(pay.period_start as string | null);
   const paidUntil = toDate(sub?.paid_until);
-  if (sub && periodEnd && periodStart && paidUntil && paidUntil > periodStart) {
-    // Reverte a duração DESTE pagamento mesmo com meses empilhados depois
-    // dele (antes, estornar um pagamento que não era o último não encurtava
-    // nada: dinheiro de volta e meses mantidos).
-    const cfg = await getMonetizationConfig(db);
-    const durationMs = periodEnd.getTime() - periodStart.getTime();
-    const newPaidUntil = new Date(Math.max(periodStart.getTime(), paidUntil.getTime() - durationMs));
-    await query(db,
-      `update public.courier_subscriptions set paid_until = $2, current_period_end = $2,
-         next_due_at = $2, updated_at = now() where courier_id = $1`,
-      [courierId, newPaidUntil.toISOString()]);
-    const fresh = await loadSubscription(db, courierId);
-    const d = deriveSubscription(fresh, cfg, new Date(), await loadAccessLevel(db, courierId));
-    if (!d.eligible) {
-      await query(db, 'update public.couriers set is_online = false where id = $1', [courierId]);
+  if (sub && periodEnd && periodStart && paidUntil) {
+    // Recomputa a partir do que continua confirmado: âncora = início mais
+    // antigo, duração = soma dos períodos confirmados. Estornar meses
+    // empilhados em qualquer ordem não mantém mês grátis (subtrair só a
+    // duração falhava quando o estorno era fora de ordem).
+    const rows = await query<{ status: string; period_start: Date | string | null; period_end: Date | string | null }>(db,
+      `select status, period_start, period_end from public.subscription_payments
+        where courier_id = $1 and period_start is not null and period_end is not null
+          and status in ('confirmed', 'refunded', 'chargeback')`, [courierId]);
+    const starts = rows.map((r) => toDate(r.period_start)).filter((x): x is Date => !!x);
+    const anchor = starts.length ? Math.min(...starts.map((x) => x.getTime())) : periodStart.getTime();
+    const confirmedMs = rows.filter((r) => r.status === 'confirmed').reduce((acc, r) => {
+      const a = toDate(r.period_start); const b = toDate(r.period_end);
+      return acc + (a && b ? Math.max(0, b.getTime() - a.getTime()) : 0);
+    }, 0);
+    const recomputed = new Date(anchor + confirmedMs);
+    const newPaidUntil = recomputed < paidUntil ? recomputed : paidUntil;
+    if (newPaidUntil.getTime() !== paidUntil.getTime()) {
+      const cfg = await getMonetizationConfig(db);
       await query(db,
-        `update public.delivery_offers set status = 'expired', responded_at = now()
-          where courier_id = $1 and status = 'pending'`, [courierId]);
+        `update public.courier_subscriptions set paid_until = $2, current_period_end = $2,
+           next_due_at = $2, updated_at = now() where courier_id = $1`,
+        [courierId, newPaidUntil.toISOString()]);
+      const fresh = await loadSubscription(db, courierId);
+      const d = deriveSubscription(fresh, cfg, new Date(), await loadAccessLevel(db, courierId));
+      if (!d.eligible) {
+        await query(db, 'update public.couriers set is_online = false where id = $1', [courierId]);
+        await query(db,
+          `update public.delivery_offers set status = 'expired', responded_at = now()
+            where courier_id = $1 and status = 'pending'`, [courierId]);
+      }
     }
   }
   const amount = Number(pay.amount_cents);
@@ -667,7 +725,15 @@ export async function renewSubscriptionFromBalance(
      on conflict (courier_id) do nothing`, [courierId]);
   const wallet = await one<{ available_cents: number }>(db,
     'select available_cents from public.wallets where courier_id = $1 for update', [courierId]);
-  const balance = Number(wallet?.available_cents ?? 0);
+  // Repasse já fechado (congelado p/ Pix manual) não é gastável: gastar
+  // dele deixava o repasse impagável depois do Pix externo.
+  const frozen = await one<{ total: string | number }>(db,
+    `select coalesce(sum(amount_cents), 0) as total from public.payouts
+      where courier_id = $1 and status in ('scheduled', 'processing')`, [courierId]);
+  const balance = Number(wallet?.available_cents ?? 0) - Number(frozen?.total ?? 0);
+  const lockedSub = await one<SubscriptionRow>(db,
+    'select * from public.courier_subscriptions where courier_id = $1 for update', [courierId]);
+  assertZeroAmountNotStacking(amount, lockedSub);
   if (balance < amount) {
     throw new ApiError(402, 'subscription_expired',
       `Saldo insuficiente para a mensalidade de ${formatBRL(amount)}. ` +

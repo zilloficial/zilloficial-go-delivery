@@ -9,10 +9,13 @@ import { getMonetizationConfig } from './monetization';
  * (00:00 America/Cuiaba) e CONGELA o valor devido da semana. Entregas
  * depois do fechamento acumulam no ciclo novo — o total continua visível
  * separado (ex.: R$ 5.000 do ciclo fechado + R$ 70 do atual = R$ 5.070).
- * O Admin paga o Pix manualmente no app InfinitePay (grátis, sem split)
- * e confirma no painel: só então a carteira debita, e só o valor do
- * ciclo fechado — nunca os ganhos posteriores. Confirmar duas vezes não
- * debita duas vezes (transição de status com trava de linha).
+ * O Admin paga o Pix manualmente no app InfinitePay e confirma no
+ * painel: só então a carteira debita, e só o valor do ciclo fechado —
+ * nunca os ganhos posteriores. Confirmar duas vezes não debita duas
+ * vezes (transição de status com trava de linha). Com a Woovi ativa, a
+ * parte do ciclo já creditada na subconta do motoboy sai por saque
+ * automático (woovi_amount_cents); o restante (bônus, entregas de
+ * antes da ativação) continua na fila manual. Um valor, um caminho.
  *
  * Fonte dos valores: ledger financial_transactions + wallets (existentes).
  * "Devido até o fechamento" = créditos de ganho/bônus até o instante do
@@ -186,36 +189,82 @@ export async function closeDueCycles(db: Db, now: Date = new Date()): Promise<Cl
     const courier = await one<{ pix_key: string | null; pix_key_type: string | null }>(db,
       'select pix_key, pix_key_type from public.couriers where id = $1', [courier_id]);
 
+    // Parte Woovi do ciclo: créditos de entrega ainda não vinculados
+    // (pendente/creditado) até o fechamento, sem passar do devido.
+    // Crédito pendente segura o saque, mas já reserva o valor fora da
+    // fila manual — nunca os dois. Saque a qualquer hora já pago não
+    // entra (status 'pago' e carteira já debitada).
+    const wooviCredits = await query<{ delivery_id: string; amount_cents: number }>(db,
+      `select delivery_id, amount_cents from public.woovi_delivery_credits
+        where courier_id = $1 and status in ('pendente', 'processando', 'creditado', 'erro')
+          and payout_id is null and withdrawal_id is null and created_at < $2
+        order by created_at`,
+      [courier_id, lastClose.toISOString()]).catch(() => []);
+    // Mínimo de saque (padrão R$ 150 do dono) também no fechamento:
+    // parte Woovi abaixo do mínimo não saca nem cai no manual —
+    // acumula na subconta para a semana seguinte.
+    const wooviAvailable = wooviCredits.reduce((sum, c) => sum + num(c.amount_cents), 0);
+    let wooviAmount = Math.min(wooviAvailable, due);
+    if (wooviAmount < cfg.woovi_withdraw_min_cents) wooviAmount = 0;
+    const manualDue = due - Math.min(wooviAvailable, due);
+    if (wooviAmount === 0 && manualDue <= 0) continue;
+    const payoutAmount = wooviAmount + manualDue;
+    const method = wooviAmount <= 0 ? 'manual_pix'
+      : manualDue <= 0 ? 'woovi_subaccount' : 'misto';
     const row = await one<{ id: string }>(db, `
       insert into public.payouts(
         courier_id, period_start, period_end, amount_cents, status, method,
         deliveries_count, cycle_start_at, cycle_end_at, closed_at,
-        pix_key_snapshot, idempotency_key)
-      values ($1, $2, $3, $4, 'scheduled', 'manual_pix', $5, $6, $7, now(), $8, $9)
+        pix_key_snapshot, idempotency_key, woovi_amount_cents)
+      values ($1, $2, $3, $4, 'scheduled', $10, $5, $6, $7, now(), $8, $9, $11)
       on conflict (courier_id, period_start) do nothing
       returning id`,
       [courier_id, dayStr(cycleStart), dayStr(new Date(lastClose.getTime() - DAY_MS)),
-       due, num(deliveries?.n), cycleStart.toISOString(), lastClose.toISOString(),
+       payoutAmount, num(deliveries?.n), cycleStart.toISOString(), lastClose.toISOString(),
        courier?.pix_key ? `${courier.pix_key_type ?? 'cpf'}:${courier.pix_key}` : null,
-       `payout-manual:${courier_id}:${lastClose.toISOString()}`]);
+       `payout-manual:${courier_id}:${lastClose.toISOString()}`, method, wooviAmount]);
     if (!row) continue;
+    if (wooviAmount > 0) {
+      // Aloca os créditos (FIFO, parcial no último) para este ciclo;
+      // crédito ainda pendente só vincula quando estiver creditado —
+      // aqui entram os já creditados e os pendentes reservam pelo
+      // payout_id para não caírem no manual.
+      let remaining = wooviAmount;
+      for (const credit of wooviCredits) {
+        if (remaining <= 0) break;
+        const take = Math.min(num(credit.amount_cents), remaining);
+        if (take <= 0) continue;
+        remaining -= take;
+        await query(db,
+          `insert into public.woovi_withdrawal_allocations
+             (payout_id, delivery_id, amount_cents) values ($1, $2, $3)`,
+          [row.id, credit.delivery_id, take]).catch(() => undefined);
+        await query(db,
+          `update public.woovi_delivery_credits
+              set amount_cents = amount_cents - $2,
+                  payout_id = case when amount_cents - $2 = 0 then $3 else payout_id end,
+                  updated_at = now()
+            where delivery_id = $1`,
+          [credit.delivery_id, take, row.id]);
+      }
+    }
 
     await query(db,
       `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
        values (null, 'payout.cycle_closed', 'payouts', $1, $2::jsonb)`,
       [row.id, JSON.stringify({
-        courier_id, amount_cents: due, deliveries_count: num(deliveries?.n),
+        courier_id, amount_cents: payoutAmount, woovi_amount_cents: wooviAmount, deliveries_count: num(deliveries?.n),
         cycle_start_at: cycleStart.toISOString(), cycle_end_at: lastClose.toISOString(),
       })]);
     await query(db,
       'select public.notify_user_dedup($1, $2, $3, $4, $5::jsonb, $6)',
       [courier_id, 'payout_closed', 'Repasse da semana fechado',
-       `Seu ciclo fechou com R$ ${(due / 100).toFixed(2).replace('.', ',')} a receber via Pix. `
+       `Seu ciclo fechou com R$ ${(payoutAmount / 100).toFixed(2).replace('.', ',')} a receber via Pix. `
        + 'As entregas de agora em diante contam para a próxima semana.',
-       JSON.stringify({ payout_id: row.id, amount_cents: due }),
+       JSON.stringify({ payout_id: row.id, amount_cents: payoutAmount }),
        `payout-closed:${row.id}`]);
     created.push({
-      payout_id: row.id, courier_id, amount_cents: due,
+      payout_id: row.id, courier_id, amount_cents: payoutAmount,
       deliveries_count: num(deliveries?.n),
     });
   }
@@ -224,6 +273,9 @@ export async function closeDueCycles(db: Db, now: Date = new Date()): Promise<Cl
 
 export interface ConfirmPayoutResult {
   payout_id: string; courier_id: string; amount_cents: number;
+  /** Parte baixada nesta confirmação manual (total menos parte Woovi). */
+  manual_amount_cents: number;
+  woovi_amount_cents: number;
   already_confirmed: boolean; wallet_cents: number;
 }
 
@@ -239,6 +291,7 @@ export async function confirmManualPayout(
   const payout = await one<{
     id: string; courier_id: string; amount_cents: number; status: string;
     method: string; provider_transfer_id: string | null; pix_key_snapshot: string | null;
+    woovi_amount_cents?: number | null; manual_confirmed_at?: string | null;
   }>(db, 'select * from public.payouts where id = $1 for update', [payoutId]);
   if (!payout) throw new ApiError(404, 'not_found', 'Repasse não encontrado.');
 
@@ -247,17 +300,26 @@ export async function confirmManualPayout(
     [payout.courier_id]);
   const walletCents = num(walletRow?.available_cents);
 
-  if (payout.status === 'done') {
+  const totalAmount = num(payout.amount_cents);
+  const wooviAmount = Math.min(num(payout.woovi_amount_cents), totalAmount);
+  const manualAmount = totalAmount - wooviAmount;
+  if (payout.status === 'done' || payout.manual_confirmed_at) {
     return {
       payout_id: payout.id, courier_id: payout.courier_id,
-      amount_cents: num(payout.amount_cents), already_confirmed: true,
+      amount_cents: totalAmount, manual_amount_cents: manualAmount,
+      woovi_amount_cents: wooviAmount, already_confirmed: true,
       wallet_cents: walletCents,
     };
+  }
+  if (manualAmount <= 0) {
+    throw new ApiError(409, 'woovi_payout',
+      'Este ciclo sai pelo saque automático da subconta Woovi. '
+      + 'Se ele falhar, use o fallback manual no card Woovi.');
   }
   if (payout.status === 'failed') {
     throw new ApiError(409, 'payout_failed', 'Este repasse falhou e o saldo já foi devolvido.');
   }
-  if (payout.method !== 'manual_pix' || payout.provider_transfer_id) {
+  if (!['manual_pix', 'misto'].includes(payout.method) || payout.provider_transfer_id) {
     throw new ApiError(409, 'payout_legacy',
       'Repasse automático antigo (Asaas): ele se conclui pelo retorno do provedor, não por aqui.');
   }
@@ -272,7 +334,7 @@ export async function confirmManualPayout(
     }
     snapshot = `${courier.pix_key_type ?? 'cpf'}:${courier.pix_key}`;
   }
-  const amount = num(payout.amount_cents);
+  const amount = manualAmount;
   if (walletCents < amount) {
     throw new ApiError(422, 'insufficient_wallet',
       'O saldo atual do motoboy é menor que o valor do ciclo fechado '
@@ -300,6 +362,7 @@ export async function confirmManualPayout(
      values ($1, 'payout.confirmed', 'payouts', $2, $3::jsonb)`,
     [actorId, payout.id, JSON.stringify({
       courier_id: payout.courier_id, amount_cents: amount,
+      woovi_amount_cents: wooviAmount,
       wallet_after_cents: walletCents - amount, note: note ?? null,
     })]);
   await query(db,
@@ -309,13 +372,16 @@ export async function confirmManualPayout(
      JSON.stringify({ payout_id: payout.id }), `payout-done:${payout.id}`]);
 
   return {
-    payout_id: payout.id, courier_id: payout.courier_id, amount_cents: amount,
+    payout_id: payout.id, courier_id: payout.courier_id, amount_cents: totalAmount,
+    manual_amount_cents: amount, woovi_amount_cents: wooviAmount,
     already_confirmed: false, wallet_cents: walletCents - amount,
   };
 }
 
 export interface DuePayout {
-  id: string; amount_cents: number; deliveries_count: number; status: string;
+  id: string; amount_cents: number; woovi_amount_cents: number;
+  manual_amount_cents: number; manual_confirmed_at: string | null;
+  deliveries_count: number; status: string;
   method: string; period_start: string; period_end: string;
   cycle_start_at: string | null; cycle_end_at: string | null;
   closed_at: string | null; confirmed_at: string | null; created_at: string;
@@ -323,6 +389,9 @@ export interface DuePayout {
 
 const payoutView = (r: Record<string, unknown>): DuePayout => ({
   id: String(r.id), amount_cents: num(r.amount_cents),
+  woovi_amount_cents: num(r.woovi_amount_cents),
+  manual_amount_cents: Math.max(0, num(r.amount_cents) - num(r.woovi_amount_cents)),
+  manual_confirmed_at: iso(r.manual_confirmed_at),
   deliveries_count: num(r.deliveries_count), status: String(r.status),
   method: String(r.method ?? 'asaas'),
   period_start: String(r.period_start).slice(0, 10),

@@ -11,6 +11,7 @@ import { Pagination, usePagination } from '@/components/Pagination';
 import {
   accumulatingOnly, applyConfirmedPayout, dueQueue, remainingDue, searchHistory,
 } from '@/lib/payoutFlow';
+import { WooviCard } from './WooviCard';
 
 /**
  * Repasses semanais (etapa B): o ciclo fecha no dia configurado e congela
@@ -20,7 +21,9 @@ import {
  */
 
 interface DuePayout {
-  id: string; amount_cents: number; deliveries_count: number; status: string;
+  id: string; amount_cents: number; woovi_amount_cents?: number;
+  manual_amount_cents?: number; manual_confirmed_at?: string | null;
+  deliveries_count: number; status: string;
   method: string; period_start: string; period_end: string;
   cycle_start_at: string | null; cycle_end_at: string | null;
   closed_at: string | null; confirmed_at: string | null; created_at: string;
@@ -80,18 +83,20 @@ export function PayoutsTab() {
   const confirm = async (payout: DuePayout, courier: CourierRow) => {
     setBusy(payout.id); setMsg(null);
     try {
-      const res = await apiPost<{ already_confirmed: boolean }>(
+      const res = await apiPost<{ already_confirmed: boolean; manual_amount_cents?: number }>(
         `/admin/monetization/payouts/${payout.id}/confirm`, {});
       // Risca da lista na hora: sai da fila, entra no histórico e o
-      // contador de restantes atualiza sem recarregar a tela.
-      const next = data ? applyConfirmedPayout(data, payout.id, new Date().toISOString()) : data;
+      // contador de restantes atualiza sem recarregar a tela. Ciclo
+      // misto (parte Woovi) recarrega: ele só fecha com o saque também.
+      const next = data && !(payout.woovi_amount_cents)
+        ? applyConfirmedPayout(data, payout.id, new Date().toISOString()) : data;
       if (next) setData(next);
       const remaining = next ? remainingDue(next.couriers) : { couriers: 0, cents: 0 };
       setMsg({
         tone: 'green',
         text: (res.already_confirmed
           ? `Repasse de ${courier.name} já estava confirmado — nada foi debitado de novo.`
-          : `Repasse de ${brl(payout.amount_cents)} para ${courier.name} confirmado e riscado da lista.`)
+          : `Repasse manual de ${brl(res.manual_amount_cents ?? payout.amount_cents)} para ${courier.name} confirmado.`)
           + (remaining.couriers
             ? ` Restam ${remaining.couriers} motoboy(s), ${brl(remaining.cents)} a repassar.`
             : ' Fila zerada: ninguém esperando repasse. 🎉'),
@@ -190,6 +195,8 @@ export function PayoutsTab() {
           </Button>
         </div>
       </Card>
+
+      <WooviCard />
 
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
@@ -297,10 +304,17 @@ export function PayoutsTab() {
                       </p>
                       <p className="text-xs text-brand-muted">
                         Ciclo {dayBR(p.period_start)} a {dayBR(p.period_end)}
-                        {p.method !== 'manual_pix' ? ' · repasse automático antigo (Asaas)' : ''}
+                        {p.method === 'asaas' ? ' · repasse automático antigo (Asaas)' : ''}
+                        {p.method === 'woovi_subaccount'
+                          ? ` · saque automático Woovi de ${brl(p.woovi_amount_cents ?? p.amount_cents)} (menos a taxa)`
+                          : ''}
+                        {p.method === 'misto'
+                          ? ` · ${brl(p.woovi_amount_cents ?? 0)} pela Woovi + ${brl(p.manual_amount_cents ?? 0)} manual`
+                          : ''}
+                        {p.manual_confirmed_at ? ' · parte manual já paga' : ''}
                       </p>
                     </div>
-                    {p.method === 'manual_pix' && confirming !== p.id && (
+                    {(p.method === 'manual_pix' || p.method === 'misto') && !p.manual_confirmed_at && confirming !== p.id && (
                       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                         <Button variant="outline" className="min-h-12 flex-1 text-base sm:flex-none"
                           disabled={!c.pix_key} onClick={() => copyPix(c)}>
@@ -319,7 +333,7 @@ export function PayoutsTab() {
                   {confirming === p.id && (
                     <div className="mt-3 rounded-2xl bg-white p-4">
                       <p className="text-sm">
-                        Confirma que pagou <b>{brl(p.amount_cents)}</b> para{' '}
+                        Confirma que pagou <b>{brl(p.manual_amount_cents ?? p.amount_cents)}</b> para{' '}
                         <b>{c.name}</b> na chave <b className="break-all">{pixLabel(c)}</b>?
                         Ao confirmar, esse ciclo zera na carteira dele. Os{' '}
                         <b>{brl(c.accumulating_cents)}</b> da semana atual continuam contando.
@@ -335,6 +349,24 @@ export function PayoutsTab() {
                         </Button>
                       </div>
                     </div>
+                  )}
+                  {(p.woovi_amount_cents ?? 0) > 0 && (
+                    <button type="button" disabled={busy === `fallback-${p.id}`}
+                      className="mt-3 text-xs font-bold text-brand-orange underline"
+                      onClick={async () => {
+                        if (!window.confirm(
+                          `Passar a parte Woovi (${brl(p.woovi_amount_cents ?? 0)}) de ${c.name} para a fila manual? `
+                          + 'O valor volta da subconta e você paga o Pix manualmente.')) return;
+                        setBusy(`fallback-${p.id}`); setMsg(null);
+                        try {
+                          await apiPost(`/admin/monetization/payouts/${p.id}/woovi-fallback`, {});
+                          setMsg({ tone: 'green', text: `Parte Woovi de ${c.name} passou para a fila manual.` });
+                          void load(true);
+                        } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+                        setBusy(null);
+                      }}>
+                      Saque Woovi falhou? Passar para manual
+                    </button>
                   )}
                 </div>
               ))}

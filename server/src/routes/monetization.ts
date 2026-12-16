@@ -17,15 +17,20 @@ import {
 import {
   ACCESS_LEVEL_LABELS, cancelAutoRenew, cancelSubscriptionPayment, createGatewayCharge, deriveSubscription,
   failSubscriptionPayment, formatBRL, normalizeAccessLevel, prepareSubscriptionPayment,
+  refundSubscriptionPayment,
   STATUS_LABELS, SUBSCRIPTION_BLOCK_MESSAGE, subscriptionView, toDate,
   type SubscriptionRow,
 } from '../subscription';
 import {
   cancelRecharge, createRechargeCharge, failRecharge, listPackages, listTiers,
-  prepareRecharge, rechargeOptionsView,
+  prepareRecharge, rechargeOptionsView, refundRecharge,
 } from '../recharge';
 import { pagination, parseBody, uuidParam } from './helpers';
 import { adminPayoutsView, confirmManualPayout } from '../payouts';
+import {
+  deleteWooviCharge, fallbackWooviPayoutToManual, handleWooviRechargeRefund,
+  processWooviAll, processWooviDebits, wooviAdminView,
+} from '../woovi';
 
 /**
  * API de monetização (contrato com o frontend):
@@ -63,10 +68,22 @@ async function auditMonetization(
   db: Db, actorId: string, action: string, entity: string, entityId: string,
   data: Record<string, unknown>,
 ) {
+  const sanitize = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sanitize);
+    if (v && typeof v === 'object' && !(v instanceof Date)) {
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, val]) => [
+        k,
+        k === 'coupon_code' || (k === 'code' && action.includes('coupon'))
+          ? '[mascarado]'
+          : k === 'email' && typeof val === 'string' ? val.replace(/^[^@]+/, '***') : sanitize(val),
+      ]));
+    }
+    return v;
+  };
   await query(db,
     `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
      values ($1, $2, $3, $4, $5::jsonb)`,
-    [actorId, action, entity, entityId, JSON.stringify(data)]);
+    [actorId, action, entity, entityId, JSON.stringify(sanitize(data))]);
 }
 
 
@@ -598,6 +615,14 @@ export function monetizationRoutes(app: FastifyInstance): void {
   app.post('/merchant/recharge/:id/cancel', { preHandler: requireAuth('merchant') }, async (req) => {
     const id = uuidParam(req);
     const uid = req.user!.id;
+    // Cobrança Woovi: cancela lá também (best-effort; o cancelamento
+    // local não fica refém da rede). Pagamento depois ainda credita.
+    const provider = await tx(uid, (db) => one<{ provider: string; status: string }>(db,
+      'select provider, status from public.merchant_recharges where id = $1 and merchant_id = $2',
+      [id, uid]));
+    if (provider?.provider === 'woovi' && provider.status === 'pending') {
+      await deleteWooviCharge(id).catch(() => false);
+    }
     const out = await tx(uid, (db) => cancelRecharge(db, id, uid));
     return { recharge_id: id, ...out };
   });
@@ -737,6 +762,35 @@ export function monetizationRoutes(app: FastifyInstance): void {
     } catch (e) {
       return { ok: false, configured: true, message: (e as Error).message };
     }
+  });
+
+  // Estorno/chargeback feito no app InfinitePay não chega por webhook:
+  // o superadmin registra aqui e o GO retira créditos/período uma vez só
+  // (funções idempotentes; repetir não retira de novo).
+  app.post('/admin/monetization/infinitepay/refund', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      kind: z.enum(['recharge', 'subscription']),
+      id: z.string().uuid(),
+      type: z.enum(['refunded', 'chargeback']),
+    }), req);
+    return tx(req.user!.id, async (db) => {
+      await rateLimit(db, `infinitepay-refund:${req.user!.id}`, 30);
+      const table = b.kind === 'recharge' ? 'merchant_recharges' : 'subscription_payments';
+      const row = await one<{ status: string; provider: string }>(db,
+        `select status, provider from public.${table} where id = $1`, [b.id]);
+      if (!row) throw new ApiError(404, 'not_found', 'Pagamento não encontrado.');
+      if (row.provider !== 'infinitepay') {
+        throw new ApiError(409, 'provider_mismatch', 'Este pagamento não é da InfinitePay.');
+      }
+      if (b.kind === 'recharge') await refundRecharge(db, b.id, b.type);
+      else await refundSubscriptionPayment(db, b.id, b.type);
+      await auditMonetization(db, req.user!.id, 'infinitepay.manual_refund',
+        table, b.id, { kind: b.kind, type: b.type, previous_status: row.status });
+      const fresh = await one<{ status: string }>(db,
+        `select status from public.${table} where id = $1`, [b.id]);
+      return { ok: true, status: fresh?.status ?? b.type };
+    });
   });
 
   // ------------------------------------------------- pacotes/faixas (admin)
@@ -1187,6 +1241,78 @@ export function monetizationRoutes(app: FastifyInstance): void {
   app.get('/admin/monetization/payouts', admin, async (req) => {
     await requireSuperadmin(req);
     return tx(req.user!.id, (db) => adminPayoutsView(db));
+  });
+
+  // Woovi: card em Repasses (provedor de recarga, modo de saque, taxa,
+  // contagens) + retry manual. Sem chave/flag no servidor, responde o
+  // estado honesto e não chama nada. Mensalidade segue InfinitePay.
+  app.get('/admin/monetization/woovi', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, (db) => wooviAdminView(db));
+  });
+  app.get('/admin/monetization/woovi-subaccounts', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, (db) => wooviAdminView(db));
+  });
+
+  app.put('/admin/monetization/woovi', admin, async (req) => {
+    await requireSuperadmin(req);
+    const b = parseBody(z.object({
+      recharge_provider: z.enum(['infinitepay', 'woovi']).optional(),
+      withdraw_mode: z.enum(['weekly', 'anytime', 'both']).optional(),
+      withdraw_fee_policy: z.enum(['platform', 'courier', 'one_free_weekly']).optional(),
+      withdraw_fee_cents: z.number().int().min(0).max(100_000).optional(),
+      withdraw_min_cents: z.number().int().min(0).max(100_000_000).optional(),
+    }), req);
+    return tx(req.user!.id, async (db) => {
+      await rateLimit(db, `monetization-woovi:${req.user!.id}`, 30);
+      const patch: Partial<MonetizationConfig> = {};
+      if (b.recharge_provider !== undefined) patch.recharge_provider = b.recharge_provider;
+      if (b.withdraw_mode !== undefined) patch.woovi_withdraw_mode = b.withdraw_mode;
+      if (b.withdraw_fee_policy !== undefined) patch.woovi_withdraw_fee_policy = b.withdraw_fee_policy;
+      if (b.withdraw_fee_cents !== undefined) patch.woovi_withdraw_fee_cents = b.withdraw_fee_cents;
+      if (b.withdraw_min_cents !== undefined) patch.woovi_withdraw_min_cents = b.withdraw_min_cents;
+      await saveMonetizationConfig(db, patch, {
+        actorId: req.user!.id, reason: 'Configuração Woovi (Admin)',
+        action: 'monetization.woovi_update',
+      });
+      return wooviAdminView(db);
+    });
+  });
+
+  app.post('/admin/monetization/woovi/process', admin, async (req) => {
+    await requireSuperadmin(req);
+    await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `woovi-process:${req.user!.id}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+      }
+    });
+    const result = await processWooviAll({ force: true });
+    const view = await tx(req.user!.id, (db) => wooviAdminView(db));
+    return { ok: true, result, ...view };
+  });
+  app.post('/admin/monetization/woovi-subaccounts/process', admin, async (req) => {
+    await requireSuperadmin(req);
+    await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `woovi-subaccounts:${req.user!.id}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+      }
+    });
+    const result = await processWooviAll({ force: true });
+    const view = await tx(req.user!.id, (db) => wooviAdminView(db));
+    return { ok: true, result, ...view };
+  });
+
+  // Fallback manual: parte Woovi do ciclo volta para a fila manual.
+  app.post('/admin/monetization/payouts/:id/woovi-fallback', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const result = await tx(req.user!.id, async (db) => {
+      await rateLimit(db, `woovi-fallback:${req.user!.id}`, 30);
+      return fallbackWooviPayoutToManual(db, id, req.user!.id);
+    });
+    void processWooviDebits({ force: true }).catch(() => undefined);
+    return { ok: true, ...result };
   });
 
   app.post('/admin/monetization/payouts/:id/confirm', admin, async (req) => {

@@ -34,6 +34,19 @@ interface PayoutSummary {
   accumulating_deliveries: number; total_cents: number;
   due_payouts: { id: string; amount_cents: number; deliveries_count: number; period_start: string; period_end: string }[];
 }
+interface WooviView {
+  enabled: boolean; key_configured: boolean; status: string | null;
+  semana_cents: number; disponivel_cents: number; pago_cents: number;
+  next_close_at: string; withdraw_mode: 'weekly' | 'anytime' | 'both';
+  withdraw_min_cents: number; withdraw_fee_policy: string;
+  withdraw_fee_cents: number; saque_status: string | null;
+  saque_amount_cents: number | null; pix_mascarada: string | null;
+  ultimos_saques: {
+    id: string; kind: string; status: string; bruto_cents: number;
+    taxa_cents: number | null; liquido_cents: number;
+    created_at: string | null; paid_at: string | null;
+  }[];
+}
 interface HistoryData {
   period: HistoryPeriod; offset: number;
   range: { start_date: string; end_date: string };
@@ -94,7 +107,31 @@ export default function CourierEarnings() {
     } catch (e) { setPixMsg({ tone: 'red', text: errorMessage(e) }); }
     setActivatingPix(false);
   };
+  const doWithdraw = async () => {
+    setWithdrawing(true); setWithdrawMsg(null);
+    try {
+      const typed = Math.round(Number(withdrawReais.replace(',', '.')) * 100);
+      const res = await apiPost<{ woovi?: WooviView; processed?: number }>(
+        '/courier/me/woovi/withdraw',
+        Number.isFinite(typed) && typed > 0 ? { amount_cents: typed } : {});
+      if (res.woovi) setWoovi(res.woovi);
+      setConfirmingWithdraw(false);
+      setWithdrawMsg({
+        tone: 'green',
+        text: res.processed
+          ? 'Saque enviado! O Pix cai na sua chave em instantes.'
+          : 'Saque solicitado e em processamento. Se demorar, a equipe GO confere para você.',
+      });
+      void loadEarnings();
+    } catch (e) { setWithdrawMsg({ tone: 'red', text: errorMessage(e) }); }
+    setWithdrawing(false);
+  };
   const [summary, setSummary] = useState<PayoutSummary | null>(null);
+  const [woovi, setWoovi] = useState<WooviView | null>(null);
+  const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
+  const [withdrawReais, setWithdrawReais] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawMsg, setWithdrawMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [termsAcceptedAt, setTermsAcceptedAt] = useState<string | null>(null);
   const [acceptingTerms, setAcceptingTerms] = useState(false);
   const [histPeriod, setHistPeriod] = useState<HistoryPeriod>('month');
@@ -111,11 +148,12 @@ export default function CourierEarnings() {
     if (!profile) return Promise.resolve();
     return apiGet<{
       transactions: Tx[]; payouts: Payout[]; payout_summary?: PayoutSummary;
-      payout_terms_accepted_at?: string | null;
+      payout_terms_accepted_at?: string | null; woovi_subaccount?: WooviView;
     }>('/courier/me/earnings')
       .then((data) => {
         setTxs(data.transactions ?? []); setPayouts(data.payouts ?? []);
         setSummary(data.payout_summary ?? null);
+        setWoovi(data.woovi_subaccount ?? null);
         setTermsAcceptedAt(data.payout_terms_accepted_at ?? null);
         setLoading(false);
       })
@@ -254,6 +292,142 @@ export default function CourierEarnings() {
                   {' · '}acumulando nesta semana: <b className="text-brand-yellow">{money(summary.accumulating_cents)}</b>
                 </p>
               )}
+              {woovi && (
+                <div className="mt-4 rounded-2xl bg-white/[0.06] p-3">
+                  <p className="flex flex-wrap items-center gap-2 font-display font-extrabold">
+                    Sua subconta Woovi
+                    {woovi.status === 'ativa'
+                      ? <Badge tone="green">Subconta ativa</Badge>
+                      : woovi.status
+                        ? <Badge tone="yellow">Subconta {woovi.status}</Badge>
+                        : <Badge tone="gray">Subconta ainda não criada</Badge>}
+                    {!woovi.enabled && <Badge tone="gray">Integração desativada</Badge>}
+                  </p>
+                  <p className="mt-2 text-xs font-bold uppercase tracking-wide text-white/55">
+                    Disponível para saque (líquido)
+                  </p>
+                  <p className="font-display text-3xl font-extrabold text-brand-yellow">
+                    {money(Math.max(0, woovi.disponivel_cents - woovi.withdraw_fee_cents))}
+                  </p>
+                  <div className="mt-1 space-y-0.5 text-sm text-white/70">
+                    <p>Saldo das corridas: <b>{money(woovi.disponivel_cents)}</b></p>
+                    <p>Taxa de operação do gateway de pagamento: <b>− {brl(woovi.withdraw_fee_cents)}</b></p>
+                    <p>Cai no seu Pix: <b className="text-brand-yellow">
+                      {money(Math.max(0, woovi.disponivel_cents - woovi.withdraw_fee_cents))}
+                    </b></p>
+                    <p className="text-xs text-white/55">
+                      Nesta semana na subconta: {money(woovi.semana_cents)}
+                      {' · '}já pago: {money(woovi.pago_cents)}
+                    </p>
+                  </div>
+                  <p className="mt-2 rounded-xl bg-white/[0.06] p-2 text-xs leading-relaxed text-white/70">
+                    O GO Delivery não cobra comissão por corrida. Sua mensalidade é fixa.
+                    O desconto de {brl(woovi.withdraw_fee_cents)} por saque é a taxa de
+                    operação do gateway de pagamento e só é cobrado no momento do saque.
+                  </p>
+                  <p className="mt-1 text-xs text-white/55">
+                    {woovi.withdraw_mode === 'weekly'
+                      ? `O saque é automático no fechamento (${new Date(woovi.next_close_at).toLocaleDateString('pt-BR')}).`
+                      : `Você pode sacar quando quiser, com saldo mínimo de ${brl(woovi.withdraw_min_cents)}.`}
+                  </p>
+                  {woovi.saque_status && (
+                    <p className="mt-2 text-sm text-white/70">
+                      Último saque: <b>{woovi.saque_status}</b>
+                      {woovi.saque_amount_cents != null ? <> de {money(woovi.saque_amount_cents)}</> : null}
+                    </p>
+                  )}
+                  {woovi.withdraw_mode !== 'weekly' && woovi.enabled && !confirmingWithdraw && (
+                    <div className="mt-3 space-y-2">
+                      {woovi.disponivel_cents < woovi.withdraw_min_cents ? (
+                        <p className="text-sm font-semibold text-brand-yellow">
+                          Saque mínimo de {brl(woovi.withdraw_min_cents)} de saldo: faltam{' '}
+                          {brl(woovi.withdraw_min_cents - woovi.disponivel_cents)} para liberar.
+                          Ao sacar, cai no Pix o saldo menos {brl(woovi.withdraw_fee_cents)}{' '}
+                          da taxa de operação do gateway de pagamento.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="flex gap-2">
+                            <Input value={withdrawReais} inputMode="decimal"
+                              placeholder={`Valor (mín. ${brl(woovi.withdraw_min_cents)})`}
+                              onChange={(e) => setWithdrawReais(e.target.value)}
+                              className="min-w-0 flex-1" />
+                            <Button variant="outline"
+                              onClick={() => setWithdrawReais(
+                                (woovi.disponivel_cents / 100).toFixed(2).replace('.', ','))}>
+                              Sacar tudo
+                            </Button>
+                          </div>
+                          <Button block
+                            disabled={woovi.status !== 'ativa'
+                              || !(Math.round(Number(withdrawReais.replace(',', '.')) * 100)
+                                >= woovi.withdraw_min_cents)
+                              || Math.round(Number(withdrawReais.replace(',', '.')) * 100)
+                                > woovi.disponivel_cents}
+                            onClick={() => { setConfirmingWithdraw(true); setWithdrawMsg(null); }}>
+                            Sacar
+                          </Button>
+                          <p className="text-xs text-white/55">
+                            O valor digitado é o bruto que sai do seu saldo. Dele desconta{' '}
+                            {brl(woovi.withdraw_fee_cents)} da taxa de operação do gateway
+                            de pagamento; o restante fica disponível e só saca de novo ao
+                            juntar {brl(woovi.withdraw_min_cents)}.
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {confirmingWithdraw && (
+                    <div className="mt-3 rounded-2xl bg-brand-black p-3 text-sm">
+                      {(() => {
+                        const typed = Math.round(Number(withdrawReais.replace(',', '.')) * 100);
+                        const bruto = Number.isFinite(typed) && typed > 0
+                          ? typed : woovi.disponivel_cents;
+                        return (<>
+                          <p>Saldo das corridas que vai sacar: <b>{money(bruto)}</b></p>
+                          <p>Taxa de operação do gateway de pagamento: <b>− {brl(woovi.withdraw_fee_cents)}</b></p>
+                          <p>Cai no seu Pix{woovi.pix_mascarada ? <> ({woovi.pix_mascarada})</> : null}:{' '}
+                            <b className="text-brand-yellow">
+                              {money(Math.max(0, bruto - woovi.withdraw_fee_cents))}
+                            </b>
+                          </p>
+                          <p className="text-white/60">
+                            Restam {money(woovi.disponivel_cents - bruto)} de saldo.
+                            O GO Delivery não cobra comissão por corrida; sua mensalidade
+                            é fixa e a taxa do gateway só desconta no saque.
+                          </p>
+                        </>);
+                      })()}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button loading={withdrawing} onClick={doWithdraw}>
+                          Confirmar saque
+                        </Button>
+                        <Button variant="outline" onClick={() => setConfirmingWithdraw(false)}>
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {withdrawMsg && <div className="mt-3"><Alert tone={withdrawMsg.tone}>{withdrawMsg.text}</Alert></div>}
+                  {woovi.ultimos_saques.length > 0 && (
+                    <ul className="mt-3 divide-y divide-white/10 text-sm">
+                      {woovi.ultimos_saques.slice(0, 5).map((saque) => (
+                        <li key={saque.id} className="flex flex-wrap items-center gap-2 py-2">
+                          <span className="min-w-0 flex-1 text-white/70">
+                            {saque.kind === 'weekly' ? 'Fechamento semanal' : 'Saque pelo botão'}
+                            {' · '}{saque.status}
+                            {saque.paid_at ? ` · ${new Date(saque.paid_at).toLocaleDateString('pt-BR')}` : ''}
+                          </span>
+                          <span className="text-xs text-white/55">
+                            bruto {brl(saque.bruto_cents)} − taxa do gateway {brl(saque.taxa_cents ?? 0)} ={' '}
+                            <b className="text-sm text-white">{brl(saque.liquido_cents)}</b>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           )}
           {panel === 'pix' && (
@@ -274,6 +448,17 @@ export default function CourierEarnings() {
                     Ativar meu Pix
                   </Button>
                 </div>
+              )}
+              {woovi && (
+                <p className="mt-2 text-sm text-white/70">
+                  Subconta Woovi: <b className="text-brand-yellow">
+                    {woovi.status === 'ativa' ? 'ativa'
+                      : woovi.status ?? 'ainda não criada'}
+                  </b>
+                  {woovi.enabled
+                    ? <> · nesta semana {money(woovi.semana_cents)} · disponível no fechamento de {new Date(woovi.next_close_at).toLocaleDateString('pt-BR')}</>
+                    : <> · integração desativada, repasse manual continua igual</>}
+                </p>
               )}
               {pixMsg && <div className="mt-3"><Alert tone={pixMsg.tone}>{pixMsg.text}</Alert></div>}
               {termsAcceptedAt ? (

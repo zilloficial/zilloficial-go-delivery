@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
-import { one, query, tx } from '../db';
+import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { pagination, parseBody, uuidParam } from './helpers';
 import {
@@ -63,10 +63,14 @@ export function communityRoutes(app: FastifyInstance): void {
       title: z.string().trim().min(3).max(120),
       body: z.string().trim().min(3).max(2000),
     }), req);
-    const post = await tx(req.user!.id, (db) => one(db,
+    const post = await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `community-post:${req.user!.id}`, 10)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas publicações. Aguarde um minuto.');
+      return one(db,
       `insert into public.community_posts(audience, author_id, title, body)
        values ($1, $2, $3, $4) returning id, title, body, created_at`,
-      [audience, req.user!.id, b.title, b.body]));
+      [audience, req.user!.id, b.title, b.body]);
+    });
     return reply.code(201).send({ post });
   });
 
@@ -118,10 +122,14 @@ export function communityRoutes(app: FastifyInstance): void {
     const audience = ownAudience(req);
     const post = await visiblePost(req, audience);
     const b = parseBody(z.object({ body: z.string().trim().min(1).max(1000) }), req);
-    const comment = await tx(req.user!.id, (db) => one(db,
+    const comment = await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `community-comment:${req.user!.id}`, 30)))
+        throw new ApiError(429, 'too_many_requests', 'Muitos comentários. Aguarde um minuto.');
+      return one(db,
       `insert into public.community_comments(post_id, author_id, body)
        values ($1, $2, $3) returning id, body, is_go, created_at`,
-      [post.id, req.user!.id, b.body]));
+      [post.id, req.user!.id, b.body]);
+    });
     return reply.code(201).send({ comment });
   });
 

@@ -1,4 +1,4 @@
-import { asaasEnvironment, env, infinitepayConfigured } from './config';
+import { asaasEnvironment, env, infinitepayConfigured, wooviEnabled, wooviKeyConfigured } from './config';
 import { one, query, type Db } from './db';
 import { ApiError } from './errors';
 
@@ -44,6 +44,14 @@ export interface MonetizationConfig {
   infinitepay_subscription_enabled: boolean;
   /** Dia de fechamento do ciclo de repasse (0=domingo..6=sábado; 1=segunda). */
   payout_close_weekday: number;
+  /** Quem recebe a recarga do lojista (mensalidade é sempre InfinitePay). */
+  recharge_provider: 'infinitepay' | 'woovi';
+  /** Saque da subconta Woovi: fechamento semanal, a qualquer hora, ou os dois. */
+  woovi_withdraw_mode: 'weekly' | 'anytime' | 'both';
+  /** Quem paga a taxa do saque Woovi (vista: R$ 1 por saque). */
+  woovi_withdraw_fee_policy: 'platform' | 'courier' | 'one_free_weekly';
+  woovi_withdraw_fee_cents: number;
+  woovi_withdraw_min_cents: number;
   version: number;
 }
 
@@ -91,7 +99,8 @@ const CONFIG_COLS = `model, plan_name, subscriptions_enabled, commission_enabled
   auto_renew_enabled, delinquency_block_enabled, subscription_price_cents, grace_days,
   commission_bps, custom_min_cents, custom_max_cents,
   infinitepay_enabled, infinitepay_recharges_enabled, infinitepay_subscription_enabled,
-  payout_close_weekday, version`;
+  payout_close_weekday, recharge_provider, woovi_withdraw_mode,
+  woovi_withdraw_fee_policy, woovi_withdraw_fee_cents, woovi_withdraw_min_cents, version`;
 
 function mapConfig(row: Record<string, unknown>): MonetizationConfig {
   return {
@@ -119,6 +128,17 @@ function mapConfig(row: Record<string, unknown>): MonetizationConfig {
     payout_close_weekday: Number.isInteger(Number(row.payout_close_weekday))
       && Number(row.payout_close_weekday) >= 0 && Number(row.payout_close_weekday) <= 6
       ? Number(row.payout_close_weekday) : 1,
+    // Snapshots anteriores à migration 0042: padrão InfinitePay.
+    recharge_provider: row.recharge_provider === 'woovi' ? 'woovi' : 'infinitepay',
+    woovi_withdraw_mode: row.woovi_withdraw_mode === 'anytime' || row.woovi_withdraw_mode === 'both'
+      ? row.woovi_withdraw_mode : 'weekly',
+    woovi_withdraw_fee_policy: row.woovi_withdraw_fee_policy === 'platform'
+      || row.woovi_withdraw_fee_policy === 'one_free_weekly'
+      ? row.woovi_withdraw_fee_policy : 'courier',
+    woovi_withdraw_fee_cents: Number.isFinite(Number(row.woovi_withdraw_fee_cents))
+      ? Number(row.woovi_withdraw_fee_cents) : 100,
+    woovi_withdraw_min_cents: Number.isFinite(Number(row.woovi_withdraw_min_cents))
+      ? Number(row.woovi_withdraw_min_cents) : 15000,
     version: Number(row.version),
   };
 }
@@ -173,7 +193,24 @@ export function infinitepayEnabledFor(cfg: MonetizationConfig, kind: PaymentKind
  * nem finge cobrança. Desligado só bloqueia link NOVO: link já gerado paga
  * e o webhook credita normalmente.
  */
-export function assertCanCharge(cfg: MonetizationConfig, kind: PaymentKind): 'infinitepay' | 'test' {
+export function assertCanCharge(
+  cfg: MonetizationConfig, kind: PaymentKind,
+): 'infinitepay' | 'woovi' | 'test' {
+  // Recarga na Woovi só com o provedor selecionado pelo Admin E a
+  // integração ligada no servidor (flag + AppID). Sem isso, erro
+  // honesto — nunca cai para outro gateway em silêncio. A mensalidade
+  // do motoboy continua sempre na InfinitePay (decisão do dono).
+  if (kind === 'recharge' && cfg.recharge_provider === 'woovi') {
+    if (!wooviKeyConfigured()) {
+      throw new ApiError(503, 'integration_not_configured',
+        'Woovi selecionada para recargas, mas sem WOOVI_APP_ID no servidor.');
+    }
+    if (!wooviEnabled()) {
+      throw new ApiError(409, 'payments_disabled',
+        'Recargas pela Woovi estão desligadas no servidor (WOOVI_ENABLED).');
+    }
+    return 'woovi';
+  }
   if (infinitepayConfigured()) {
     if (!infinitepayEnabledFor(cfg, kind)) {
       throw new ApiError(409, 'payments_disabled',
@@ -233,6 +270,16 @@ export async function saveMonetizationConfig(
     throw new ApiError(400, 'invalid_payout_close_weekday',
       'Dia de fechamento do repasse: use 0 (domingo) a 6 (sábado).');
   }
+  if (next.recharge_provider !== 'infinitepay' && next.recharge_provider !== 'woovi') {
+    throw new ApiError(400, 'invalid_recharge_provider',
+      'Provedor de recarga inválido: use infinitepay ou woovi.');
+  }
+  if (!['weekly', 'anytime', 'both'].includes(next.woovi_withdraw_mode)
+    || !['platform', 'courier', 'one_free_weekly'].includes(next.woovi_withdraw_fee_policy)
+    || next.woovi_withdraw_fee_cents < 0 || next.woovi_withdraw_min_cents < 0) {
+    throw new ApiError(400, 'invalid_woovi_withdraw_config',
+      'Configuração de saque Woovi inválida (modo, taxa ou mínimo).');
+  }
   if (next.custom_max_cents != null && next.custom_max_cents < next.custom_min_cents) {
     throw new ApiError(400, 'invalid_body', 'Valor máximo da recarga personalizada menor que o mínimo.');
   }
@@ -246,7 +293,10 @@ export async function saveMonetizationConfig(
        custom_min_cents = $15, custom_max_cents = $16,
        infinitepay_enabled = $17, infinitepay_recharges_enabled = $18,
        infinitepay_subscription_enabled = $19, payout_close_weekday = $20,
-       version = $21, updated_by = $22, updated_at = now()
+       recharge_provider = $21, woovi_withdraw_mode = $22,
+       woovi_withdraw_fee_policy = $23, woovi_withdraw_fee_cents = $24,
+       woovi_withdraw_min_cents = $25,
+       version = $26, updated_by = $27, updated_at = now()
      where id = 1`,
     [next.model, next.plan_name, next.subscriptions_enabled, next.commission_enabled,
      next.recharge_fee_enabled, next.trial_enabled, next.trial_days, next.coupons_enabled,
@@ -255,6 +305,9 @@ export async function saveMonetizationConfig(
      next.custom_min_cents, next.custom_max_cents,
      next.infinitepay_enabled, next.infinitepay_recharges_enabled,
      next.infinitepay_subscription_enabled, next.payout_close_weekday,
+     next.recharge_provider, next.woovi_withdraw_mode,
+     next.woovi_withdraw_fee_policy, next.woovi_withdraw_fee_cents,
+     next.woovi_withdraw_min_cents,
      next.version, opts.actorId]);
 
   const snapshot = (c: MonetizationConfig) => JSON.stringify(c);

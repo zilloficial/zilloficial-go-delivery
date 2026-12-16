@@ -119,6 +119,11 @@ export async function callIntegratedOrder(
     if (fresh?.status === 'called' && fresh.delivery_id) {
       return { delivery_id: fresh.delivery_id, price_total_cents: price.total_cents };
     }
+    // Descartado (ou qualquer estado != waiting) durante o cálculo da rota
+    // não é chamado: sem reserva, sem dispatch, sem sobrescrever o descarte.
+    if (!fresh || fresh.status !== 'waiting') {
+      throw new ApiError(409, 'order_not_waiting', 'Este pedido não está aguardando chamada.');
+    }
     const quote = await one<{ id: string }>(db,
       `insert into public.delivery_quotes(
          merchant_id, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, distance_m, duration_s,
@@ -206,9 +211,20 @@ async function merchantByApiKey(req: FastifyRequest): Promise<string> {
     || (auth?.startsWith('Bearer ') ? auth.slice(7) : '');
   if (!key) throw new ApiError(401, 'invalid_api_key', 'Chave de integração ausente.');
   const hash = hashIntegrationKey(key);
-  const row = await tx(null, (db) => one<{ merchant_id: string; key_hash: string; key_revoked_at: string | null }>(db,
-    'select merchant_id, key_hash, key_revoked_at from public.merchant_integrations where key_hash = $1', [hash]));
-  if (!row || row.key_revoked_at || !integrationKeyMatches(key, row.key_hash)) {
+  const row = await tx(null, async (db) => {
+    if (!(await hitRateLimit(db, `integration-ip:${req.ip}`, 180)))
+      throw new ApiError(429, 'too_many_requests', 'Muitas chamadas. Aguarde um minuto.');
+    return one<{ merchant_id: string; key_hash: string; key_revoked_at: string | null; account_ok: boolean }>(db,
+      `select i.merchant_id, i.key_hash, i.key_revoked_at,
+              (p.deleted_at is null and p.blocked_at is null and p.banned_at is null
+               and (p.suspended_until is null or p.suspended_until <= now())
+               and m.document_status in ('legacy','approved')) as account_ok
+         from public.merchant_integrations i
+         join public.profiles p on p.id = i.merchant_id
+         join public.merchants m on m.id = i.merchant_id
+        where i.key_hash = $1`, [hash]);
+  });
+  if (!row || row.key_revoked_at || !row.account_ok || !integrationKeyMatches(key, row.key_hash)) {
     throw new ApiError(401, 'invalid_api_key', 'Chave de integração inválida ou revogada.');
   }
   await tx(null, async (db) => {

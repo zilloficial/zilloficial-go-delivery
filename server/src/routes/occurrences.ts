@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
-import { one, query, tx } from '../db';
+import { hitRateLimit, one, query, tx } from '../db';
+import { maybeEnqueueWooviCredit, processWooviCredits } from '../woovi';
 import { ApiError } from '../errors';
 import {
   canEscalateOccurrence, canResolveOccurrence, canSeeOccurrence,
@@ -58,6 +59,8 @@ export function occurrenceRoutes(app: FastifyInstance): void {
       throw new ApiError(422, 'delivery_required', 'Ocorrência do motoboy é sempre de uma corrida.');
     }
     const created = await tx(uid, async (db) => {
+      if (!(await hitRateLimit(db, `occurrence-create:${uid}`, 10)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas ocorrências. Aguarde um minuto.');
       let delivery: { id: string; code: string; merchant_id: string; courier_id: string | null; status: string } | null = null;
       if (b.delivery_id) {
         delivery = await one(db,
@@ -154,6 +157,8 @@ export function occurrenceRoutes(app: FastifyInstance): void {
     const role = req.user!.role;
     const b = parseBody(z.object({ body: z.string().trim().min(1).max(1000) }), req);
     const message = await tx(uid, async (db) => {
+      if (!(await hitRateLimit(db, `occurrence-msg:${uid}`, 30)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas mensagens. Aguarde um minuto.');
       if (role === 'admin' || role === 'superadmin') {
         await query(db, "select public.require_admin('deliveries')");
       }
@@ -248,7 +253,11 @@ export function occurrenceRoutes(app: FastifyInstance): void {
   // lojista e paga o motoboy igual (sem estorno automático).
   app.post('/deliveries/:id/confirm-return-courier', { preHandler: requireAuth('courier') }, async (req) => {
     const id = uuidParam(req);
-    await tx(req.user!.id, (db) => query(db, 'select public.courier_confirm_return($1)', [id]));
+    await tx(req.user!.id, async (db) => {
+      await query(db, 'select public.courier_confirm_return($1)', [id]);
+      await maybeEnqueueWooviCredit(db, id).catch(() => false);
+    });
+    void processWooviCredits({ deliveryId: id, force: true }).catch(() => undefined);
     return { ok: true, status: 'returned' };
   });
 }

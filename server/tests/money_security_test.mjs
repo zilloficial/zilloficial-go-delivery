@@ -109,7 +109,7 @@ test('cupom: falha libera a reserva; recarga antiga sem marca não libera', asyn
 test('cupom: confirmação não conta de novo quem já reservou', async () => {
   const base = {
     id: 'rec-1', merchant_id: 'm1', status: 'pending', credits_cents: 9190,
-    fee_cents: 810, fee_bps: 1000, package_name: null, coupon_code: 'GO10',
+    fee_cents: 810, fee_bps: 1000, discount_cents: 810, package_name: null, coupon_code: 'GO10',
     gateway_fee_cents: 0,
   };
   for (const [metadata, expected] of [[{ coupon_reserved: true }, 0], [{}, 1]]) {
@@ -172,10 +172,14 @@ test('estorno de mensalidade empilhada encurta o paid_until', async () => {
     ['from public.subscription_payments where id', [pay]],
     ['from public.monetization_config', [CFG]],
     ['from public.courier_subscriptions', [sub]],
+    ['period_start, period_end from public.subscription_payments', [
+      { status: 'refunded', period_start: '2026-01-01T00:00:00.000Z', period_end: '2026-02-01T00:00:00.000Z' },
+      { status: 'confirmed', period_start: '2026-02-01T00:00:00.000Z', period_end: '2026-03-01T00:00:00.000Z' }]],
   ]);
   await refundSubscriptionPayment(db, 'p1', 'refunded');
   const update = db.calls.find((c) => c.text.includes('set paid_until'));
   assert.ok(update, 'paid_until atualizado');
-  // 01/mar − 31 dias (duração do pagamento estornado) = 29/jan.
+  // Recomputo: âncora 01/jan + duração do mês restante (28 dias) = 29/jan,
+  // sem depender da ordem dos estornos.
   assert.equal(update.params[1], '2026-01-29T00:00:00.000Z');
 });

@@ -55,6 +55,10 @@ export function callSoundRoutes(app: FastifyInstance): void {
          on conflict (key) do update set value = excluded.value, updated_at = now()`,
         [CALL_SOUND_KEY, JSON.stringify(setting)]);
       await query(db,
+        `insert into public.files(bucket, path, owner_id, mime, size) values ($1,$2,$3,$4,$5)
+         on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size`,
+        [CALL_SOUND_BUCKET, filePath, req.user!.id, mime, buf.length]);
+      await query(db,
         `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
          values ($1, 'admin.update_call_sound', 'app_settings', $2, $3::jsonb)`,
         [req.user!.id, CALL_SOUND_KEY, JSON.stringify({ old, new: setting })]);

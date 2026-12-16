@@ -6,6 +6,13 @@ import { one, query, tx } from './db';
  *  Seguro para reexecutar (status + provider_refund_id). Sem Asaas, não faz nada. */
 export async function processRefunds(deliveryId?: string): Promise<number> {
   if (!asaasConfigured()) return 0;
+  // Processing antigo sem id do provedor: pode ter sido aceito antes da
+  // queda do processo. Não repetir às cegas (risco de estorno dobrado);
+  // marca para conferência manual no provedor.
+  await tx(null, (db) => query(db,
+    `update public.refunds set error = 'stale_processing_manual_check'
+      where status = 'processing' and provider_refund_id is null
+        and updated_at < now() - interval '15 minutes'`));
   const rows = await tx(null, (db) =>
     query<{ id: string; amount_cents: number; reason: string; provider_payment_id: string | null }>(
       db,
@@ -38,7 +45,7 @@ export async function processRefunds(deliveryId?: string): Promise<number> {
     } catch (e) {
       await tx(null, (db) =>
         query(db, `update public.refunds set status = 'failed', error = $2 where id = $1`,
-          [r.id, (e as Error).message]),
+          [r.id, 'provider_error']),
       );
     }
   }

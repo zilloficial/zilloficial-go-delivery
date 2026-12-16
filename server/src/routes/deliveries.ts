@@ -11,6 +11,18 @@ import { pickZone, priceWithZone, type DynamicsZone } from '../zones';
 import { processRefunds } from '../refunds';
 import { fileUrl } from '../uploads';
 import { digits, pagination, parseBody, uuidParam } from './helpers';
+import { maybeEnqueueWooviCredit, processWooviCredits } from '../woovi';
+
+/** Crédito Woovi pós-entrega: enfileira na transação, processa depois
+ *  sem travar a finalização (falha fica pendente com retry). */
+async function enqueueWooviAfterFinish(
+  db: Parameters<Parameters<typeof tx>[1]>[0], deliveryId: string,
+): Promise<void> {
+  await maybeEnqueueWooviCredit(db, deliveryId).catch(() => false);
+}
+function fireWooviCredit(deliveryId: string): void {
+  void processWooviCredits({ deliveryId, force: true }).catch(() => undefined);
+}
 
 const CreateBody = z.object({
   quote_id: z.string().uuid(),
@@ -394,7 +406,11 @@ export function deliveryRoutes(app: FastifyInstance): void {
 
   app.post('/deliveries/:id/confirm-return', { preHandler: requireAuth('merchant') }, async (req) => {
     const id = uuidParam(req);
-    await tx(req.user!.id, (db) => query(db, 'select public.merchant_confirm_return($1)', [id]));
+    await tx(req.user!.id, async (db) => {
+      await query(db, 'select public.merchant_confirm_return($1)', [id]);
+      await enqueueWooviAfterFinish(db, id);
+    });
+    fireWooviCredit(id);
     return { ok: true };
   });
 
@@ -414,15 +430,23 @@ export function deliveryRoutes(app: FastifyInstance): void {
     }), req);
     const path = b.path ?? b.storage_path;
     if (!path) throw new ApiError(400, 'invalid_body', 'Informe o caminho da foto.');
-    await tx(req.user!.id, (db) => query(db, 'select public.confirm_delivery_with_photo($1, $2)', [id, path]));
+    await tx(req.user!.id, async (db) => {
+      await query(db, 'select public.confirm_delivery_with_photo($1, $2)', [id, path]);
+      await enqueueWooviAfterFinish(db, id);
+    });
+    fireWooviCredit(id);
     return { ok: true };
   });
 
   // Confirmação simples, sem código: só o botão do motoboy.
   app.post('/deliveries/:id/confirm', { preHandler: requireAuth('courier') }, async (req) => {
     const id = uuidParam(req);
-    const row = await tx(req.user!.id, (db) =>
-      one<{ confirmed: boolean }>(db, 'select public.confirm_delivery_simple($1) as confirmed', [id]));
+    const row = await tx(req.user!.id, async (db) => {
+      const r = await one<{ confirmed: boolean }>(db, 'select public.confirm_delivery_simple($1) as confirmed', [id]);
+      await enqueueWooviAfterFinish(db, id);
+      return r;
+    });
+    fireWooviCredit(id);
     return { confirmed: row?.confirmed === true };
   });
 
@@ -431,9 +455,13 @@ export function deliveryRoutes(app: FastifyInstance): void {
     const id = uuidParam(req);
     const seq = Number((req.params as { seq: string }).seq);
     if (!Number.isInteger(seq) || seq < 1) throw new ApiError(400, 'invalid_stop', 'Parada inválida.');
-    const row = await tx(req.user!.id, (db) =>
-      one<{ result: { seq: number; remaining: number; finished: boolean } }>(
-        db, 'select public.confirm_delivery_stop($1, $2) as result', [id, seq]));
+    const row = await tx(req.user!.id, async (db) => {
+      const r = await one<{ result: { seq: number; remaining: number; finished: boolean } }>(
+        db, 'select public.confirm_delivery_stop($1, $2) as result', [id, seq]);
+      if (r?.result?.finished) await enqueueWooviAfterFinish(db, id);
+      return r;
+    });
+    if (row?.result?.finished) fireWooviCredit(id);
     return row?.result;
   });
 

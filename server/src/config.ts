@@ -101,6 +101,30 @@ export function infinitepayConfigured(): boolean {
 }
 
 
+/**
+ * Woovi (fluxo completo do dono, 2026-12-16): recebe a recarga do
+ * lojista, credita 100% do frete na subconta do motoboy ao finalizar a
+ * corrida e saca no fechamento semanal. A mensalidade continua na
+ * InfinitePay. Desligada por padrão: só chama a Woovi com
+ * WOOVI_ENABLED=true E WOOVI_APP_ID no ambiente do servidor (e o Admin
+ * ainda precisa selecionar Woovi como provedor de recarga). O AppID é o
+ * header Authorization cru (sem Bearer) de uma API própria do servidor;
+ * nunca vai para o front, log ou resposta.
+ */
+export function wooviKeyConfigured(): boolean {
+  return !!env('WOOVI_APP_ID');
+}
+
+export function wooviEnabled(): boolean {
+  const flag = env('WOOVI_ENABLED') ?? env('WOOVI_SUBACCOUNTS_ENABLED');
+  return flag === 'true' && wooviKeyConfigured();
+}
+
+/** Nome antigo da flag (fase 1); mesmo significado. */
+export function wooviSubaccountsEnabled(): boolean {
+  return wooviEnabled();
+}
+
 export function verificationConfigured(): boolean {
   return !!env('VERIFICATION_API_URL') && !!env('VERIFICATION_API_KEY') && !!env('VERIFICATION_WEBHOOK_SECRET');
 }
@@ -117,6 +141,7 @@ export function capabilities(pushPublicKey?: string | null) {
     payments: infinitepayConfigured() || asaasConfigured(),
     payments_environment: infinitepayConfigured() ? 'production' : asaasEnvironment(),
     infinitepay: infinitepayConfigured(),
+    woovi_subaccounts: wooviSubaccountsEnabled(),
     payouts: asaasConfigured() && env('PAYOUTS_ENABLED') === 'true',
     push: !!vapidPublicKey,
     vapid_public_key: vapidPublicKey,

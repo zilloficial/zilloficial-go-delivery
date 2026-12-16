@@ -9,6 +9,10 @@ import {
 } from '../subscription';
 import { confirmRecharge, failRecharge, refundRecharge } from '../recharge';
 import { confirmInfinitePayPayment } from '../infinitepay-payments';
+import {
+  handleWooviMovementFailed, handleWooviRechargeRefund, processWooviDebits,
+  verifyWooviWebhookSignature, wooviWebhookConfigured,
+} from '../woovi';
 
 const PAYMENT_OK = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']);
 const PAYMENT_FAIL = new Set(['PAYMENT_OVERDUE', 'PAYMENT_DELETED', 'PAYMENT_CREDIT_CARD_CAPTURE_REFUSED', 'PAYMENT_REPROVED_BY_RISK_ANALYSIS']);
@@ -166,6 +170,8 @@ export function webhookRoutes(app: FastifyInstance): void {
     if (!expected || !safeEqual(received, expected)) {
       throw new ApiError(401, 'invalid_webhook_token', 'Token de webhook inválido.');
     }
+    const within = await tx(null, (db) => hitRateLimit(db, `webhook-asaas:${req.ip}`, 300));
+    if (!within) throw new ApiError(429, 'too_many_requests', 'Muitas requisições.');
     const payload = (req.body ?? {}) as AsaasPayload;
     if (!payload.event) throw new ApiError(400, 'invalid_body', 'Evento ausente.');
     const eventId = payload.id ?? `${payload.event}:${payload.payment?.id ?? payload.transfer?.id}:${payload.dateCreated ?? ''}`;
@@ -229,7 +235,7 @@ export function webhookRoutes(app: FastifyInstance): void {
     } catch (e) {
       await tx(null, (db) =>
         query(db, `update public.webhook_events set error = $2 where provider = 'asaas' and event_id = $1`,
-          [eventId, (e as Error).message])).catch(() => undefined);
+          [eventId, e instanceof ApiError ? e.code : 'processing_error'])).catch(() => undefined);
       throw e; // 5xx faz o Asaas reenviar
     }
     return { ok: true };
@@ -280,6 +286,8 @@ export function webhookRoutes(app: FastifyInstance): void {
     if (!safeEqual((req.headers['x-signature'] as string) ?? '', expected)) {
       throw new ApiError(401, 'invalid_signature', 'Assinatura inválida.');
     }
+    const within = await tx(null, (db) => hitRateLimit(db, `webhook-verification:${req.ip}`, 120));
+    if (!within) throw new ApiError(429, 'too_many_requests', 'Muitas requisições.');
     const r = (req.body ?? {}) as { reference: string; courier_id: string; result: string; reason?: string };
     if (!['approved', 'rejected', 'in_review'].includes(r.result)) {
       throw new ApiError(400, 'invalid_result', 'Resultado inválido.');
@@ -289,6 +297,111 @@ export function webhookRoutes(app: FastifyInstance): void {
       await query(db, 'select public.set_courier_approval($1, $2::public.approval_status, $3, $4, $5)',
         [r.courier_id, r.result, r.reason ?? null, 'external', r.reference]);
     });
+    return { ok: true };
+  });
+
+  // Webhook da Woovi (recarga do lojista + falha de saque). Assinatura
+  // RSA-SHA256 em x-webhook-signature sobre o corpo cru, validada antes
+  // de confiar no conteúdo. Idempotente por evento+correlationID:
+  // duplicado não credita de novo. Sem chave pública configurada no
+  // servidor, responde 501 e nada é processado.
+  app.post('/webhooks/woovi', { config: { rawBody: true } }, async (req) => {
+    if (!wooviWebhookConfigured()) {
+      throw new ApiError(501, 'integration_not_configured',
+        'Webhook Woovi ainda não configurado no servidor.');
+    }
+    const raw = (req as unknown as { rawBody?: string }).rawBody
+      ?? JSON.stringify(req.body ?? {});
+    const signature = req.headers['x-webhook-signature'] as string | undefined;
+    if (!verifyWooviWebhookSignature(raw, signature)) {
+      throw new ApiError(401, 'invalid_signature', 'Assinatura inválida.');
+    }
+    const within = await tx(null, (db) => hitRateLimit(db, `webhook-woovi:${req.ip}`, 300));
+    if (!within) throw new ApiError(429, 'too_many_requests', 'Muitas requisições.');
+    const payload = (req.body ?? {}) as {
+      event?: string;
+      charge?: {
+        correlationID?: string; value?: number; status?: string;
+        paidAt?: string; fee?: number;
+      };
+      pix?: { endToEndId?: string; value?: number };
+      payment?: { correlationID?: string; value?: number; status?: string };
+      error?: { code?: string; description?: string };
+    };
+    const event = payload.event ?? '';
+    if (!event) throw new ApiError(400, 'invalid_body', 'Evento ausente.');
+    const correlationId = payload.charge?.correlationID
+      ?? payload.payment?.correlationID ?? '';
+    const eventId = `${event}:${correlationId || payload.pix?.endToEndId || ''}`;
+
+    const alreadyProcessed = await tx(null, async (db) => {
+      const inserted = await one(db,
+        `insert into public.webhook_events(provider, event_id, event_type, payload)
+         values ('woovi', $1, $2, $3::jsonb) on conflict (provider, event_id) do nothing returning id`,
+        [eventId, event, JSON.stringify(payload)]);
+      if (inserted) return false;
+      const prev = await one<{ processed_at: Date | null }>(db,
+        `select processed_at from public.webhook_events where provider = 'woovi' and event_id = $1`,
+        [eventId]);
+      return !!prev?.processed_at;
+    });
+    if (alreadyProcessed) return { duplicate: true };
+
+    try {
+      await tx(null, async (db) => {
+        if (event === 'OPENPIX:CHARGE_COMPLETED' && correlationId) {
+          const rec = await one<{ id: string; total_cents: number; provider: string }>(db,
+            'select id, total_cents, provider from public.merchant_recharges where id = $1',
+            [correlationId]);
+          if (rec && rec.provider === 'woovi') {
+            const paid = payload.charge?.value ?? payload.pix?.value ?? null;
+            assertPaidAmount(
+              typeof paid === 'number' ? Math.round(paid) : null,
+              Number(rec.total_cents));
+            await confirmRecharge(db, rec.id, {
+              txid: payload.pix?.endToEndId ?? null,
+              gatewayFeeCents: typeof payload.charge?.fee === 'number'
+                ? Math.round(payload.charge.fee) : null,
+              captureMethod: 'pix',
+              paidAmountCents: typeof paid === 'number' ? Math.round(paid) : null,
+            });
+          }
+        } else if (event === 'OPENPIX:CHARGE_EXPIRED' && correlationId) {
+          const rec = await one<{ id: string; provider: string }>(db,
+            'select id, provider from public.merchant_recharges where id = $1',
+            [correlationId]);
+          if (rec?.provider === 'woovi') {
+            await failRecharge(db, rec.id, 'expired', event);
+          }
+        } else if (/REFUND|CHARGEBACK/.test(event) && correlationId) {
+          // Nome exato do evento de estorno a confirmar no teste real;
+          // o tratamento é o mesmo: retira créditos e debita subcontas.
+          const rec = await one<{ id: string; provider: string; credits_cents: number }>(db,
+            'select id, provider, credits_cents from public.merchant_recharges where id = $1',
+            [correlationId]);
+          if (rec?.provider === 'woovi') {
+            await refundRecharge(db, rec.id,
+              event.includes('CHARGEBACK') ? 'chargeback' : 'refunded');
+            await handleWooviRechargeRefund(db, Number(rec.credits_cents));
+          }
+        } else if (event === 'OPENPIX:MOVEMENT_FAILED' && correlationId) {
+          await handleWooviMovementFailed(db, correlationId,
+            payload.error?.description ?? payload.error?.code ?? event);
+        }
+        await query(db,
+          `update public.webhook_events set processed_at = now(), error = null
+            where provider = 'woovi' and event_id = $1`, [eventId]);
+      });
+      if (/REFUND|CHARGEBACK/.test(event)) {
+        void processWooviDebits({ force: true }).catch(() => undefined);
+      }
+    } catch (e) {
+      await tx(null, (db) => query(db,
+        `update public.webhook_events set error = $2 where provider = 'woovi' and event_id = $1`,
+        [eventId, e instanceof ApiError ? e.code : 'processing_error']))
+        .catch(() => undefined);
+      throw e;
+    }
     return { ok: true };
   });
 }

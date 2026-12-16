@@ -11,6 +11,10 @@ import { assertCourierCanReceive, renewSubscriptionFromBalance, subscriptionView
 import {
   closeDueCycles, courierFinancialHistory, courierPayoutSummary, type HistoryPeriod,
 } from '../payouts';
+import {
+  courierWooviView, ensureWooviSubaccountRow, processWooviSubaccounts,
+  processWooviWithdrawals, requestCourierWithdraw,
+} from '../woovi';
 
 /** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
 async function assertEditable(db: Parameters<Parameters<typeof tx>[1]>[0], uid: string): Promise<void> {
@@ -120,7 +124,11 @@ export function courierRoutes(app: FastifyInstance): void {
         `update public.couriers set pix_key_type = 'cpf', pix_key = $2, pix_holder_name = $3 where id = $1`,
         [req.user!.id, onlyDigits(b.key), row.full_name]);
       await query(db, "select public.audit('courier.pix_activate', 'couriers', $1, '{}'::jsonb)", [req.user!.id]);
+      // Woovi fase 1: grava a subconta como pendente; a criação roda
+      // fora da transação e falha nunca bloqueia o Pix do motoboy.
+      await ensureWooviSubaccountRow(db, req.user!.id);
     });
+    void processWooviSubaccounts({ courierId: req.user!.id }).catch(() => undefined);
     return { ok: true, pix_status: 'ativo' };
   });
 
@@ -253,6 +261,25 @@ export function courierRoutes(app: FastifyInstance): void {
     return { stats };
   });
 
+  // Botão Sacar (modo anytime/both): saca o saldo creditado da
+  // subconta para a chave Pix CPF do próprio motoboy, na hora.
+  app.post('/courier/me/woovi/withdraw', { preHandler: requireAuth('courier') }, async (req) => {
+    const uid = req.user!.id;
+    const within = await tx(uid, (db) => hitRateLimit(db, `woovi-withdraw:${uid}`, 10));
+    if (!within) throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+    const idempotencyKey = (req.headers['idempotency-key'] as string | undefined)?.slice(0, 120) ?? null;
+    const b = parseBody(z.object({
+      amount_cents: z.number().int().positive().max(100_000_000).optional(),
+    }), req);
+    const result = await requestCourierWithdraw(uid, {
+      idempotencyKey, amountCents: b.amount_cents ?? null,
+    });
+    const processed = await processWooviWithdrawals(
+      { withdrawalId: result.withdrawal_id, force: true }).catch(() => null);
+    const view = await tx(uid, (db) => courierWooviView(db, uid));
+    return { ok: true, ...result, processed: processed?.done ?? 0, woovi: view };
+  });
+
   app.get('/courier/me/earnings', { preHandler: requireAuth('courier') }, async (req) => {
     const { limit, offset } = pagination(req, 50);
     return tx(req.user!.id, async (db) => {
@@ -276,6 +303,7 @@ export function courierRoutes(app: FastifyInstance): void {
       return {
         wallet, transactions, payouts, payout_summary,
         payout_terms_accepted_at: terms?.payout_terms_accepted_at ?? null,
+        woovi_subaccount: await courierWooviView(db, req.user!.id),
       };
     });
   });
@@ -330,6 +358,8 @@ export function courierRoutes(app: FastifyInstance): void {
       accuracy: z.number().min(0).optional(),
     }), req);
     const row = await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `courier-online:${req.user!.id}`, 30)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
       if (b.online) {
         // GPS obrigatório: sem posição não fica online nem recebe chamadas.
         if (b.lat == null || b.lng == null)
@@ -352,9 +382,12 @@ export function courierRoutes(app: FastifyInstance): void {
       heading: z.number().nullable().optional(),
       speed: z.number().min(0).nullable().optional(),
     }), req);
-    const row = await tx(req.user!.id, (db) =>
-      one<{ result: unknown }>(db, 'select public.courier_update_location($1, $2, $3, $4, $5) as result',
-        [b.lat, b.lng, b.accuracy ?? null, b.heading ?? null, b.speed ?? null]));
+    const row = await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `courier-location:${req.user!.id}`, 120)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas atualizações de localização.');
+      return one<{ result: unknown }>(db, 'select public.courier_update_location($1, $2, $3, $4, $5) as result',
+        [b.lat, b.lng, b.accuracy ?? null, b.heading ?? null, b.speed ?? null]);
+    });
     return row?.result ?? {};
   });
 
@@ -366,6 +399,8 @@ export function courierRoutes(app: FastifyInstance): void {
   app.post('/courier/offers/:id/accept', { preHandler: requireAuth('courier') }, async (req) => {
     const offerId = uuidParam(req);
     const row = await tx(req.user!.id, async db => {
+      if (!(await hitRateLimit(db, `courier-accept:${req.user!.id}`, 60)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
       await assertCourierCanReceive(db, req.user!.id);
       if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
         throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');
@@ -384,6 +419,8 @@ export function courierRoutes(app: FastifyInstance): void {
   app.post('/courier/pending-deliveries/:id/accept', { preHandler: requireAuth('courier') }, async (req) => {
     const deliveryId = uuidParam(req);
     const row = await tx(req.user!.id, async db => {
+      if (!(await hitRateLimit(db, `courier-accept:${req.user!.id}`, 60)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
       await assertCourierCanReceive(db, req.user!.id);
       if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
         throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');

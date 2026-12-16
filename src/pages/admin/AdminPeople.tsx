@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react';
 import { useAdmin } from '@/hooks/useAdmin';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FileText, RefreshCcw, X, XCircle } from 'lucide-react';
 import { Avatar } from '@/components/layout';
 import { Alert, Badge, Button, Chips, Field, Input, Sheet, Skeleton, Textarea } from '@/components/ui';
@@ -90,6 +90,7 @@ function Manage({ role, p, shop, onDone }: { role: Kind; p?: P; shop?: MerchantR
 
 interface CourierRow {
   id: string; approval_status: string; approval_notes: string | null; is_online: boolean; pix_key_type: string | null; pix_key: string | null; created_at: string;
+  woovi_subaccount_status?: string | null;
   profile: P; vehicle: { brand: string; model: string; year: number; color: string; plate: string } | null;
   wallet: { available_cents: number; pending_cents: number } | null;
 }
@@ -263,6 +264,11 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <Info k="Moto" v={c.vehicle ? `${c.vehicle.brand} ${c.vehicle.model} ${c.vehicle.year} · ${c.vehicle.color}` : '—'} />
         <Info k="Placa" v={c.vehicle?.plate ?? '—'} />
         <Info k="Pix" v={c.pix_key ? `Pix ativo · ${c.pix_key_type?.toUpperCase()} ${c.pix_key}` : 'Pix pendente — sem chave cadastrada'} />
+        <Info k="Subconta Woovi" v={{
+          ativa: 'Ativa', pendente: 'Pendente', processando: 'Criando…',
+          erro: 'Erro — retry em Repasses', revisao: 'Em revisão (chave trocada)',
+          desativada: 'Desativada',
+        }[c.woovi_subaccount_status ?? ''] ?? 'Ainda não criada'} />
         <Info k="CNH válida até" v={cnh?.cnh_expires_at ? new Date(cnh.cnh_expires_at + 'T12:00').toLocaleDateString('pt-BR') : '—'} />
         <Info k="Saldo disponível" v={brl(c.wallet?.available_cents)} />
       </div>
@@ -337,6 +343,9 @@ export function AdminCouriers() {
             {r.approval_status === 'approved' && (r.pix_key
               ? <Badge tone="green">Pix ativo</Badge>
               : <Badge tone="red">Pix pendente</Badge>)}
+            {r.woovi_subaccount_status === 'ativa' && <Badge tone="green">Woovi ativa</Badge>}
+            {r.woovi_subaccount_status && r.woovi_subaccount_status !== 'ativa'
+              && <Badge tone="yellow">Woovi {r.woovi_subaccount_status}</Badge>}
             <Badge tone={APPROVAL[r.approval_status].tone}>{APPROVAL[r.approval_status].label}</Badge>
           </button>
         ))}
@@ -399,6 +408,7 @@ function MerchantCredits({ shopId }: { shopId: string }) {
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const pendingKey = useRef<string | null>(null);
   const load = useCallback(() => {
     apiGet<{ balance_cents: number; transactions: CreditTx[] }>(`/admin/merchants/${shopId}/credits`)
       .then(setData).catch(() => setData(null));
@@ -409,7 +419,11 @@ function MerchantCredits({ shopId }: { shopId: string }) {
     if (!cents || cents <= 0) { setError('Informe um valor válido.'); return; }
     setBusy(true); setError('');
     try {
-      await apiPost(`/admin/merchants/${shopId}/credits`, { amount_cents: sign * cents, description: description.trim() || undefined });
+      pendingKey.current ??= crypto.randomUUID();
+      await apiPost(`/admin/merchants/${shopId}/credits`,
+        { amount_cents: sign * cents, description: description.trim() || undefined },
+        { headers: { 'Idempotency-Key': pendingKey.current } });
+      pendingKey.current = null;
       setAmount(''); setDescription(''); load();
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }

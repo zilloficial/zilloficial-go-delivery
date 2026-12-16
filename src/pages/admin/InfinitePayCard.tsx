@@ -83,6 +83,21 @@ export function InfinitePayCard() {
     setBusyToggle(null);
   };
 
+  const [refunding, setRefunding] = useState<string | null>(null);
+  const registerRefund = async (p: NonNullable<AdminInfinitePay['recent']>[number], type: 'refunded' | 'chargeback') => {
+    const label = type === 'chargeback' ? 'chargeback' : 'estorno';
+    if (!window.confirm(`Registrar ${label} feito no app InfinitePay? O GO retira os créditos/período deste pagamento uma única vez.`)) return;
+    setRefunding(p.id); setMsg(null);
+    try {
+      await apiPost('/admin/monetization/infinitepay/refund', { kind: p.kind, id: p.id, type });
+      setMsg({ tone: 'green', text: `${label === 'estorno' ? 'Estorno' : 'Chargeback'} registrado — créditos/período retirados.` });
+      await load();
+    } catch (e) {
+      setMsg({ tone: 'red', text: `Não foi possível registrar: ${errorMessage(e)}` });
+    }
+    setRefunding(null);
+  };
+
   const test = async () => {
     setTesting(true); setTestResult(null); setMsg(null);
     try {
@@ -235,6 +250,14 @@ export function InfinitePayCard() {
                 <p className={cn('font-display font-bold', isConfirmedStatus(p.status) && 'text-emerald-600')}>
                   {brl(p.paid_amount_cents ?? p.amount_cents)}
                 </p>
+                {isConfirmedStatus(p.status) && (
+                  <span className="flex gap-1">
+                    <Button variant="outline" size="sm" loading={refunding === p.id}
+                      onClick={() => void registerRefund(p, 'refunded')}>Registrar estorno</Button>
+                    <Button variant="outline" size="sm" loading={refunding === p.id}
+                      onClick={() => void registerRefund(p, 'chargeback')}>Chargeback</Button>
+                  </span>
+                )}
               </div>
             ))}
           </div>

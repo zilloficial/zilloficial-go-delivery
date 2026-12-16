@@ -159,6 +159,9 @@ export async function confirmInfinitePayPayment(
   const paidAmount = result.paid_amount ?? result.amount;
   try {
     const out = await runTx(async (db) => {
+      // Serializa confirmações da mesma transação do provedor entre tipos
+      // (recarga x assinatura): sem isto, as duas podiam não ver o clash.
+      await query(db, 'select pg_advisory_xact_lock(hashtext($1))', [`infinitepay-txn:${transaction_nsu}`]);
       // A mesma transação do provedor não credita duas cobranças (nem de
       // tipos diferentes): se já está gravada em outra, não credita.
       const clash = await one<{ id: string }>(db,

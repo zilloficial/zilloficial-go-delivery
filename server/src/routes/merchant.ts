@@ -57,7 +57,7 @@ export function merchantRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       trade_name: z.string().trim().min(2).max(120).optional(),
       legal_name: z.string().trim().max(200).nullable().optional(),
-      cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/)).nullable().optional(),
+      cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/).refine(isValidCNPJ)).nullable().optional(),
       segment: z.string().trim().max(120).nullable().optional(),
       logo_path: z.string().max(300).nullable().optional(),
       business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).nullable().optional(),
@@ -72,6 +72,12 @@ export function merchantRoutes(app: FastifyInstance): void {
       }
     }
     const merchant = await tx(req.user!.id, async (db) => {
+      const current = await one<{ trade_name: string; legal_name: string | null; document_status: string }>(db,
+        'select trade_name, legal_name, document_status from public.merchants where id = $1', [req.user!.id]);
+      if (current && ['approved','legacy'].includes(current.document_status)
+          && ((b.trade_name !== undefined && b.trade_name !== current.trade_name)
+            || (b.legal_name !== undefined && b.legal_name !== current.legal_name)))
+        throw new ApiError(403, 'identity_locked', 'Nome da loja aprovado só muda pelo suporte, com nova conferência.');
       if (b.logo_path && !await one(db, `select 1 from public.files
           where bucket = 'merchant-logos' and path = $1 and owner_id = $2`,
           [b.logo_path, req.user!.id])) {

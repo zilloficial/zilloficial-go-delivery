@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { optionalUser, requireAuth, type AuthedUser } from '../auth';
-import { one, query, tx } from '../db';
+import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import {
-  BUCKETS, diskPath, fileUrl, generatedPath, sanitizePath, signFileToken,
+  BUCKETS, diskPath, fileUrl, generatedPath, removeFileFromDisk, sanitizePath, signFileToken,
   sniffMime, verifyFileToken, writeFileToDisk,
 } from '../uploads';
 import { parseBody } from './helpers';
@@ -73,6 +73,16 @@ export function fileRoutes(app: FastifyInstance): void {
       throw new ApiError(403, 'forbidden_role', 'Seu perfil não tem acesso a esta área.');
     }
 
+    if (bucket === 'call-sounds')
+      throw new ApiError(403, 'forbidden', 'Som de chamada só pelo Admin.');
+    await tx(user.id, async (db) => {
+      if (!(await hitRateLimit(db, `upload:${user.id}`, 20)))
+        throw new ApiError(429, 'too_many_requests', 'Muitos envios. Aguarde um minuto.');
+      const quota = await one<{ files: number; bytes: number }>(db,
+        'select count(*)::int as files, coalesce(sum(size),0)::bigint as bytes from public.files where owner_id = $1', [user.id]);
+      if ((quota?.files ?? 0) >= 300 || (quota?.bytes ?? 0) >= 150 * 1024 * 1024)
+        throw new ApiError(429, 'upload_quota', 'Limite de arquivos atingido. Fale com o suporte.');
+    });
     if (bucket==='splash' && !(user.role==='admin' && await tx(user.id,db=>one(db,'select 1 where public.is_superadmin()'))))
       throw new ApiError(403,'forbidden','Apenas o Super Admin pode trocar a abertura.');
     const data = await req.file({ limits: { fileSize: cfg.maxBytes, files: 1 } });
@@ -120,12 +130,18 @@ export function fileRoutes(app: FastifyInstance): void {
       throw new ApiError(403, 'forbidden_role', 'Sem acesso a este arquivo.');
     }
     await writeFileToDisk(bucket, filePath, buf);
-    const file = await tx(user.id, (db) =>
-      one(db,
-        `insert into public.files(bucket, path, owner_id, mime, size) values ($1, $2, $3, $4, $5)
-         on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size
-         returning id, bucket, path, mime, size, created_at`,
-        [bucket, filePath, user.id, mime, buf.length]));
+    let file;
+    try {
+      file = await tx(user.id, (db) =>
+        one(db,
+          `insert into public.files(bucket, path, owner_id, mime, size) values ($1, $2, $3, $4, $5)
+           on conflict (bucket, path) do update set mime = excluded.mime, size = excluded.size
+           returning id, bucket, path, mime, size, created_at`,
+          [bucket, filePath, user.id, mime, buf.length]));
+    } catch (e) {
+      if (!existing) await removeFileFromDisk(bucket, filePath).catch(() => undefined);
+      throw e;
+    }
     return reply.code(201).send({
       file,
       path: filePath,
@@ -138,9 +154,13 @@ export function fileRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       bucket: z.string().max(40),
       path: z.string().max(300),
-      ttl_seconds: z.number().int().min(60).max(3600).optional(),
+      ttl_seconds: z.number().int().min(60).max(600).optional(),
     }), req);
     if (!BUCKETS[b.bucket]) throw new ApiError(404, 'bucket_not_found', 'Bucket não encontrado.');
+    await tx(req.user!.id, async (db) => {
+      if (!(await hitRateLimit(db, `file-token:${req.user!.id}`, 120)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas requisições. Aguarde um minuto.');
+    });
     const filePath = sanitizePath(b.path);
     await assertCanRead(req.user!, b.bucket, filePath, undefined);
     const { token, expires_at } = signFileToken(b.bucket, filePath, b.ttl_seconds ?? 600);

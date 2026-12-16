@@ -246,7 +246,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         : { amount_cents: quote.amount_cents, ...(infinitepayMode ? {} : { method }) };
       const r = await apiPost<PaymentCharge>('/merchant/recharge', body);
       const chargeId = r.recharge_id ?? r.payment_id;
-      if (r.checkout_url && chargeId) {
+      if (r.checkout_url && chargeId && !r.pix_copy_paste) {
         // Não abre sozinho (popup/PWA): a tela de espera fica aqui e o botão
         // "Pagar com Pix ou cartão" abre o checkout em nova aba.
         setWait({

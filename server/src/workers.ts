@@ -3,6 +3,7 @@ import { closeDueCycles } from './payouts';
 import { processRefunds } from './refunds';
 import { runAutoRenewals, sweepSubscriptionNotifications } from './subscription';
 import { processIntegrationWebhooks } from './routes/integration';
+import { processWooviAll, processWooviWithdrawals } from './woovi';
 
 /**
  * Workers internos (substituem pg_cron + Edge Function cron-jobs):
@@ -27,7 +28,7 @@ export function startWorkers(log: (msg: string) => void): void {
       try {
         await fn();
       } catch (e) {
-        log(`worker ${name}: ${(e as Error).message}`);
+        log(`worker ${name}: erro ${(e as { code?: string }).code ?? 'interno'}`);
       } finally {
         running = false;
       }
@@ -44,6 +45,13 @@ export function startWorkers(log: (msg: string) => void): void {
     await tx(null, async (db) => {
       await query(db, `delete from public.refresh_tokens where expires_at < now() - interval '7 days'`);
       await query(db, `delete from public.password_reset_tokens where expires_at < now() - interval '7 days'`);
+      // Retenção: payload bruto não fica para sempre.
+      await query(db, `update public.webhook_events set payload = '{}'::jsonb
+        where processed_at is not null and received_at < now() - interval '90 days' and payload <> '{}'::jsonb`);
+      await query(db, `delete from public.ai_cache where expires_at < now()`);
+      await query(db, `update public.integrated_orders set raw = '{}'::jsonb
+        where created_at < now() - interval '180 days' and raw <> '{}'::jsonb
+          and status in ('called','discarded','failed')`).catch(() => undefined);
     });
   });
   job('refunds', 5 * 60_000, async () => {
@@ -51,6 +59,9 @@ export function startWorkers(log: (msg: string) => void): void {
   });
   job('payouts', 60 * 60_000, async () => {
     const closed = await tx(null, (db) => closeDueCycles(db));
+    // Fechamento semanal Woovi: saca a parte creditada na subconta
+    // (desligado por padrão; sem flag+chave não chama nada).
+    await processWooviWithdrawals().catch(() => undefined);
     if (closed.length) {
       log(`repasse: ${closed.length} ciclo(s) fechado(s), `
         + `total R$ ${(closed.reduce((a, c) => a + c.amount_cents, 0) / 100).toFixed(2)} a repassar`);
@@ -65,6 +76,14 @@ export function startWorkers(log: (msg: string) => void): void {
   // Webhook de status para o sistema de pedidos do lojista (assinado, retry).
   job('integration_webhooks', 60_000, async () => {
     await processIntegrationWebhooks();
+  });
+  // Woovi: retry de subcontas, créditos pós-entrega, débitos e saques
+  // com backoff. Desligada por padrão: sem flag+chave, não chama nada.
+  job('woovi', 5 * 60_000, async () => {
+    const result = await processWooviAll();
+    const done = result.subaccounts.created + result.subaccounts.linked
+      + result.credits.done + result.withdrawals.done;
+    if (done) log(`woovi: ${done} operação(ões) concluída(s)`);
   });
   log('workers internos ativos (dispatch 2s, limpeza 10min, estornos 5min, fechamento de repasse 1h, assinaturas 10min)');
 }

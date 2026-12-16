@@ -9,6 +9,7 @@ import {
   infinitepayEnabledFor, type MonetizationConfig,
 } from './monetization';
 import { formatBRL } from './subscription';
+import { createWooviCharge } from './woovi';
 
 /**
  * Recarga de créditos do lojista: sem mensalidade, créditos sem
@@ -174,6 +175,18 @@ export async function quoteRecharge(
          and (expires_at is null or expires_at > now())
          and (max_uses is null or used_count < max_uses)`, [code]);
     if (!coupon) throw new ApiError(422, 'coupon_invalid', 'Cupom inválido ou expirado.');
+    const priorUse = await one(db,
+      `select 1 as ok from public.merchant_recharges r
+         join public.merchants m on m.id = r.merchant_id
+         join public.merchants me on me.id = $2
+        where upper(r.coupon_code) = $1 and r.discount_cents > 0
+          and r.status in ('pending','confirmed')
+          and (r.merchant_id = $2 or (me.cnpj is not null and m.cnpj = me.cnpj))
+        limit 1`, [code, merchantId]);
+    if (priorUse) throw new ApiError(422, 'coupon_invalid', 'Cupom inválido ou já utilizado.');
+    const approved = await one(db,
+      "select 1 as ok from public.merchants where id = $1 and document_status in ('legacy','approved')", [merchantId]);
+    if (!approved) throw new ApiError(422, 'coupon_invalid', 'Cupom disponível após aprovação do cadastro.');
     discount = Math.floor((fee * Number(coupon.discount_bps)) / 10000);
     fee -= discount;
     couponCode = code;
@@ -256,12 +269,38 @@ export async function prepareRecharge(
        merchant_id, package_id, package_name, credits_cents, fee_bps, fee_cents,
        discount_cents, coupon_code, total_cents, method, status, provider, environment,
        idempotency_key, metadata)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14::jsonb) returning id`,
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14::jsonb)
+     on conflict (idempotency_key) do nothing returning id`,
     [merchantId, quote.package_id, quote.package_name, quote.credits_cents, quote.fee_bps,
      quote.fee_cents, quote.discount_cents, quote.coupon_code, quote.total_cents, method,
-     provider, provider === 'infinitepay' ? 'production' : 'test', idem,
+     provider, provider === 'test' ? 'test' : 'production', idem,
      JSON.stringify(quote.coupon_code ? { coupon_reserved: true } : {})]);
-  return { recharge_id: row!.id, quote, method, merchant, profile: profile!, provider };
+  if (!row) {
+    // Corrida com a mesma chave: devolve a existente e libera a reserva
+    // de cupom desta tentativa (retry idempotente, sem erro nem uso dobrado).
+    if (quote.coupon_code) {
+      await query(db,
+        `update public.monetization_coupons
+            set used_count = greatest(used_count - 1, 0), updated_at = now()
+          where upper(code) = upper($1)`, [quote.coupon_code]);
+    }
+    const raced = await one<Record<string, unknown>>(db,
+      'select * from public.merchant_recharges where idempotency_key = $1', [idem]);
+    return {
+      recharge_id: String(raced!.id), method, merchant, profile: profile!,
+      provider: String(raced!.provider ?? provider),
+      quote: {
+        amount_cents: Number(raced!.total_cents), credits_cents: Number(raced!.credits_cents),
+        fee_bps: Number(raced!.fee_bps), fee_cents: Number(raced!.fee_cents),
+        discount_cents: Number(raced!.discount_cents ?? 0), total_cents: Number(raced!.total_cents),
+        package_id: (raced!.package_id as string | null) ?? null,
+        package_name: (raced!.package_name as string | null) ?? null,
+        coupon_code: (raced!.coupon_code as string | null) ?? null,
+      },
+      existing: raced!,
+    };
+  }
+  return { recharge_id: row.id, quote, method, merchant, profile: profile!, provider };
 }
 
 export interface RechargeCharge {
@@ -312,6 +351,36 @@ export async function createRechargeCharge(
     return {
       provider: 'test', checkout_url: invoiceUrl, invoice_url: invoiceUrl,
       expires_at: null, pix_copy_paste: copyPaste, provider_payment_id: providerId,
+    };
+  }
+  if (prepared.provider === 'woovi') {
+    // Mesma tela do lojista, provedor por trás: cobrança Pix Woovi com
+    // QR/copia-e-cola. correlationID = id da recarga (idempotência).
+    const customer = rechargeCheckoutCustomer(prepared);
+    const charge = await createWooviCharge({
+      correlationId: prepared.recharge_id,
+      amountCents: prepared.quote.total_cents,
+      comment: 'GO Delivery - créditos',
+      expiresInSeconds: 3600,
+      customer: {
+        name: customer.name, taxId: customer.tax_id,
+        email: customer.email, phone: customer.phone,
+      },
+    });
+    await tx(null, (db) => query(db,
+      `update public.merchant_recharges
+          set provider_payment_id = $2, pix_copy_paste = $3, pix_qr_code = $4,
+              checkout_url = $5, invoice_url = $5, expires_at = $6, updated_at = now()
+        where id = $1`,
+      [prepared.recharge_id, charge.correlation_id, charge.br_code,
+       charge.qr_code_image, charge.payment_link_url, charge.expires_at]));
+    return {
+      provider: 'woovi', checkout_url: charge.payment_link_url ?? undefined,
+      invoice_url: charge.payment_link_url ?? undefined,
+      expires_at: charge.expires_at,
+      pix_qr_code: charge.qr_code_image ?? undefined,
+      pix_copy_paste: charge.br_code ?? undefined,
+      provider_payment_id: charge.correlation_id,
     };
   }
   if (prepared.provider !== 'infinitepay') throw gatewayNotConfiguredError();
@@ -376,8 +445,32 @@ export async function confirmRecharge(
     }
     return { duplicate: true, merchant_id: merchantId };
   }
-  const credits = Number(rec.credits_cents);
-  const fee = Number(rec.fee_cents);
+  let credits = Number(rec.credits_cents);
+  let fee = Number(rec.fee_cents);
+  let discount = Number(rec.discount_cents ?? 0);
+  // Cupom cuja reserva foi liberada (link cancelado/expirado pago depois):
+  // só honra o desconto se ainda houver uso, reservando atomicamente.
+  // Sem uso, credita sem desconto (créditos menores, taxa cheia).
+  const couponReservedEarly = (rec.metadata as { coupon_reserved?: boolean } | null)?.coupon_reserved === true;
+  const couponReleasedEarly = ['failed', 'expired', 'cancelled'].includes(prevStatus);
+  if (rec.coupon_code && (!couponReservedEarly || couponReleasedEarly) && discount > 0) {
+    const reserved = await one(db,
+      `update public.monetization_coupons
+          set used_count = used_count + 1, updated_at = now()
+        where upper(code) = upper($1) and active
+          and (expires_at is null or expires_at > now())
+          and (max_uses is null or used_count < max_uses)
+        returning id`, [rec.coupon_code]);
+    if (!reserved) {
+      credits = Math.max(0, credits - discount);
+      fee += discount;
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values (null, 'recharge.coupon_not_honored', 'merchant_recharges', $1, $2::jsonb)`,
+        [rechargeId, JSON.stringify({ coupon_code: rec.coupon_code, discount_cents: discount })]);
+      discount = 0;
+    }
+  }
   const gatewayFee = Math.max(0, Math.round(info.gatewayFeeCents ?? Number(rec.gateway_fee_cents ?? 0)));
   await query(db,
     `insert into public.merchant_credit_wallets(merchant_id) values ($1)
@@ -398,6 +491,7 @@ export async function confirmRecharge(
      `recharge-credit:${rechargeId}`]);
   await query(db,
     `update public.merchant_recharges set status = 'confirmed', credited_at = now(),
+       credits_cents = $11, fee_cents = $12, discount_cents = $13,
        receipt_url = coalesce($2, receipt_url), txid = coalesce($3, txid),
        gateway_fee_cents = $4, net_revenue_cents = $5, failure_reason = null,
        capture_method = coalesce($6, capture_method),
@@ -409,7 +503,7 @@ export async function confirmRecharge(
     [rechargeId, info.receiptUrl ?? null, info.txid ?? null, gatewayFee, fee - gatewayFee,
      info.captureMethod ?? null, info.paidAmountCents ?? null,
      info.transactionNsu ?? null, info.invoiceSlug ?? null,
-     captureMethodToMethod(info.captureMethod)]);
+     captureMethodToMethod(info.captureMethod), credits, fee, discount]);
   if (fee > 0) {
     await query(db,
       `insert into public.financial_transactions(
@@ -419,17 +513,7 @@ export async function confirmRecharge(
       [merchantId, fee, `recharge-fee:${rechargeId}`,
        JSON.stringify({ recharge_id: rechargeId, fee_bps: Number(rec.fee_bps) })]);
   }
-  // Uso do cupom já reservado na criação (prepareRecharge). Recargas
-  // pendentes anteriores a essa reserva (sem a marca) contam aqui, uma vez.
-  const couponReserved = (rec.metadata as { coupon_reserved?: boolean } | null)?.coupon_reserved === true;
-  // Link expirado/falho que pagou mesmo assim: a reserva do cupom foi
-  // liberada na falha, então o uso volta a contar aqui (dinheiro entrou).
-  const couponReleased = ['failed', 'expired', 'cancelled'].includes(prevStatus);
-  if (rec.coupon_code && (!couponReserved || couponReleased)) {
-    await query(db,
-      'update public.monetization_coupons set used_count = used_count + 1, updated_at = now() where upper(code) = upper($1)',
-      [rec.coupon_code]);
-  }
+  // Uso do cupom: reservado na criação ou re-reservado acima (com teto).
   await query(db,
     'select public.notify_user_dedup($1, $2, $3, $4, $5::jsonb, $6)',
     [merchantId, 'recharge_confirmed', 'Recarga confirmada',

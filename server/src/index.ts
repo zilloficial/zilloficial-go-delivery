@@ -29,7 +29,17 @@ import { startWorkers } from './workers';
 
 async function main(): Promise<void> {
   const app = Fastify({
-    logger: true,
+    logger: {
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-go-api-key"]', 'req.headers["x-go-service-token"]'],
+      serializers: {
+        req(req) {
+          const rawUrl = req.url ?? '';
+          const pathOnly = rawUrl.split('?')[0]
+            .replace(/\/admin\/invites\/by-token\/[^/]+/, '/admin/invites/by-token/[redacted]');
+          return { method: req.method, url: pathOnly, host: req.hostname, remoteAddress: req.ip };
+        },
+      },
+    },
     trustProxy: (_address: string, hop: number) => hop < Number(process.env.GO_PROXY_HOPS ?? 1), // Shard Cloud fica atrás de proxy; req.ip = X-Forwarded-For
     bodyLimit: 1024 * 1024,
   });
@@ -64,6 +74,10 @@ async function main(): Promise<void> {
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof ApiError) {
+      if (err.status === 429) {
+        const now = new Date();
+        reply.header('Retry-After', String(Math.max(1, 60 - now.getSeconds())));
+      }
       return reply.code(err.status).send({ error: err.code, message: err.message });
     }
     const status = (err as { statusCode?: number }).statusCode;
@@ -73,13 +87,32 @@ async function main(): Promise<void> {
     if (status && status < 500) {
       return reply.code(status).send({ error: 'invalid_body', message: 'Requisição inválida.' });
     }
-    req.log.error(err);
+    const safeErr = err as { code?: unknown; name?: unknown };
+    req.log.error({ err_code: typeof safeErr.code === 'string' ? safeErr.code : undefined,
+      err_name: typeof safeErr.name === 'string' ? safeErr.name : 'Error' }, 'erro interno');
     return reply.code(500).send({ error: 'internal_error', message: 'Algo deu errado. Tente novamente.' });
   });
   app.setNotFoundHandler((_req, reply) =>
     reply.code(404).send({ error: 'not_found', message: 'Rota não encontrada.' }));
 
   await app.register(multipart, { limits: { files: 1 } });
+  // Teto global por IP (memória, janela de 1 min): flood não consome pool.
+  // Alto o bastante para polling normal e IP compartilhado moderado.
+  const globalHits = new Map<string, { window: number; hits: number }>();
+  app.addHook('onRequest', async (req, reply) => {
+    const window = Math.floor(Date.now() / 60000);
+    const key = req.ip || 'unknown';
+    const cur = globalHits.get(key);
+    const hits = cur?.window === window ? cur.hits + 1 : 1;
+    globalHits.set(key, { window, hits });
+    if (globalHits.size > 10000) {
+      for (const [k, v] of globalHits) if (v.window !== window) globalHits.delete(k);
+    }
+    if (hits > 1200) {
+      reply.header('Retry-After', String(Math.max(1, 60 - new Date().getSeconds())));
+      return reply.code(429).send({ error: 'too_many_requests', message: 'Muitas requisições. Aguarde um minuto.' });
+    }
+  });
 
   app.addHook('onRequest', gate);
   app.get('/access/check', async (_,reply) => { reply.header('Cache-Control','no-store'); return { ok: true }; });
@@ -114,6 +147,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error('falha ao iniciar servidor:', (err as { code?: string })?.code ?? 'erro');
   process.exit(1);
 });

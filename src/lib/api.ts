@@ -116,6 +116,8 @@ export interface RequestOptions {
   auth?: boolean;
   /** Corpo multipart já montado (uploads); `body` é ignorado. */
   formData?: FormData;
+  /** Headers extras (ex.: Idempotency-Key). */
+  headers?: Record<string, string>;
 }
 
 function authHeader(): Record<string, string> {
@@ -127,6 +129,7 @@ async function rawFetch(path: string, opts: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = { ...deviceHeaders };
   if (!opts.formData) headers['Content-Type'] = 'application/json';
   if (opts.auth !== false) Object.assign(headers, authHeader());
+  if (opts.headers) Object.assign(headers, opts.headers);
   try {
     return await fetch(`${apiUrl}${path}`, {
       method: opts.method ?? (opts.body !== undefined || opts.formData ? 'POST' : 'GET'),

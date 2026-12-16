@@ -14,6 +14,7 @@ import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk 
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
 import { getMonetizationConfig, saveMonetizationConfig } from '../monetization';
 import { BROADCAST_TEMPLATES, isInternalAppLink, pixStatus, templateAudienceError } from '../broadcast';
+import { ensureWooviSubaccountRow, processWooviSubaccounts } from '../woovi';
 
 /**
  * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
@@ -258,6 +259,8 @@ export function adminRoutes(app: FastifyInstance): void {
         if (!isValidCpf(b.cpf)) throw new ApiError(422,'invalid_pix','CPF inválido: a chave Pix do motoboy precisa ser o CPF válido do cadastro.');
         await query(db,`update public.couriers set pix_key_type='cpf',pix_key=$2,pix_holder_name=$3
           where id=$1 and pix_key is not null`,[id,onlyDigits(b.cpf),b.full_name]);
+        // Chave trocada: subconta antiga vai para revisão, sem reuso silencioso.
+        await ensureWooviSubaccountRow(db, id);
       }
       await query(db,"insert into public.audit_logs(actor_id,action,entity,entity_id) values ($1,'admin.edit','profiles',$2)",[req.user!.id,id]);
     });
@@ -331,6 +334,7 @@ export function adminRoutes(app: FastifyInstance): void {
   app.get('/admin/couriers', admin, async (req) => ({
     couriers: await adminTx(req, 'couriers', (db) => query(db,
       `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
+         (select s.status from public.courier_woovi_subaccounts s where s.courier_id = c.id) as woovi_subaccount_status,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
            'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
@@ -388,6 +392,7 @@ export function adminRoutes(app: FastifyInstance): void {
           where courier_id = $1 and status = 'pending'`, [id, req.user!.id]);
       await query(db, "select public.audit('courier.pix','couriers',$1,$2::jsonb)",
         [id, JSON.stringify({ pix_key_type: 'cpf' })]);
+      await ensureWooviSubaccountRow(db, id);
     });
     return { ok: true };
   });
@@ -395,7 +400,14 @@ export function adminRoutes(app: FastifyInstance): void {
   app.post('/admin/couriers/:id/decision', admin, async (req) => {
     const id = uuidParam(req);
     const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);
-    await adminTx(req, null, (db) => query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, b.status, b.notes ?? null]));
+    await adminTx(req, null, async (db) => {
+      await query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, b.status, b.notes ?? null]);
+      // Aprovado com Pix já cadastrado: subconta Woovi entra pendente.
+      if (b.status === 'approved') await ensureWooviSubaccountRow(db, id);
+    });
+    if (b.status === 'approved') {
+      void processWooviSubaccounts({ courierId: id }).catch(() => undefined);
+    }
     return { ok: true };
   });
 
@@ -463,6 +475,9 @@ export function adminRoutes(app: FastifyInstance): void {
       amount_cents: z.number().int().refine((v) => v !== 0 && Math.abs(v) <= 100_000_00, 'Valor inválido'),
       description: z.string().trim().max(200).optional(),
     }), req);
+    const idemHeader = req.headers['idempotency-key'];
+    const idemKey = typeof idemHeader === 'string' && idemHeader.trim()
+      ? `admin-credit:${id}:${idemHeader.trim().slice(0, 120)}` : null;
     return adminTx(req, 'merchants', async (db) => {
       const merchant = await one(db, 'select id from public.merchants where id = $1', [id]);
       if (!merchant) throw new ApiError(404, 'not_found', 'Lojista não encontrado.');
@@ -477,14 +492,21 @@ export function adminRoutes(app: FastifyInstance): void {
         const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         throw new ApiError(422, 'insufficient_credits', `Saldo insuficiente para remover: o lojista tem ${fmt(before)}.`);
       }
-      await query(db,
-        'update public.merchant_credit_wallets set balance_cents = $2, updated_at = now() where merchant_id = $1', [id, after]);
       const kind = b.amount_cents > 0 ? 'admin_credit' : 'admin_debit';
       const description = b.description || (b.amount_cents > 0 ? 'Crédito adicionado pela GO Delivery' : 'Crédito removido pela GO Delivery');
-      await query(db,
+      // Duplo clique/retry com a mesma Idempotency-Key não credita 2x:
+      // a transação é a trava; saldo só muda se ela entrou agora.
+      const inserted = await one<{ id: string }>(db,
         `insert into public.merchant_credit_transactions(merchant_id, kind, amount_cents, balance_after_cents, description, created_by, idempotency_key)
-         values ($1, $2, $3, $4, $5, $6, $7)`,
-        [id, kind, b.amount_cents, after, description, req.user!.id, `admin-credit:${crypto.randomUUID()}`]);
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (idempotency_key) do nothing returning id`,
+        [id, kind, b.amount_cents, after, description, req.user!.id,
+         idemKey ?? `admin-credit:${crypto.randomUUID()}`]);
+      if (!inserted) {
+        return { balance_cents: before, reserved_cents: reserved, available_cents: before - reserved, duplicate: true };
+      }
+      await query(db,
+        'update public.merchant_credit_wallets set balance_cents = $2, updated_at = now() where merchant_id = $1', [id, after]);
       await query(db,
         `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
          values ($1, 'admin.merchant_credits', 'merchants', $2, $3::jsonb)`,

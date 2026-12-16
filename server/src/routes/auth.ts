@@ -10,6 +10,8 @@ import { config } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { digits, parseBody } from './helpers';
+import { isValidCpf } from '../cpf';
+import { isValidCNPJ } from './merchant';
 
 const SignupBody = z.object({
   email: z.string().email().max(254),
@@ -17,12 +19,12 @@ const SignupBody = z.object({
   metadata: z.object({
     role: z.enum(['merchant', 'courier']),
     full_name: z.string().trim().min(3).max(120),
-    cpf: z.string().transform(digits).pipe(z.string().regex(/^\d{11}$/)).optional(),
+    cpf: z.string().transform(digits).pipe(z.string().regex(/^\d{11}$/).refine(isValidCpf)).optional(),
     phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
     birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     trade_name: z.string().trim().min(2).max(120).optional(),
     legal_name: z.string().trim().max(200).optional(),
-    cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/)).optional(),
+    cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/).refine(isValidCNPJ)).optional(),
     segment: z.string().trim().max(120).optional(),
     business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
     terms_version: z.string().max(40).optional(),
@@ -60,7 +62,9 @@ export function authRoutes(app: FastifyInstance): void {
     });
     const passwordHash = await hashPassword(b.password);
     const metadata = { ...b.metadata, user_agent: b.metadata.user_agent ?? req.headers['user-agent']?.slice(0, 300) };
-    const result = await tx(null, async (db) => {
+    let result;
+    try {
+    result = await tx(null, async (db) => {
       // v1 sem SMTP: conta nasce confirmada (REQUIRE_EMAIL_CONFIRMATION=true
       // passa a exigir confirmação — TODO: enviar e-mail ao ligar o SMTP).
       const user = await one<{ id: string }>(
@@ -77,6 +81,12 @@ export function authRoutes(app: FastifyInstance): void {
         : await issueTokens(db, { id: user!.id, email, role });
       return { id: user!.id, role, tokens };
     });
+    } catch (e) {
+      // Sem oráculo de existência: duplicidade vira resposta genérica.
+      if (e instanceof ApiError && e.code === 'email_already_registered')
+        throw new ApiError(409, 'signup_unavailable', 'Não foi possível concluir o cadastro com estes dados. Se já tiver conta, faça login ou recupere a senha.');
+      throw e;
+    }
     return reply.code(201).send({
       user: { id: result.id, email, role: result.role },
       email_confirmation_required: config.requireEmailConfirmation,
@@ -128,12 +138,20 @@ export function authRoutes(app: FastifyInstance): void {
   });
 
   app.post('/auth/refresh', async (req) => {
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `refresh:ip:${clientIp(req)}`, 120)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+    });
     const b = parseBody(z.object({ refresh_token: z.string().min(10).max(200) }), req);
     const { user, tokens } = await rotateRefreshToken(b.refresh_token);
     return { ...tokens, user };
   });
 
   app.post('/auth/logout', async (req) => {
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `logout:ip:${clientIp(req)}`, 60)))
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+    });
     const b = parseBody(z.object({ refresh_token: z.string().max(200).optional() }), req);
     if (b.refresh_token) await revokeRefreshToken(b.refresh_token);
     return { ok: true };

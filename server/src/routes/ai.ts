@@ -121,9 +121,9 @@ export function aiRoutes(app: FastifyInstance): void {
         'select email_confirmed_at from public.users where id = $1', [user.id]));
       identity = {
         userId: user.id,
-        companyId: user.role === 'merchant' ? user.id : user.role === 'courier' ? 'couriers' : 'go',
+        companyId: user.id,
         permission: user.role,
-        emailConfirmed: !!row?.email_confirmed_at,
+        emailConfirmed: config.requireEmailConfirmation && !!row?.email_confirmed_at,
         ip: req.ip,
       };
     }
@@ -198,6 +198,10 @@ export function aiRoutes(app: FastifyInstance): void {
       const current = await one<{ value: Record<string, unknown> }>(db,
         "select value from public.app_settings where key = 'ai_controls'");
       const next = { ...(current?.value ?? {}), ...body };
+      const merged = parseAiControls(next);
+      if (merged.enabled && (merged.dailyBudgetCents <= 0 || merged.monthlyBudgetCents <= 0
+          || merged.userDailyCalls <= 0 || merged.userDailyCents <= 0 || merged.companyDailyCents <= 0))
+        throw new ApiError(422, 'ai_caps_required', 'Para ligar a IA, defina orçamento e cotas por usuário/empresa maiores que zero.');
       await query(db,
         `insert into public.app_settings(key, value) values ('ai_controls', $1::jsonb)
          on conflict (key) do update set value = excluded.value, updated_at = now()`,
