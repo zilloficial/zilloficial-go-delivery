@@ -33,6 +33,20 @@ export function getCurrentPosition(timeout = 15000): Promise<GeolocationPosition
   });
 }
 
+/**
+ * Alvo do botão "minha localização": usa a posição já conhecida ou pede o
+ * GPS na hora (com permissão). Sem posição e com GPS negado/indisponível,
+ * lança o erro com a mensagem para a tela mostrar — nunca silêncio.
+ */
+export async function resolveLocateTarget(
+  known: LatLng | null,
+  getPosition: () => Promise<GeolocationPosition> = () => getCurrentPosition(),
+): Promise<LatLng> {
+  if (known) return known;
+  const p = await getPosition();
+  return { lat: p.coords.latitude, lng: p.coords.longitude };
+}
+
 export function geoErrorMessage(e: GeolocationPositionError): string {
   if (e.code === e.PERMISSION_DENIED) return 'Permissão de localização negada. Libere nas configurações do navegador.';
   if (e.code === e.TIMEOUT) return 'Não conseguimos obter sua localização a tempo.';

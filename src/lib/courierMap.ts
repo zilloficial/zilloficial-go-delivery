@@ -18,6 +18,8 @@ export interface CourierMapPoint {
   lastSeenAt: string | null;
   distanceM: number | null;
   avatarPath: string | null;
+  /** Elegível para receber chamados (assinatura/grátis); null se a API não informou. */
+  eligible: boolean | null;
 }
 
 export interface CourierMapData {
@@ -59,6 +61,7 @@ function pointOf(r: Row, forced?: CourierMapStatus): CourierMapPoint | null {
       ?? str(r.recorded_at) ?? str(r.updated_at) ?? str(last.recorded_at) ?? str(last.updated_at),
     distanceM: num(r.distance_m),
     avatarPath: str(r.avatar_path),
+    eligible: typeof r.eligible === 'boolean' ? r.eligible : null,
   };
 }
 
@@ -89,4 +92,15 @@ export function normalizeCourierMap(payload: unknown): CourierMapData {
     offline,
     offlineCount: declared != null ? Math.max(declared, offline.length) : offline.length,
   };
+}
+
+/**
+ * Contagem do selo da home do lojista derivada dos MESMOS pontos desenhados
+ * no mapa: disponível (online, não ocupado), elegível para chamados e
+ * dentro do raio. Assim selo e marcadores nunca discordam — quem é contado
+ * está no mapa com a moto verde.
+ */
+export function homeAvailableCount(points: CourierMapPoint[], radiusM = 5000): number {
+  return points.filter((p) => p.status === 'available' && p.eligible !== false
+    && (p.distanceM == null || p.distanceM <= radiusM)).length;
 }

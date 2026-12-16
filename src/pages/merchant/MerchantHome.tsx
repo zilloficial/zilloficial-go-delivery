@@ -5,7 +5,8 @@ import { motion } from 'framer-motion';
 import { Bike, CheckCircle2, CircleDollarSign, Clock, Package, TriangleAlert, Users, Wallet } from 'lucide-react';
 import { Logo } from '@/components/brand';
 import { Avatar, BottomNav, merchantNav, NotificationBell } from '@/components/layout';
-import { MapView } from '@/components/map/MapView';
+import { CourierLegend, MapView, type MapMarker } from '@/components/map/MapView';
+import { homeAvailableCount, normalizeCourierMap, type CourierMapPoint } from '@/lib/courierMap';
 import { Alert, Button, Skeleton, Stat } from '@/components/ui';
 import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
@@ -13,7 +14,7 @@ import { useAuth } from '@/context/AuthProvider';
 import { startOfToday, useMerchant, useMerchantDeliveries } from '@/hooks/useMerchant';
 import { apiGet } from '@/lib/api';
 import { publicUrl } from '@/lib/storage';
-import { ACTIVE_STATUSES, brl } from '@/lib/format';
+import { ACTIVE_STATUSES, brl, dateTime, km } from '@/lib/format';
 import { balanceWarning, type RechargeOptions } from '@/lib/monetization';
 import RequestDeliverySheet from './RequestDeliverySheet';
 
@@ -37,6 +38,7 @@ export default function MerchantHome() {
   const [params, setParams] = useSearchParams();
   const [open, setOpen] = useState(params.get('nova') === '1');
   const [available, setAvailable] = useState<number | null>(null);
+  const [couriers, setCouriers] = useState<CourierMapPoint[]>([]);
   const [wallet, setWallet] = useState<WalletOptions | null>(null);
 
   // Saldo/aviso de recarga: campos do servidor (options). Sem resposta, não
@@ -62,16 +64,43 @@ export default function MerchantHome() {
 
   useEffect(() => { if (params.get('nova') === '1') { setOpen(true); setParams({}, { replace: true }); } }, [params, setParams]);
 
-  // indicador de disponibilidade: só a contagem real, nunca posições
+  // Entregadores no mapa da home: mesma fonte da tela Entregadores
+  // (posição aproximada, moto por status, offline na última conhecida).
+  // O selo conta a partir dos mesmos pontos desenhados, então contagem e
+  // marcadores sempre concordam.
   useEffect(() => {
     if (!address) return;
     let alive = true;
-    const tick = () => apiGet<{ count: number }>(`/merchant/available-couriers?lat=${address.lat}&lng=${address.lng}&radius_m=5000`)
-      .then((r) => alive && setAvailable(r.count)).catch(() => alive && setAvailable(null));
+    const tick = () => apiGet<unknown>(`/merchant/couriers-near?lat=${address.lat}&lng=${address.lng}`)
+      .then((r) => {
+        if (!alive) return;
+        const data = normalizeCourierMap(r);
+        setCouriers(data.points);
+        setAvailable(homeAvailableCount(data.points));
+      })
+      .catch(() => { if (alive) { setCouriers([]); setAvailable(null); } });
     tick();
     const t = setInterval(tick, 20000);
     return () => { alive = false; clearInterval(t); };
   }, [address]);
+
+  const mapMarkers: MapMarker[] = address ? [
+    { id: 'store', kind: 'store', position: { lat: address.lat, lng: address.lng } },
+    ...couriers.map((c) => ({
+      id: c.id,
+      kind: c.status === 'offline' ? 'courier-offline' as const
+        : c.status === 'busy' ? 'courier-busy' as const : 'courier-available' as const,
+      position: { lat: c.lat, lng: c.lng },
+      title: c.status === 'offline'
+        ? `${c.name} · Offline · última posição conhecida${c.lastSeenAt ? ` · atualizado ${dateTime(c.lastSeenAt)}` : ''}`
+        : `${c.name} · ${c.status === 'busy' ? 'Ocupado' : 'Disponível'}${c.distanceM != null ? ` · a ${km(c.distanceM)} da loja` : ''}`,
+    })),
+  ] : [];
+  const legendCounts = {
+    available: couriers.filter((c) => c.status === 'available').length,
+    busy: couriers.filter((c) => c.status === 'busy').length,
+    offline: couriers.filter((c) => c.status === 'offline').length,
+  };
 
   const stats = useMemo(() => {
     const paidStates = ['searching', 'no_courier', 'courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning', 'returned', 'delivered'];
@@ -101,8 +130,8 @@ export default function MerchantHome() {
         {merchant && needsDocs && <MerchantDocuments shop={merchant} hasAddress={!!address} reload={reload} />}
         <div className="relative overflow-hidden rounded-[2rem]">
           {address ? (
-            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} fit={false} className="h-[38dvh] min-h-[300px] md:h-[48dvh] lg:h-[54dvh]"
-              markers={[{ id: 'store', kind: 'store', position: { lat: address.lat, lng: address.lng } }]} />
+            <MapView center={{ lat: address.lat, lng: address.lng }} zoom={15} padding={70} className="h-[38dvh] min-h-[300px] md:h-[48dvh] lg:h-[54dvh]"
+              markers={mapMarkers} />
           ) : loading ? <Skeleton className="h-[38dvh] min-h-[300px] md:h-[48dvh] lg:h-[54dvh]" /> : (
             <div className="grid h-[38dvh] min-h-[300px] place-items-center bg-brand-bg p-6 text-center">
               <div><p className="font-semibold">Cadastre o endereço do estabelecimento</p>
@@ -114,6 +143,11 @@ export default function MerchantHome() {
             <Users className="h-4 w-4" />
             {available === null ? 'Verificando…' : available === 0 ? 'Nenhum entregador online agora' : `${available} entregador${available > 1 ? 'es' : ''} na região`}
           </Link>
+          {couriers.length > 0 && (
+            <div className="glass absolute bottom-12 left-3 rounded-2xl px-3 py-2 shadow-soft">
+              <CourierLegend counts={legendCounts} />
+            </div>
+          )}
         </div>
 
         <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3 md:mx-auto md:max-w-xl md:px-0">

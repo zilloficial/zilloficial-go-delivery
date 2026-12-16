@@ -6,7 +6,7 @@ export function notificationLink(
   data: Record<string, unknown> | null | undefined,
 ): string | null {
   const deliveryId = typeof data?.delivery_id === 'string' ? data.delivery_id : null;
-  if (type === 'new_offer') return '/entregador';
+  if (type === 'new_offer') return '/entregador/entregas?aba=pendentes';
   if (type.startsWith('delivery_')) {
     if (!deliveryId) return role === 'courier' ? '/entregador/entregas' : '/lojista/entregas';
     return role === 'courier' ? `/entregador/entrega/${deliveryId}` : `/lojista/entregas/${deliveryId}`;

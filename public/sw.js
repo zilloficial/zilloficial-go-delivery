@@ -84,7 +84,7 @@ self.addEventListener('notificationclick', (e) => {
   const d = e.notification.data || {};
   const id = d.data && d.data.delivery_id;
   let url = sameOriginPath(d.url, '/app');
-  if (url === '/app' && d.type === 'new_offer') url = '/entregador';
+  if (url === '/app' && d.type === 'new_offer') url = '/entregador/entregas?aba=pendentes';
   else if (url === '/app' && id && String(d.type || '').startsWith('delivery_')) url = `/app?entrega=${encodeURIComponent(id)}`;
   // Tocou no push = leu: o app marca como lida ao abrir (parâmetro notif).
   if (d.id) url += (url.includes('?') ? '&' : '?') + 'notif=' + encodeURIComponent(d.id);

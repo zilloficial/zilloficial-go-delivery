@@ -5,7 +5,7 @@ import { runAutoRenewals, sweepSubscriptionNotifications } from './subscription'
 
 /**
  * Workers internos (substituem pg_cron + Edge Function cron-jobs):
- *   dispatch_tick              a cada 5 s
+ *   dispatch_tick              a cada 2 s (raio abre em 5/10 s; oferta rápida)
  *   limpeza de tokens vencidos a cada 10 min (ganho entra no saldo na hora)
  *   estornos (Asaas)           a cada 5 min, só com Asaas configurado
  *   repasse semanal            checagem horária: fecha o ciclo vencido e
@@ -36,7 +36,7 @@ export function startWorkers(log: (msg: string) => void): void {
     void tick();
   };
 
-  job('dispatch_tick', 5_000, async () => {
+  job('dispatch_tick', 2_000, async () => {
     await tx(null, (db) => query(db, 'select public.dispatch_tick()'));
   });
   job('cleanup_tokens', 10 * 60_000, async () => {
@@ -61,5 +61,5 @@ export function startWorkers(log: (msg: string) => void): void {
     await tx(null, (db) => sweepSubscriptionNotifications(db));
     await runAutoRenewals(log);
   });
-  log('workers internos ativos (dispatch 5s, limpeza 10min, estornos 5min, fechamento de repasse 1h, assinaturas 10min)');
+  log('workers internos ativos (dispatch 2s, limpeza 10min, estornos 5min, fechamento de repasse 1h, assinaturas 10min)');
 }

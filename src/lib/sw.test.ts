@@ -44,7 +44,7 @@ describe('sw.js notificationclick — origem validada', () => {
   it('caminho da própria origem é preservado (com query/hash)', async () => {
     const click = loadNotificationClick();
     expect(await click({ url: '/entregador?aba=1#topo' })).toBe('/entregador?aba=1#topo');
-    expect(await click({ type: 'new_offer' })).toBe('/entregador');
+    expect(await click({ type: 'new_offer' })).toBe('/entregador/entregas?aba=pendentes');
   });
 
   it('delivery_id vai codificado na query', async () => {

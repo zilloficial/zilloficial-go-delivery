@@ -80,7 +80,7 @@ async function ensureConfigured(): Promise<boolean> {
  *  Espelhado no front em notificationLink (src/lib/notificationLink.ts). */
 export function pushUrl(type: string, role: string | null, data: unknown): string {
   const deliveryId = (data as { delivery_id?: string } | null)?.delivery_id;
-  if (type === 'new_offer') return '/entregador';
+  if (type === 'new_offer') return '/entregador/entregas?aba=pendentes';
   if (type.startsWith('delivery_')) {
     if (!deliveryId) return role === 'courier' ? '/entregador/entregas' : '/lojista/entregas';
     return role === 'courier' ? `/entregador/entrega/${deliveryId}` : `/lojista/entregas/${deliveryId}`;

@@ -10,14 +10,16 @@ import { fetchTodayStats, useCourier, type TodayStats } from '@/hooks/useCourier
 import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { useOnline } from '@/hooks/useOnline';
 import { useZones } from '@/hooks/useZones';
-import { apiGet, apiPost, subscribeEvents, unwrapList } from '@/lib/api';
+import { ApiError, apiGet, apiPost, subscribeEvents, unwrapList } from '@/lib/api';
+import { courierConnected } from '@/lib/connection';
 import { errorMessage } from '@/lib/errors';
 import { alertNewOffer } from '@/lib/push';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, km, minutes } from '@/lib/format';
 import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
 import { SubscriptionCard } from './SubscriptionCard';
-import { getCurrentPosition, type LatLng } from '@/lib/geo';
+import { getCurrentPosition, resolveLocateTarget, type LatLng } from '@/lib/geo';
+import { OFFERS_POLL_MS, OFFERS_POLL_REALTIME_MS } from '@/lib/pending';
 
 interface OfferStop { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }
 interface Offer {
@@ -129,10 +131,16 @@ export default function CourierHome() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [realtimeOk, setRealtimeOk] = useState(true);
+  // API alcançável pela leitura normal (polling de ofertas). O indicador
+  // usa os dois canais: SSE fora com a API respondendo é conectado.
+  const [apiOk, setApiOk] = useState(true);
   const [recenter, setRecenter] = useState(0);
+  const [locating, setLocating] = useState(false);
+  const centeredOnce = useRef(false);
   const [fallbackPos, setFallbackPos] = useState<LatLng | null>(null);
   // Painel inferior recolhível para ver o mapa inteiro; preferência lembrada.
   // Minimizado não esconde oferta: o cartão Aceitar/Recusar abre por cima.
@@ -145,15 +153,38 @@ export default function CourierHome() {
   const avatarUrl = useSignedUrl('avatars', profile?.avatar_path);
 
   const loadOffers = useCallback(async () => {
-    const data = await apiGet<unknown>('/courier/offers').catch(() => []);
+    let data: unknown;
+    try {
+      data = await apiGet<unknown>('/courier/offers');
+      setApiOk(true);
+    } catch (e) {
+      // Só falha de rede derruba o indicador; erro da API (4xx/5xx)
+      // significa que o servidor respondeu — está conectado.
+      if (e instanceof ApiError && e.status === 0) setApiOk(false);
+      data = [];
+    }
     const list = unwrapList<Offer>(data, 'offers');
     if (list.some((o) => !seen.current.has(o.offer_id))) alertNewOffer();
     list.forEach((o) => seen.current.add(o.offer_id));
     setOffers(list);
+    // Corridas aguardando aceite (aba Pendentes), inclusive as de timer vencido.
+    const pend = await apiGet<unknown>('/courier/pending-deliveries').catch(() => []);
+    setPendingCount(unwrapList(pend, 'pending').length);
   }, []);
 
   useEffect(() => { fetchTodayStats().then(setStats); const t = setInterval(() => fetchTodayStats().then(setStats), 60000); return () => clearInterval(t); }, []);
   useEffect(() => { if (!tracking.position) getCurrentPosition().then((p) => setFallbackPos({ lat: p.coords.latitude, lng: p.coords.longitude })).catch(() => undefined); }, [tracking.position]);
+
+  // O mapa nasce sem posição (Brasil inteiro); quando a primeira posição
+  // chega, centraliza nela com zoom de bairro. Depois disso quem manda é
+  // o motoboy (arrastar o mapa ou tocar no botão de localização).
+  const knownPos = tracking.position ?? fallbackPos;
+  useEffect(() => {
+    if (knownPos && !centeredOnce.current) {
+      centeredOnce.current = true;
+      setRecenter((n) => n + 1);
+    }
+  }, [knownPos]);
 
   useEffect(() => {
     if (!profile || !online) { setOffers([]); return; }
@@ -169,12 +200,14 @@ export default function CourierHome() {
     return off;
   }, [profile, online, loadOffers]);
 
-  // Polling de segurança: a oferta vive ~20 s, então com o tempo real fora
-  // relê a cada 5 s para o chamado não vencer sem aparecer; com o SSE de
-  // pé, 15 s bastam como rede de proteção.
+  // Polling de segurança rápido: a corrida tem que aparecer em 5–10 s.
+  // Com o tempo real de pé o SSE avisa na hora e 4 s são rede de proteção;
+  // sem ele, relê a cada 3 s. (Antes: 15 s / 5 s, somados ao raio lento
+  // do despacho, davam os 30–40 s relatados.)
   useEffect(() => {
     if (!profile || !online) return;
-    const t = setInterval(loadOffers, realtimeOk ? 15000 : 5000);
+    const t = setInterval(() => { if (!document.hidden) loadOffers(); },
+      realtimeOk ? OFFERS_POLL_REALTIME_MS : OFFERS_POLL_MS);
     return () => clearInterval(t);
   }, [profile, online, realtimeOk, loadOffers]);
 
@@ -218,10 +251,29 @@ export default function CourierHome() {
     markers.push({ id: 'pickup', kind: 'store', position: { lat: offer.pickup_lat, lng: offer.pickup_lng } });
     markers.push({ id: 'drop', kind: 'dest', position: { lat: offer.dropoff_lat, lng: offer.dropoff_lng } });
   }
-  const connected = net && realtimeOk;
+  const connected = courierConnected({ net, realtimeOk, apiOk });
 
+  // Botão de localização: centraliza na posição conhecida ou pede o GPS
+  // na hora; negado/indisponível mostra o aviso em vez de silêncio.
+  const locate = async () => {
+    if (locating) return;
+    setLocating(true);
+    try {
+      const target = await resolveLocateTarget(me);
+      if (!me) setFallbackPos(target);
+      centeredOnce.current = true;
+      setMsg(null);
+      setRecenter((n) => n + 1);
+    } catch (e) {
+      setMsg(errorMessage(e));
+    }
+    setLocating(false);
+  };
+
+  // Tela travada na viewport: nada rola por trás, então a barra
+  // inferior fixa não sobe/desce junto com painel ou rolagem (iOS).
   return (
-    <div className="relative h-dvh overflow-hidden bg-white">
+    <div className="fixed inset-0 overflow-hidden overscroll-none bg-white">
         <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline} routePoints={offer ? [{ lat: offer.pickup_lat, lng: offer.pickup_lng }, { lat: offer.dropoff_lat, lng: offer.dropoff_lng }] : undefined}
           fit={!!offer} padding={80} zones={zones} className="absolute inset-0 h-full">
           <PanTo target={me} nonce={recenter} />
@@ -245,11 +297,14 @@ export default function CourierHome() {
         <NotificationBell to="/entregador/notificacoes" />
       </div>
 
-      <div className="absolute right-4 top-[calc(var(--go-top-banner,0px)+6rem)] z-10"><CenterButton onClick={() => setRecenter((n) => n + 1)} /></div>
+      <div className="absolute right-4 top-[calc(var(--go-top-banner,0px)+6rem)] z-10"><CenterButton onClick={locate} busy={locating} /></div>
 
       {/* painel inferior recolhível: minimizado, o mapa fica inteiro e a
           oferta continua aparecendo por cima (OfferCard, z-40) */}
-      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto pb-[calc(env(safe-area-inset-bottom,0px)+7rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6rem)]'}`}>
+      {/* Painel rola por dentro (overscroll contido, sem arrastar a tela
+          nem a barra inferior) e o respiro de baixo livra o fim da
+          rolagem da barra fixa + safe-area. */}
+      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-[2rem] bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]'}`}>
         <button type="button" onClick={togglePanel} aria-expanded={panelOpen}
           aria-label={panelOpen ? 'Minimizar painel e ver o mapa inteiro' : 'Expandir painel'}
           className="mx-auto flex w-full flex-col items-center gap-0.5 py-1.5 text-brand-muted">
@@ -303,6 +358,16 @@ export default function CourierHome() {
               </Button>
             )}
           </>
+        )}
+        {online && !activeId && pendingCount > 0 && (
+          <Link to="/entregador/entregas?aba=pendentes"
+            className="mt-3 flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
+            <Radar className="h-6 w-6 text-brand-yellow" />
+            <span className="flex-1 font-semibold">
+              {pendingCount === 1 ? '1 corrida pendente' : `${pendingCount} corridas pendentes`} aguardando aceite
+            </span>
+            <ChevronRight className="h-5 w-5" />
+          </Link>
         )}
         {(msg || tracking.error || (online && tracking.stale)) && (
           <div className="mt-3"><Alert tone={msg ? 'red' : 'orange'} icon={<AlertTriangle className="h-4 w-4" />}>

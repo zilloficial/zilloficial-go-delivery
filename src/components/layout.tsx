@@ -228,7 +228,7 @@ export function BottomNav({ items, action }: { items: NavItem[]; action?: { to: 
     </NavLink>
   );
   return (
-    <nav className={cn('fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom [--safe-bottom-pad:0.5rem]',
+    <nav className={cn('fixed inset-x-0 bottom-0 z-20 transform-gpu border-t border-black/5 bg-white/90 backdrop-blur-xl safe-bottom [--safe-bottom-pad:0.5rem]',
       items[0]?.to.startsWith('/lojista') && 'md:hidden')}>
       <div className="mx-auto flex max-w-xl items-end px-2 md:max-w-3xl">
         {left.map(link)}

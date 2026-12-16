@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BottomNav, courierAction, courierNav, Page } from '@/components/layout';
 import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
@@ -7,6 +8,8 @@ import { apiGet, unwrapList } from '@/lib/api';
 import { useAuth } from '@/context/AuthProvider';
 import { brl } from '@/lib/format';
 import { CourierHero } from './ui';
+import { PendingDeliveries } from './PendingDeliveries';
+import { useCourier } from '@/hooks/useCourier';
 
 interface Row { id: string; code: string; status: string; created_at: string; pickup_name: string; dropoff_district: string; courier_payout_cents: number }
 type Filter = 'all' | 'active' | 'done' | 'cancelled';
@@ -19,6 +22,10 @@ export default function CourierDeliveries() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('aba') === 'minhas' ? 'minhas' : 'pendentes';
+  const [pendingCount, setPendingCount] = useState(0);
+  const { courier } = useCourier();
   useEffect(() => {
     if (!profile) return;
     apiGet<unknown>('/deliveries?limit=200')
@@ -36,7 +43,7 @@ export default function CourierDeliveries() {
 
   return (
     <div className="min-h-dvh bg-white">
-      <CourierHero title="Minhas entregas" subtitle={`${rows.length} no histórico`}>
+      <CourierHero title="Entregas" subtitle={tab === 'pendentes' ? 'Corridas aguardando aceite' : `${rows.length} no histórico`}>
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-2xl bg-white/10 p-3">
             <p className="text-xs text-white/60">Concluídas</p>
@@ -49,6 +56,16 @@ export default function CourierDeliveries() {
         </div>
       </CourierHero>
       <Page className="pt-4">
+        <Chips value={tab} onChange={(v) => setParams(v === 'pendentes' ? { aba: 'pendentes' } : { aba: 'minhas' })} options={[
+          { value: 'pendentes', label: pendingCount > 0 ? `Pendentes (${pendingCount})` : 'Pendentes' },
+          { value: 'minhas', label: 'Minhas entregas' },
+        ]} />
+        {tab === 'pendentes' ? (
+          <div className="mt-4">
+            <PendingDeliveries online={!!courier?.is_online} onCountChange={setPendingCount} />
+          </div>
+        ) : (<>
+        <div className="mt-4">
         <Chips value={filter} onChange={setFilter} options={[
           { value: 'all', label: 'Todas' }, { value: 'active', label: 'Em andamento' },
           { value: 'done', label: 'Concluídas' }, { value: 'cancelled', label: 'Canceladas' },
@@ -62,6 +79,8 @@ export default function CourierDeliveries() {
               </div>
             )}
         </div>
+        </div>
+        </>)}
       </Page>
       <BottomNav items={courierNav} action={courierAction} />
     </div>

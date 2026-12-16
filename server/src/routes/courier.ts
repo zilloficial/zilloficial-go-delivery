@@ -338,6 +338,24 @@ export function courierRoutes(app: FastifyInstance): void {
     return { delivery_id: row?.delivery_id };
   });
 
+  // Aba Pendentes: corridas em busca que ele pode aceitar agora, mesmo
+  // depois de vencido o timer da oferta (0029_pendentes.sql).
+  app.get('/courier/pending-deliveries', { preHandler: requireAuth('courier') }, async (req) => {
+    const pending = await tx(req.user!.id, (db) => query(db, 'select * from public.my_pending_deliveries()'));
+    return { pending };
+  });
+
+  app.post('/courier/pending-deliveries/:id/accept', { preHandler: requireAuth('courier') }, async (req) => {
+    const deliveryId = uuidParam(req);
+    const row = await tx(req.user!.id, async db => {
+      await assertCourierCanReceive(db, req.user!.id);
+      if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
+        throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');
+      return one<{ delivery_id: string }>(db, 'select public.accept_pending_delivery($1) as delivery_id', [deliveryId]);
+    });
+    return { delivery_id: row?.delivery_id };
+  });
+
   app.post('/courier/offers/:id/reject', { preHandler: requireAuth('courier') }, async (req) => {
     const offerId = uuidParam(req);
     await tx(req.user!.id, (db) => query(db, 'select public.reject_delivery_offer($1)', [offerId]));

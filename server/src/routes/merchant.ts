@@ -163,7 +163,8 @@ export function merchantRoutes(app: FastifyInstance): void {
            l.recorded_at,
            case when c.is_online then exists (
              select 1 from public.deliveries d where d.courier_id = c.id
-               and public.is_active_status(d.status)) else false end as busy
+               and public.is_active_status(d.status)) else false end as busy,
+           public.courier_subscription_eligible(c.id) as eligible
          from public.couriers c
          join public.profiles p on p.id = c.id
          join public.courier_locations l on l.courier_id = c.id

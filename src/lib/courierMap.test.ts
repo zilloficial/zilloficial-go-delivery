@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeCourierMap } from './courierMap';
+import { homeAvailableCount, normalizeCourierMap } from './courierMap';
 
 describe('mapa de entregadores com offline', () => {
   it('separa disponível/ocupado/offline da lista única com status', () => {
@@ -34,5 +34,26 @@ describe('mapa de entregadores com offline', () => {
     });
     expect(data.points).toHaveLength(0);
     expect(data.offlineCount).toBe(4);
+  });
+});
+
+describe('selo da home do lojista bate com os marcadores', () => {
+  it('conta só disponível elegível no raio, e todo contado está nos pontos do mapa', () => {
+    const data = normalizeCourierMap({
+      couriers: [
+        { id: '1', first_name: 'Ana', lat: -12.54, lng: -55.72, distance_m: 1200, eligible: true },
+        { id: '2', first_name: 'Beto', lat: -12.55, lng: -55.73, distance_m: 900, busy: true, eligible: true },
+        { id: '3', first_name: 'Caio', lat: -12.56, lng: -55.74, distance_m: 800, eligible: false },
+        { id: '4', first_name: 'Duda', lat: -12.60, lng: -55.80, distance_m: 9000, eligible: true },
+        { id: '5', first_name: 'Enzo', lat: -12.53, lng: -55.71, distance_m: 500, status: 'offline', eligible: true },
+      ],
+    });
+    // 5 marcadores desenhados (verde/amarelo/vermelho); selo conta só a Ana.
+    expect(data.points).toHaveLength(5);
+    expect(homeAvailableCount(data.points)).toBe(1);
+    const counted = data.points.filter((p) => p.status === 'available' && p.eligible !== false
+      && (p.distanceM == null || p.distanceM <= 5000));
+    expect(counted.map((p) => p.id)).toEqual(['1']);
+    expect(data.points).toContain(counted[0]);
   });
 });

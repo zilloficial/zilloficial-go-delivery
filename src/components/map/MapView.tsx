@@ -390,17 +390,24 @@ export function MapView({
   );
 }
 
-export function CenterButton({ onClick }: { onClick: () => void }) {
+export function CenterButton({ onClick, busy = false }: { onClick: () => void; busy?: boolean }) {
   return (
-    <button onClick={onClick} aria-label="Centralizar" className="glass grid h-12 w-12 place-items-center rounded-2xl shadow-soft">
-      <Navigation className="h-5 w-5 text-brand-orange" />
+    <button onClick={onClick} disabled={busy} aria-label="Minha localização" aria-busy={busy}
+      className="glass grid h-12 w-12 place-items-center rounded-2xl shadow-soft disabled:opacity-60">
+      <Navigation className={`h-5 w-5 text-brand-orange ${busy ? 'animate-pulse' : ''}`} />
     </button>
   );
 }
 
-/** Recentraliza o mapa quando `target` muda (usado no painel do motoboy). */
+/**
+ * Centraliza o mapa em `target` com zoom de bairro a cada novo `nonce`
+ * (toque no botão de localização ou primeira posição conhecida).
+ * Sem target não faz nada — quem chama pede o GPS e avisa se não der.
+ */
 export function PanTo({ target, nonce }: { target: LatLng | null; nonce: number }) {
   const map = useContext(MapCtx);
-  useEffect(() => { if (map && target) { map.panTo([target.lng, target.lat]); map.setZoom(15); } }, [map, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (map && target) map.easeTo({ center: [target.lng, target.lat], zoom: 15, duration: 500 });
+  }, [map, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

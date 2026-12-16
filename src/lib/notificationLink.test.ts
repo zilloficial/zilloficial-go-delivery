@@ -10,7 +10,7 @@ describe('notificationLink', () => {
   it('entrega abre a entrega certa por papel', () => {
     expect(notificationLink('delivery_completed', 'courier', { delivery_id: 'abc' })).toBe('/entregador/entrega/abc');
     expect(notificationLink('delivery_completed', 'merchant', { delivery_id: 'abc' })).toBe('/lojista/entregas/abc');
-    expect(notificationLink('new_offer', 'courier', { delivery_id: 'abc' })).toBe('/entregador');
+    expect(notificationLink('new_offer', 'courier', { delivery_id: 'abc' })).toBe('/entregador/entregas?aba=pendentes');
   });
   it('financeiro por papel', () => {
     expect(notificationLink('payout_done', 'courier', {})).toBe('/entregador/ganhos');

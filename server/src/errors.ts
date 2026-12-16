@@ -22,6 +22,7 @@ const PG_CODE_STATUS: Record<string, number> = {
   quote_expired: 410,
   already_taken: 409,
   offer_expired: 409,
+  delivery_cancelled: 409,
   courier_busy: 409,
   duplicate_request: 409,
   active_deliveries: 409,
