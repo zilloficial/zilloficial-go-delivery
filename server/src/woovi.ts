@@ -1113,10 +1113,13 @@ export async function allocateWooviCredits(
       [link.withdrawalId ?? null, link.payoutId ?? null, row.delivery_id, take]);
     const left = Number(row.amount_cents) - take;
     await query(db,
+      // $2::bigint em todo uso: sem o cast o PG deduz bigint da
+      // atribuição e integer da comparação com 0 e recusa a query
+      // inteira (42P08) — era o erro ao registrar o saque.
       `update public.woovi_delivery_credits
-          set amount_cents = $2,
-              withdrawal_id = case when $2 = 0 then $3::uuid else withdrawal_id end,
-              payout_id = case when $2 = 0 then $4::uuid else payout_id end,
+          set amount_cents = $2::bigint,
+              withdrawal_id = case when $2::bigint = 0 then $3::uuid else withdrawal_id end,
+              payout_id = case when $2::bigint = 0 then $4::uuid else payout_id end,
               updated_at = now()
         where delivery_id = $1`,
       [row.delivery_id, left, link.withdrawalId ?? null, link.payoutId ?? null]);

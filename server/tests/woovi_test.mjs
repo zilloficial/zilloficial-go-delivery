@@ -579,8 +579,12 @@ test('saque do motoboy: deadlock com o worker repete uma vez e registra', async 
     COURIER, { amountCents: 900 }, runTx);
   assert.equal(result.withdrawal_id, WITHDRAWAL);
   assert.equal(result.amount_cents, 900, 'mínimo igual ao saldo libera');
-  const alloc = db.calls.find((c) => c.text.includes('set amount_cents = $2'));
+  const alloc = db.calls.find((c) => c.text.includes('set amount_cents = $2::bigint'));
+  assert.ok(alloc, 'alocação atualiza o crédito');
   assert.match(alloc.text, /\$3::uuid/, 'cast explícito evita parâmetro sem tipo');
+  // Regressão 42P08: $2 sem cast era deduzido bigint na atribuição e
+  // integer na comparação com 0 — o PG real recusava registrar o saque.
+  assert.doesNotMatch(alloc.text, /\$2 = 0/, 'comparação com cast bigint, nunca $2 cru');
 });
 
 test('view do motoboy: sem saques de outros; erro do próprio saque visível', async () => {
