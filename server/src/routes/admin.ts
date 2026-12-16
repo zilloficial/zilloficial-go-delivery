@@ -336,7 +336,7 @@ export function adminRoutes(app: FastifyInstance): void {
       `select c.id, c.approval_status, c.approval_notes, c.is_online, c.pix_key_type, c.pix_key, c.created_at, c.onboarding_completed,
          (select s.status from public.courier_woovi_subaccounts s where s.courier_id = c.id) as woovi_subaccount_status,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
+           'birth_date', p.birth_date, 'avatar_path', p.avatar_path, 'is_test_account', p.is_test_account, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(v) from (select brand, model, year, color, plate from public.courier_vehicles where courier_id = c.id) v) as vehicle,
          (select row_to_json(w) from (select available_cents, pending_cents from public.wallets where courier_id = c.id) w) as wallet
        from public.couriers c join public.profiles p on p.id = c.id
@@ -411,6 +411,36 @@ export function adminRoutes(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  // Conta de teste do dono: só superadmin marca/desmarca, com auditoria.
+  // Dispensa aprovação/documento pendente para testar; nunca é pelo nome
+  // e o próprio usuário não se marca.
+  app.post('/admin/people/:id/test-account', admin, async (req) => {
+    await requireSuperadmin(req);
+    const id = uuidParam(req);
+    const b = parseBody(z.object({ is_test_account: z.boolean() }), req);
+    return adminTx(req, null, async (db) => {
+      const row = await one<{ id: string; role: string; is_test_account: boolean }>(db,
+        `update public.profiles
+            set is_test_account = $2,
+                test_account_marked_at = case when $2 then now() else null end,
+                test_account_marked_by = case when $2 then $3::uuid else null end
+          where id = $1 and role in ('merchant', 'courier') and deleted_at is null
+          returning id, role, is_test_account`, [id, b.is_test_account, req.user!.id]);
+      if (!row) throw new ApiError(404, 'not_found', 'Conta não encontrada.');
+      // Desmarcar motoboy sem aprovação: sai do online na hora.
+      if (!b.is_test_account && row.role === 'courier') {
+        await query(db,
+          `update public.couriers set is_online = false
+            where id = $1 and approval_status <> 'approved'`, [id]);
+      }
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'admin.test_account', 'profiles', $2, $3::jsonb)`,
+        [req.user!.id, id, JSON.stringify({ is_test_account: b.is_test_account, role: row.role })]);
+      return { ok: true, is_test_account: row.is_test_account };
+    });
+  });
+
   // ------------------------------------------------------------ lojistas
   app.get('/admin/merchants/:id/documents',admin,async req=>({
     documents:await adminTx(req,'merchants',db=>query(db,
@@ -445,7 +475,7 @@ export function adminRoutes(app: FastifyInstance): void {
       `select m.id, m.document_status, m.document_revision, m.document_notes, m.trade_name, m.legal_name, m.cnpj, m.segment, m.what_sells, m.cnae_primary, m.cnae_primary_desc, m.cnae_secondary, m.cnae_status, m.business_phone, m.logo_path, m.created_at,
          (select d.storage_path from public.merchant_documents d where d.merchant_id = m.id and d.doc_type = 'storefront') as storefront_path,
          json_build_object('id', p.id, 'full_name', p.full_name, 'email', p.email, 'phone', p.phone, 'cpf', p.cpf,
-           'avatar_path', p.avatar_path, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
+           'avatar_path', p.avatar_path, 'is_test_account', p.is_test_account, 'blocked_at', p.blocked_at, 'blocked_reason', p.blocked_reason, 'suspended_until', p.suspended_until, 'banned_at', p.banned_at, 'has_access', exists(select 1 from public.go_last_access a where a.user_id=p.id), 'has_device', exists(select 1 from public.go_last_access a where a.user_id=p.id and a.device_hash is not null)) as profile,
          (select row_to_json(a) from (select street, number, district, city, state from public.merchant_addresses
             where merchant_id = m.id and is_default) a) as address,
          (select count(*) from public.deliveries d where d.merchant_id = m.id and d.status in ('delivered', 'returned'))::int as deliveries_done,

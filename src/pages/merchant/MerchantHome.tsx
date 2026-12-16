@@ -34,7 +34,7 @@ function greeting() {
 export default function MerchantHome() {
   const { profile } = useAuth();
   const { merchant, address, loading, reload } = useMerchant();
-  const needsDocs = !!merchant?.document_status && !['legacy','approved'].includes(merchant.document_status);
+  const needsDocs = !merchant?.is_test_account && !!merchant?.document_status && !['legacy','approved'].includes(merchant.document_status);
   const { rows: today } = useMerchantDeliveries(startOfToday(), 200);
   const { rows: recent } = useMerchantDeliveries(undefined, 6);
   const [params, setParams] = useSearchParams();

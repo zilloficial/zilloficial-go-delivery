@@ -93,7 +93,7 @@ export function merchantRoutes(app: FastifyInstance): void {
   app.get('/merchant/me', { preHandler: requireAuth('merchant') }, async (req) => {
     const uid = req.user!.id;
     return tx(uid, async (db) => {
-      const merchant = await one(db, `select m.*,
+      const merchant = await one(db, `select m.*, public.is_test_account(m.id) as is_test_account,
         (select d.storage_path from public.merchant_documents d where d.merchant_id = m.id and d.doc_type = 'storefront') as storefront_path
         from public.merchants m where m.id = $1`, [uid]);
       const profile = await one(db, 'select * from public.profiles where id = $1', [uid]);
@@ -210,7 +210,7 @@ export function merchantRoutes(app: FastifyInstance): void {
       // Posição (mesmo aproximada/offline) só para lojista aprovado: conta
       // recém-criada não enumera motoboys sondando lat/lng arbitrários.
       if (!await one(db, `select 1 from public.merchants
-          where id = $1 and document_status in ('legacy', 'approved')`, [req.user!.id])) {
+          where id = $1 and public.merchant_approved_or_test(id)`, [req.user!.id])) {
         throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
       }
       const couriers = await query(db,
@@ -229,7 +229,7 @@ export function merchantRoutes(app: FastifyInstance): void {
          from public.couriers c
          join public.profiles p on p.id = c.id
          join public.courier_locations l on l.courier_id = c.id
-         where c.approval_status = 'approved' and p.deleted_at is null
+         where public.courier_approved_or_test(c.id) and p.deleted_at is null
            and p.blocked_at is null and p.banned_at is null and p.suspended_until is null
            and public.haversine_m(l.lat, l.lng, $1, $2) <= 10000
            and (not c.is_online
@@ -238,7 +238,7 @@ export function merchantRoutes(app: FastifyInstance): void {
       const off = await one<{ count: number }>(db,
         `select count(*)::int as count from public.couriers c
          join public.profiles p on p.id = c.id
-         where c.approval_status = 'approved' and not c.is_online
+         where public.courier_approved_or_test(c.id) and not c.is_online
            and p.deleted_at is null and p.blocked_at is null
            and p.banned_at is null and p.suspended_until is null`);
       return { couriers, offline_count: off?.count ?? 0 };

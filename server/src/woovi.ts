@@ -171,13 +171,14 @@ interface CourierPixRow {
   courier_id: string;
   full_name: string;
   approval_status: string;
+  is_test_account: boolean;
   pix_key: string | null;
   sub_status: WooviSubaccountStatus | null;
   sub_pix_key: string | null;
 }
 
 const COURIER_PIX_SQL = `
-  select c.id as courier_id, p.full_name, c.approval_status, c.pix_key,
+  select c.id as courier_id, p.full_name, c.approval_status, p.is_test_account, c.pix_key,
          s.status as sub_status, s.pix_key as sub_pix_key
     from public.couriers c
     join public.profiles p on p.id = c.id and p.deleted_at is null
@@ -197,7 +198,7 @@ export async function ensureWooviSubaccountRow(
   db: Db, courierId: string,
 ): Promise<WooviSubaccountStatus | null> {
   const row = await one<CourierPixRow>(db, `${COURIER_PIX_SQL} where c.id = $1`, [courierId]);
-  if (!row || row.approval_status !== 'approved' || !row.pix_key) return row?.sub_status ?? null;
+  if (!row || (row.approval_status !== 'approved' && !row.is_test_account) || !row.pix_key) return row?.sub_status ?? null;
   const pixKey = onlyDigits(row.pix_key);
   if (!row.sub_status) {
     await query(db,

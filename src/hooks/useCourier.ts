@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthProvider';
 
 export interface Courier {
   id: string; approval_status: 'pending' | 'in_review' | 'approved' | 'rejected'; approval_notes: string | null; is_online: boolean;
-  pix_key_type: string | null; pix_key: string | null; pix_holder_name: string | null; onboarding_completed: boolean;
+  pix_key_type: string | null; pix_key: string | null; pix_holder_name: string | null; onboarding_completed: boolean; is_test_account?: boolean;
 }
 export interface Vehicle { brand: string; model: string; year: number; color: string; plate: string }
 export interface Wallet { available_cents: number; pending_cents: number }

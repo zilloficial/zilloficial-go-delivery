@@ -57,7 +57,7 @@ export async function callIntegratedOrder(
 ): Promise<{ delivery_id: string; price_total_cents: number }> {
   const prepared = await tx(merchantId, async (db) => {
     await query(db, `select public.require_role('merchant')`);
-    if (!await one(db, "select 1 from public.merchants where id=$1 and document_status in ('legacy','approved') for update", [merchantId]))
+    if (!await one(db, "select 1 from public.merchants where id=$1 and public.merchant_approved_or_test(id) for update", [merchantId]))
       throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
     const order = await one<OrderRow>(db,
       'select * from public.integrated_orders where id = $1 and merchant_id = $2 for update', [orderId, merchantId]);
@@ -218,7 +218,7 @@ async function merchantByApiKey(req: FastifyRequest): Promise<string> {
       `select i.merchant_id, i.key_hash, i.key_revoked_at,
               (p.deleted_at is null and p.blocked_at is null and p.banned_at is null
                and (p.suspended_until is null or p.suspended_until <= now())
-               and m.document_status in ('legacy','approved')) as account_ok
+               and public.merchant_approved_or_test(m.id)) as account_ok
          from public.merchant_integrations i
          join public.profiles p on p.id = i.merchant_id
          join public.merchants m on m.id = i.merchant_id

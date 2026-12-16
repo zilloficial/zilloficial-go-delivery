@@ -221,9 +221,9 @@ async function balanceCents(db: Db, courierId: string): Promise<number> {
 /** Visão da assinatura no contrato da API (+ campos legados aditivos). */
 export async function subscriptionView(db: Db, courierId: string) {
   const cfg = await getMonetizationConfig(db);
-  const courier = await one<{ approval_status: string; access_level: string | null }>(db,
-    'select approval_status, access_level from public.couriers where id = $1', [courierId]);
-  const approved = courier?.approval_status === 'approved';
+  const courier = await one<{ approval_status: string; access_level: string | null; is_test_account: boolean }>(db,
+    'select approval_status, access_level, public.is_test_account(id) as is_test_account from public.couriers where id = $1', [courierId]);
+  const approved = courier?.approval_status === 'approved' || courier?.is_test_account === true;
   const accessLevel = normalizeAccessLevel(courier?.access_level);
   const sub = approved ? await ensureSubscriptionRow(db, courierId) : await loadSubscription(db, courierId);
   if (approved) {

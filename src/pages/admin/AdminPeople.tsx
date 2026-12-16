@@ -11,7 +11,7 @@ import { brl, dateTime, maskCPF, maskPhone } from '@/lib/format';
 import { AdminPage } from './AdminLayout';
 import { Pagination, usePagination } from '@/components/Pagination';
 
-interface P { suspended_until?: string; banned_at?: string; birth_date?:string; has_access?:boolean; has_device?:boolean; id: string; full_name: string; email: string | null; phone: string | null; cpf: string | null; created_at: string; blocked_at: string | null; blocked_reason: string | null; avatar_path: string | null }
+interface P { is_test_account?: boolean; suspended_until?: string; banned_at?: string; birth_date?:string; has_access?:boolean; has_device?:boolean; id: string; full_name: string; email: string | null; phone: string | null; cpf: string | null; created_at: string; blocked_at: string | null; blocked_reason: string | null; avatar_path: string | null }
 
 type Kind = 'merchant' | 'courier';
 const actions = { edit:'Editar', suspend:'Suspender', ban:'Banir', restore:'Reativar', delete:'Excluir' };
@@ -85,6 +85,36 @@ function Manage({ role, p, shop, onDone }: { role: Kind; p?: P; shop?: MerchantR
       a==='restore'?!!p.blocked_at:a==='ban'||a==='suspend'?!p.banned_at:true).map(a=>
         <Button key={a} size="sm" variant={a==='delete'?'danger':'outline'} onClick={()=>choose(a)}>{actions[a]}</Button>)}</div>}
     {form}
+  </div>;
+}
+
+
+/** Conta de teste do dono: só superadmin marca/desmarca (um toque).
+ *  Dispensa aprovação/documento pendente para testar o sistema. */
+function TestAccountToggle({ p, onDone }: { p: P; onDone: () => void }) {
+  const { info } = useAdmin();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!info?.is_superadmin || !info.active) return null;
+  const marked = !!p.is_test_account;
+  async function toggle() {
+    if (busy) return;
+    setBusy(true); setErr('');
+    try { await apiPost('/admin/people/' + p.id + '/test-account', { is_test_account: !marked }); onDone(); }
+    catch (e) { setErr(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-4 rounded-2xl border border-dashed p-3">
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="font-semibold">Conta de teste</p>
+      {marked && <Badge tone="yellow">Conta de teste</Badge>}
+    </div>
+    <p className="mt-1 text-sm text-brand-muted">{marked
+      ? 'Sem aprovação obrigatória: usa o sistema para testar, mesmo com documento pendente.'
+      : 'Marcar dispensa a aprovação e o documento pendente desta conta, só para testar o sistema.'}</p>
+    {err && <Alert tone="red">{err}</Alert>}
+    <Button size="sm" variant="outline" loading={busy} onClick={toggle} className="mt-2">
+      {marked ? 'Desmarcar conta de teste' : 'Marcar como conta de teste'}</Button>
   </div>;
 }
 
@@ -254,7 +284,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
     <Sheet open={!!c} onClose={onClose} title="Motoboy" full>
       <div className="flex items-center gap-3">
         <Avatar url={avatar} name={c.profile.full_name} size={64} />
-        <div><p className="text-lg font-bold">{c.profile.full_name}</p><Badge tone={APPROVAL[c.approval_status].tone}>{APPROVAL[c.approval_status].label}</Badge></div>
+        <div><p className="text-lg font-bold">{c.profile.full_name}</p><span className="flex flex-wrap gap-1"><Badge tone={APPROVAL[c.approval_status].tone}>{APPROVAL[c.approval_status].label}</Badge>{c.profile.is_test_account && <Badge tone="yellow">Conta de teste</Badge>}</span></div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
         <Info k="CPF" v={c.profile.cpf ? maskCPF(c.profile.cpf) : '—'} />
@@ -301,6 +331,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
             <Button loading={busy} disabled={c.approval_status !== 'in_review' || !cnh || docs.length<3} onClick={() => decide('approved')}><CheckCircle2 className="h-4 w-4" />Aprovar</Button>
           </div>
       </div>
+      <TestAccountToggle p={c.profile} onDone={onDone} />
       <div className="mt-4 flex justify-end"><Manage role="courier" p={c.profile} onDone={() => { onDone(); onClose(); }} /></div>
     </Sheet>
   );
@@ -336,7 +367,7 @@ export function AdminCouriers() {
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum motoboy neste filtro.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{r.profile.full_name} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
+              <p className="truncate font-semibold">{r.profile.full_name} {r.profile.is_test_account && <Badge tone="yellow">Conta de teste</Badge>} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.email} · {r.vehicle?.plate ?? 'sem moto'} · desde {dateTime(r.created_at)}</p>
             </div>
             {r.is_online ? <Badge tone="green">Online</Badge> : r.approval_status === 'approved' ? <Badge tone="red">Offline</Badge> : null}
@@ -506,7 +537,7 @@ export function AdminMerchants() {
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum lojista encontrado.</p> : list.map((r) => (
           <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{r.trade_name} {reviewStatus[r.document_status] && <Badge tone="gray">{reviewStatus[r.document_status]}</Badge>} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
+              <p className="truncate font-semibold">{r.trade_name} {r.profile.is_test_account && <Badge tone="yellow">Conta de teste</Badge>} {reviewStatus[r.document_status] && <Badge tone="gray">{reviewStatus[r.document_status]}</Badge>} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.full_name} · {r.segment ?? 'sem segmento'} · {r.address?.city ?? 'sem endereço'}</p>
             </div>
             <span className="text-xs text-brand-muted">{dateTime(r.created_at)}</span>
@@ -547,6 +578,7 @@ export function AdminMerchants() {
 
             {reviewStatus[sel.document_status] && <ReviewShop key={sel.id} shop={sel} done={()=>{load();setSel(null);}}/>}
             <MerchantCredits key={`credits-${sel.id}`} shopId={sel.id} />
+            <TestAccountToggle p={sel.profile} onDone={load} />
             <div className="mt-4 flex justify-end"><Manage role="merchant" shop={sel} p={sel.profile} onDone={() => { load(); setSel(null); }} /></div>
           </>
         )}

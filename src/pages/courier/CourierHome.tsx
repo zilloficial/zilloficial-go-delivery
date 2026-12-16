@@ -253,7 +253,7 @@ export default function CourierHome() {
   useEffect(() => () => stopCallSound(), []);
 
   if (loading || !courier) return <FullScreenLoader />;
-  if (!activeId && courier.approval_status !== 'approved') return <Navigate to="/entregador/cadastro" replace />;
+  if (!activeId && courier.approval_status !== 'approved' && !courier.is_test_account) return <Navigate to="/entregador/cadastro" replace />;
 
   const toggle = async () => {
     // Gesto do usuário: desbloqueia o toque de chamada para poder tocar alto.

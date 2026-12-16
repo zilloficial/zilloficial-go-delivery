@@ -54,7 +54,7 @@ test('5 simultânea: advisory lock InfinitePay, inserts idempotentes e pedido de
 test('6 banido: chave de integração confere status da conta', () => {
   assert.match(integration, /account_ok/);
   assert.match(integration, /p\.banned_at is null/);
-  assert.match(integration, /document_status in \('legacy','approved'\)/);
+  assert.match(integration, /merchant_approved_or_test\(m\.id\)/);
 });
 
 test('7 IA/contas falsas: fail-closed sem confirmação real, cotas obrigatórias, CPF/CNPJ válidos', () => {

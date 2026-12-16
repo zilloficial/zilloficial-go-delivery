@@ -29,9 +29,9 @@ export function courierRoutes(app: FastifyInstance): void {
     const uid = req.user!.id;
     return tx(uid, async (db) => {
       await query(db,`update public.couriers set approval_status='pending',is_online=false,verification_reference=null
-        where id=$1 and approval_status in ('approved','in_review') and public.go_documents_live() and not public.courier_has_valid_cnh(id)`,[uid]);
+        where id=$1 and approval_status in ('approved','in_review') and public.go_documents_live() and not public.courier_has_valid_cnh(id) and not public.is_test_account(id)`,[uid]);
       const profile = await one(db, 'select * from public.profiles where id = $1', [uid]);
-      const courier = await one(db, 'select * from public.couriers where id = $1', [uid]);
+      const courier = await one(db, 'select c.*, public.is_test_account(c.id) as is_test_account from public.couriers c where c.id = $1', [uid]);
       const vehicle = await one(db, 'select * from public.courier_vehicles where courier_id = $1', [uid]);
       const wallet = await one(db, 'select available_cents, pending_cents, updated_at from public.wallets where courier_id = $1', [uid]);
       // Mais de uma entrega ativa (limite do Admin > Dinâmica, padrão 3):
@@ -426,7 +426,7 @@ export function courierRoutes(app: FastifyInstance): void {
       if (!(await hitRateLimit(db, `courier-accept:${req.user!.id}`, 60)))
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
       await assertCourierCanReceive(db, req.user!.id);
-      if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
+      if (!await one(db,'select 1 where public.is_test_account($1) or public.courier_has_valid_cnh($1)',[req.user!.id]))
         throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');
       return one<{ delivery_id: string }>(db, 'select public.accept_delivery_offer($1) as delivery_id', [offerId]);
     });
@@ -446,7 +446,7 @@ export function courierRoutes(app: FastifyInstance): void {
       if (!(await hitRateLimit(db, `courier-accept:${req.user!.id}`, 60)))
         throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
       await assertCourierCanReceive(db, req.user!.id);
-      if (!await one(db,'select 1 where public.courier_has_valid_cnh($1)',[req.user!.id]))
+      if (!await one(db,'select 1 where public.is_test_account($1) or public.courier_has_valid_cnh($1)',[req.user!.id]))
         throw new ApiError(403,'cnh_expired','Atualize sua CNH antes de aceitar uma entrega.');
       return one<{ delivery_id: string }>(db, 'select public.accept_pending_delivery($1) as delivery_id', [deliveryId]);
     });

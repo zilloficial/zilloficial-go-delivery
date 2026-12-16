@@ -185,7 +185,7 @@ export async function quoteRecharge(
         limit 1`, [code, merchantId]);
     if (priorUse) throw new ApiError(422, 'coupon_invalid', 'Cupom inválido ou já utilizado.');
     const approved = await one(db,
-      "select 1 as ok from public.merchants where id = $1 and document_status in ('legacy','approved')", [merchantId]);
+      "select 1 as ok from public.merchants where id = $1 and public.merchant_approved_or_test(id)", [merchantId]);
     if (!approved) throw new ApiError(422, 'coupon_invalid', 'Cupom disponível após aprovação do cadastro.');
     discount = Math.floor((fee * Number(coupon.discount_bps)) / 10000);
     fee -= discount;

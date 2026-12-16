@@ -75,7 +75,7 @@ export default function CourierOnboarding() {
   useEffect(() => { if (profile?.cpf) setPix({ type: 'cpf', key: profile.cpf, holder: profile.full_name }); }, [profile]);
 
   if (loading || !courier) return <FullScreenLoader />;
-  if (courier.approval_status === 'approved') return <Navigate to="/entregador" replace />;
+  if (courier.approval_status === 'approved' || courier.is_test_account) return <Navigate to="/entregador" replace />;
   if (courier.approval_status === 'in_review') {
     return (
       <StatusScreen icon={<Hourglass className="h-5 w-5" />} title="Cadastro em análise"
