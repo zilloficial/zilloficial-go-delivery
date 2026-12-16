@@ -119,17 +119,28 @@ export default function CourierEarnings() {
     setWithdrawing(true); setWithdrawMsg(null);
     try {
       const typed = Math.round(Number(withdrawReais.replace(',', '.')) * 100);
-      const res = await apiPost<{ woovi?: WooviView; processed?: number }>(
+      const res = await apiPost<{
+        woovi?: WooviView; processed?: number;
+        saque_status?: string; saque_erro?: string | null;
+      }>(
         '/courier/me/woovi/withdraw',
         Number.isFinite(typed) && typed > 0 ? { amount_cents: typed } : {});
       if (res.woovi) setWoovi(res.woovi);
-      setConfirmingWithdraw(false);
-      setWithdrawMsg({
-        tone: 'green',
-        text: res.processed
-          ? 'Saque enviado! O Pix cai na sua chave em instantes.'
-          : 'Saque solicitado e em processamento. Se demorar, a equipe GO confere para você.',
-      });
+      if (res.saque_status === 'erro') {
+        // Recusa do gateway aparece com o motivo — nunca como sucesso.
+        setWithdrawMsg({
+          tone: 'red',
+          text: `O saque foi recusado pelo gateway de pagamento${res.saque_erro ? `: ${res.saque_erro}` : ''}. Seu saldo continua na carteira e a equipe GO confere no painel.`,
+        });
+      } else {
+        setConfirmingWithdraw(false);
+        setWithdrawMsg({
+          tone: 'green',
+          text: res.saque_status === 'pago' || res.processed
+            ? 'Saque enviado! O Pix cai na sua chave em instantes.'
+            : 'Saque solicitado e em processamento. Se demorar, a equipe GO confere para você.',
+        });
+      }
       void loadEarnings();
     } catch (e) { setWithdrawMsg({ tone: 'red', text: errorMessage(e) }); }
     setWithdrawing(false);

@@ -35,6 +35,9 @@ export interface WooviAdminView {
     courier_name: string; status: string;
     last_error: string | null; updated_at: string | null;
   }[];
+  ultimo_erro_registro_saque?: {
+    courier_name: string; erro: string; created_at: string | null;
+  } | null;
   saques_recentes: {
     id: string; kind: string; courier_name: string; status: string;
     bruto_cents: number; taxa_cents: number | null; liquido_cents: number;
@@ -196,6 +199,24 @@ export function WooviCard() {
         {stat('Dívida/conferência', brl(c.divida_cents),
           c.divida_cents > 0 ? 'Estorno após saque: conferir' : 'Nada pendente')}
       </div>
+
+      {view.ultimo_erro_registro_saque && (
+        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4">
+          <p className="font-display font-extrabold text-red-700">
+            Falha ao registrar saque — motivo
+          </p>
+          <p className="mt-1 text-sm">
+            <b>{view.ultimo_erro_registro_saque.courier_name}</b>
+            <span className="text-brand-muted">
+              {view.ultimo_erro_registro_saque.created_at
+                ? ` · ${dateTime(view.ultimo_erro_registro_saque.created_at)}` : ''}
+            </span>
+            <span className="block text-red-700">
+              {view.ultimo_erro_registro_saque.erro}
+            </span>
+          </p>
+        </div>
+      )}
 
       {(view.subcontas_erro?.length ?? 0) > 0 && (
         <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4">

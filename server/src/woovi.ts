@@ -382,6 +382,10 @@ export interface WooviAdminView extends WooviStatus {
     courier_name: string; status: string;
     last_error: string | null; updated_at: string | null;
   }>;
+  /** Última falha ao registrar saque do motoboy (antes de criar a linha). */
+  ultimo_erro_registro_saque: {
+    courier_name: string; erro: string; created_at: string | null;
+  } | null;
   /** Últimos saques: bruto, taxa e líquido. */
   saques_recentes: Array<{
     id: string; kind: string; courier_name: string; status: string;
@@ -445,8 +449,21 @@ export async function wooviAdminView(db: Db): Promise<WooviAdminView> {
       from public.woovi_withdrawals w
       join public.profiles p on p.id = w.courier_id
      order by w.created_at desc limit 20`);
+  const registroErro = await one<Record<string, unknown>>(db, `
+    select p.full_name as courier_name, a.data->>'erro' as erro, a.created_at
+      from public.audit_logs a
+      left join public.profiles p on p.id = a.actor_id
+     where a.action = 'woovi.withdraw_request_failed'
+     order by a.created_at desc limit 1`).catch(() => null);
   return {
     ...wooviStatus(),
+    ultimo_erro_registro_saque: registroErro?.erro ? {
+      courier_name: String(registroErro.courier_name ?? ''),
+      erro: sanitizeWooviError(String(registroErro.erro)),
+      created_at: registroErro.created_at instanceof Date
+        ? registroErro.created_at.toISOString()
+        : typeof registroErro.created_at === 'string' ? registroErro.created_at : null,
+    } : null,
     saques_recentes: recentes.map((r) => {
       const bruto = Number(r.amount_cents);
       const taxa = r.fee_cents == null ? null : Number(r.fee_cents);
@@ -504,8 +521,8 @@ export async function courierWooviView(db: Db, courierId: string) {
         where courier_id = $1 and status = 'pago') as pago_cents
       from public.woovi_delivery_credits where courier_id = $1`,
     [courierId, bounds.cycleStart.toISOString()]);
-  const active = await one<{ status: string; amount_cents: number }>(db,
-    `select status, amount_cents from public.woovi_withdrawals
+  const active = await one<{ status: string; amount_cents: number; last_error: string | null }>(db,
+    `select status, amount_cents, last_error from public.woovi_withdrawals
       where courier_id = $1 and status in ('pendente', 'processando', 'erro')
       order by created_at desc limit 1`, [courierId]);
   const saques = await query<Record<string, unknown>>(db,
@@ -515,29 +532,8 @@ export async function courierWooviView(db: Db, courierId: string) {
   const pix = await one<{ pix_key: string | null }>(db,
     'select pix_key from public.couriers where id = $1', [courierId]);
   const digits = onlyDigits(pix?.pix_key ?? '');
-  const recentes = await query<Record<string, unknown>>(db, `
-    select w.id, w.kind, p.full_name as courier_name, w.status,
-           w.amount_cents, w.fee_cents, w.created_at, w.paid_at, w.last_error
-      from public.woovi_withdrawals w
-      join public.profiles p on p.id = w.courier_id
-     order by w.created_at desc limit 20`);
   return {
     ...wooviStatus(),
-    saques_recentes: recentes.map((r) => {
-      const bruto = Number(r.amount_cents);
-      const taxa = r.fee_cents == null ? null : Number(r.fee_cents);
-      return {
-        id: String(r.id), kind: String(r.kind),
-        courier_name: String(r.courier_name ?? ''), status: String(r.status),
-        bruto_cents: bruto, taxa_cents: taxa,
-        liquido_cents: bruto - (taxa ?? 0),
-        created_at: r.created_at instanceof Date ? r.created_at.toISOString()
-          : typeof r.created_at === 'string' ? r.created_at : null,
-        paid_at: r.paid_at instanceof Date ? r.paid_at.toISOString()
-          : typeof r.paid_at === 'string' ? r.paid_at : null,
-        last_error: (r.last_error as string | null) ?? null,
-      };
-    }),
     recharge_provider: cfg?.recharge_provider ?? 'infinitepay',
     status: row?.status ?? null,
     semana_cents: Number(sums?.semana_cents ?? 0),
@@ -550,6 +546,7 @@ export async function courierWooviView(db: Db, courierId: string) {
     withdraw_fee_cents: cfg?.woovi_withdraw_fee_cents ?? 100,
     saque_status: active?.status ?? null,
     saque_amount_cents: active ? Number(active.amount_cents) : null,
+    saque_erro: active?.last_error ? sanitizeWooviError(active.last_error) : null,
     ultimos_saques: saques.map((r) => {
       const bruto = Number(r.amount_cents);
       const taxa = r.fee_cents == null ? null : Number(r.fee_cents);
@@ -1118,8 +1115,8 @@ export async function allocateWooviCredits(
     await query(db,
       `update public.woovi_delivery_credits
           set amount_cents = $2,
-              withdrawal_id = case when $2 = 0 then $3 else withdrawal_id end,
-              payout_id = case when $2 = 0 then $4 else payout_id end,
+              withdrawal_id = case when $2 = 0 then $3::uuid else withdrawal_id end,
+              payout_id = case when $2 = 0 then $4::uuid else payout_id end,
               updated_at = now()
         where delivery_id = $1`,
       [row.delivery_id, left, link.withdrawalId ?? null, link.payoutId ?? null]);
@@ -1149,6 +1146,24 @@ export async function requestCourierWithdraw(
   if (!wooviEnabled()) {
     throw new ApiError(409, 'payments_disabled', 'Saque pela Woovi está desligado no momento.');
   }
+  try {
+    return await requestCourierWithdrawTx(courierId, opts, runTx);
+  } catch (e) {
+    // Deadlock/serialização com o worker: uma repetição resolve e
+    // nunca duplica (a transação que perdeu foi revertida inteira).
+    const code = (e as { code?: string })?.code;
+    if (code === '40P01' || code === '40001') {
+      return requestCourierWithdrawTx(courierId, opts, runTx);
+    }
+    throw e;
+  }
+}
+
+async function requestCourierWithdrawTx(
+  courierId: string,
+  opts: { idempotencyKey?: string | null; amountCents?: number | null },
+  runTx: RunTx,
+): Promise<CourierWithdrawResult> {
   return runTx(async (db) => {
     const cfg = await getMonetizationConfig(db);
     if (cfg.woovi_withdraw_mode === 'weekly') {
@@ -1328,7 +1343,8 @@ export async function processWooviWithdrawals(
   });
   const candidates = await runTx((db) => query<WithdrawalRow>(db,
     `${WITHDRAWAL_SQL}
-      where w.status in ('pendente', 'erro')
+      where (w.status = 'pendente'
+             or ($1::boolean and w.status = 'erro'))
         and ($1::boolean or w.next_attempt_at is null or w.next_attempt_at <= now())
         and ($2::uuid is null or w.id = $2)
       order by w.created_at limit $3`,

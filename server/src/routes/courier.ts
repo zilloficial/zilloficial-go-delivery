@@ -13,7 +13,7 @@ import {
 } from '../payouts';
 import {
   courierWooviView, ensureWooviSubaccountRow, processWooviSubaccounts,
-  processWooviWithdrawals, requestCourierWithdraw,
+  processWooviWithdrawals, requestCourierWithdraw, sanitizeWooviError,
 } from '../woovi';
 
 /** Cadastro editável só enquanto pendente/rejeitado (policies originais). */
@@ -271,13 +271,37 @@ export function courierRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       amount_cents: z.number().int().positive().max(100_000_000).optional(),
     }), req);
-    const result = await requestCourierWithdraw(uid, {
-      idempotencyKey, amountCents: b.amount_cents ?? null,
-    });
+    let result;
+    try {
+      result = await requestCourierWithdraw(uid, {
+        idempotencyKey, amountCents: b.amount_cents ?? null,
+      });
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      // Falha inesperada ao registrar: grava o motivo (sanitizado)
+      // para o Admin ver no card Woovi e responde erro específico —
+      // nunca o genérico "Algo deu errado" sem rastro.
+      const erro = sanitizeWooviError(
+        `${(e as { code?: string })?.code ?? ''} ${e instanceof Error ? e.message : 'erro_desconhecido'}`);
+      await tx(uid, (db) => query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'woovi.withdraw_request_failed', 'couriers', $1, $2::jsonb)`,
+        [uid, JSON.stringify({ erro, amount_cents: b.amount_cents ?? null })],
+      )).catch(() => undefined);
+      throw new ApiError(503, 'withdraw_register_failed',
+        'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GO confere o motivo no painel.');
+    }
     const processed = await processWooviWithdrawals(
       { withdrawalId: result.withdrawal_id, force: true }).catch(() => null);
     const view = await tx(uid, (db) => courierWooviView(db, uid));
-    return { ok: true, ...result, processed: processed?.done ?? 0, woovi: view };
+    const saque = await tx(uid, (db) => one<{ status: string; last_error: string | null }>(db,
+      'select status, last_error from public.woovi_withdrawals where id = $1',
+      [result.withdrawal_id])).catch(() => null);
+    return {
+      ok: true, ...result, processed: processed?.done ?? 0, woovi: view,
+      saque_status: saque?.status ?? result.status,
+      saque_erro: saque?.last_error ? sanitizeWooviError(saque.last_error) : null,
+    };
   });
 
   app.get('/courier/me/earnings', { preHandler: requireAuth('courier') }, async (req) => {

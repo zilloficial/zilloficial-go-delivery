@@ -58,6 +58,7 @@ const MESSAGES: Record<string, string> = {
   no_preview_version: 'Não há versão em preparação para publicar. Salve a preparação primeiro.',
   no_update_available: 'Nenhuma atualização disponível no momento.',
   internal_error: 'Algo deu errado. Tente novamente.',
+  withdraw_register_failed: 'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GO confere o motivo no painel.',
   network_error: 'Não foi possível falar com o servidor agora. Confira a conexão e tente de novo.',
   release_failed: 'Não foi possível consultar as alterações agora. Tente de novo em instantes.',
 };

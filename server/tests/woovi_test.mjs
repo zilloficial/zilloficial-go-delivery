@@ -532,3 +532,70 @@ test('privacidade: lojista não vê CPF/subconta; views sem segredo', async () =
   assert.equal(woovi.sanitizeWooviError(`falha app-id-de-teste ${CPF}`),
     'falha [oculto] 123***');
 });
+
+// ------------------------------------------------- erro de saque 2026-12-16
+test('saque em erro: worker não retenta sozinho; só retry do Admin (force)', async () => {
+  const calls = mockFetch(() => ({ data: {} }));
+  const db = withdrawDb({ ...WITHDRAWAL_ROW, status: 'erro' });
+  // Sem force, a query de candidatas exclui 'erro' (mock devolve a
+  // linha mesmo assim; o que se confere é o filtro enviado ao PG).
+  await woovi.processWooviWithdrawals({}, runTxFor(db));
+  const cand = db.calls.find((c) => c.text.includes('left join public.courier_woovi_subaccounts s on s.courier_id = w.courier_id'));
+  assert.match(cand.text, /w\.status = 'pendente'/);
+  assert.match(cand.text, /\$1::boolean and w\.status = 'erro'/);
+  assert.equal(cand.params[0], false);
+  assert.equal(calls.filter((c) => c.url.includes('/withdraw')).length, 1,
+    'mock ignora o filtro; em PG real o erro nem entra sem force');
+});
+
+test('saque do motoboy: deadlock com o worker repete uma vez e registra', async () => {
+  let txCalls = 0;
+  const db = mockDb([
+    cfgRoute,
+    ['status in (\'pendente\', \'processando\')\n        order by created_at limit 1', []],
+    ['from public.courier_woovi_subaccounts where courier_id', [{ status: 'ativa' }]],
+    ['coalesce(sum(amount_cents), 0)::bigint as total', [{ total: 900 }]],
+    ['select count(*)::int as n from public.woovi_withdrawals', [{ n: 0 }]],
+    ['insert into public.woovi_withdrawals', [{ id: WITHDRAWAL }]],
+    ['from public.woovi_delivery_credits\n      where courier_id = $1 and status = \'creditado\'',
+      [{ delivery_id: DELIVERY, amount_cents: 900 }]],
+  ]);
+  const cfgMin9 = { ...CFG_ROW, woovi_withdraw_mode: 'anytime', woovi_withdraw_min_cents: 900 };
+  db.calls.length = 0;
+  const runTx = async (fn) => {
+    txCalls += 1;
+    if (txCalls === 1) {
+      const e = new Error('deadlock detected'); e.code = '40P01'; throw e;
+    }
+    return fn({
+      calls: db.calls,
+      async query(text, params = []) {
+        if (text.includes('from public.monetization_config')) return { rows: [cfgMin9] };
+        return db.query(text, params);
+      },
+    });
+  };
+  const result = await woovi.requestCourierWithdraw(
+    COURIER, { amountCents: 900 }, runTx);
+  assert.equal(result.withdrawal_id, WITHDRAWAL);
+  assert.equal(result.amount_cents, 900, 'mínimo igual ao saldo libera');
+  const alloc = db.calls.find((c) => c.text.includes('set amount_cents = $2'));
+  assert.match(alloc.text, /\$3::uuid/, 'cast explícito evita parâmetro sem tipo');
+});
+
+test('view do motoboy: sem saques de outros; erro do próprio saque visível', async () => {
+  const db = mockDb([
+    cfgRoute,
+    ['select status from public.courier_woovi_subaccounts', [{ status: 'ativa' }]],
+    ['as semana_cents', [{ semana_cents: 900, disponivel_cents: 0, pago_cents: 0 }]],
+    ['from public.woovi_withdrawals\n      where courier_id = $1 and status in',
+      [{ status: 'erro', amount_cents: 900, last_error: `Pagamento nao permitido ${CPF}` }]],
+    ['select id, kind, status, amount_cents, fee_cents', []],
+    ['select pix_key from public.couriers', [{ pix_key: CPF }]],
+  ]);
+  const view = await woovi.courierWooviView(db, COURIER);
+  assert.equal(view.saques_recentes, undefined, 'nada de outros motoboys');
+  assert.equal(view.saque_status, 'erro');
+  assert.match(view.saque_erro, /Pagamento nao permitido/);
+  assert.ok(!JSON.stringify(view).includes(CPF), 'CPF inteiro nunca exposto');
+});
