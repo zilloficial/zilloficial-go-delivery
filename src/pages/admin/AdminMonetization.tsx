@@ -448,6 +448,23 @@ function SubscriptionsTab() {
     setBusy(false);
   };
 
+  const setLevel = async (row: Row, level: 'free' | 'pro') => {
+    const courierId = strOf(row, ['courier_id', 'id']);
+    if (!courierId || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      await apiPost(`/admin/monetization/subscriptions/${encodeURIComponent(courierId)}/action`, {
+        action: 'set_access_level', access_level: level,
+        reason: 'Troca de nível de acesso pelo admin',
+      });
+      setMsg({ tone: 'green', text: level === 'free'
+        ? 'Nível Grátis aplicado: recebe chamados sem mensalidade.'
+        : 'Nível Pro aplicado: recebe chamados só com a mensalidade em dia.' });
+      await reload();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+
   return (
     <LoadState loading={loading} error={error} onRetry={reload}>
       {msg && <div className="mb-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
@@ -480,10 +497,10 @@ function SubscriptionsTab() {
       )}
       {rows.length ? (
         <Card className="overflow-x-auto p-0">
-          <table className="w-full min-w-[760px] text-left text-sm">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead>
               <tr className="border-b border-black/5 text-xs uppercase tracking-wide text-brand-muted">
-                <th className="px-4 py-3">Entregador</th><th className="px-4 py-3">Plano</th>
+                <th className="px-4 py-3">Entregador</th><th className="px-4 py-3">Nível de acesso</th><th className="px-4 py-3">Plano</th>
                 <th className="px-4 py-3">Status</th><th className="px-4 py-3">Mensalidade</th>
                 <th className="px-4 py-3">Vencimento</th><th className="px-4 py-3">Dias restantes</th>
                 <th className="px-4 py-3" />
@@ -495,6 +512,22 @@ function SubscriptionsTab() {
                   <td className="px-4 py-3">
                     <span className="block font-semibold">{strOf(r, ['courier_name', 'name']) || '—'}</span>
                     <span className="block text-xs text-brand-muted">{strOf(r, ['email', 'city'])}</span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="inline-flex rounded-full border border-black/10 bg-brand-bg p-1" role="group" aria-label="Nível de acesso">
+                      {(['free', 'pro'] as const).map((level) => {
+                        const active = (strOf(r, ['access_level']) || 'free') === level;
+                        return (
+                          <button key={level} type="button" disabled={busy || active}
+                            onClick={() => void setLevel(r, level)}
+                            className={active
+                              ? 'rounded-full bg-go-gradient px-3 py-1 text-xs font-extrabold text-white'
+                              : 'rounded-full px-3 py-1 text-xs font-bold text-brand-muted hover:text-brand-black'}>
+                            {level === 'free' ? 'Grátis' : 'Pro'}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </td>
                   <td className="px-4 py-3">{strOf(r, ['plan_name']) || '—'}</td>
                   <td className="px-4 py-3">

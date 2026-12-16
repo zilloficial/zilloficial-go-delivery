@@ -127,7 +127,7 @@ test('cupom: confirmação não conta de novo quem já reservou', async () => {
 function subscriptionDb(sub, cfg = CFG) {
   return mockDb([
     ['from public.monetization_config', [cfg]],
-    ['from public.couriers where id', [{ approval_status: 'approved', asaas_customer_id: null }]],
+    ['from public.couriers where id', [{ approval_status: 'approved', asaas_customer_id: null, access_level: 'pro' }]],
     ['ensure_courier_subscription', [{}]],
     ['from public.courier_subscriptions', [sub]],
     ['subscription_payments where idempotency_key', []],

@@ -19,13 +19,32 @@ import {
  */
 
 export const SUBSCRIPTION_BLOCK_MESSAGE =
-  'Sua assinatura está vencida. Regularize sua mensalidade para voltar a receber entregas.';
-export const SUBSCRIPTION_AWAITING_MESSAGE =
-  'Regularize sua mensalidade para começar a receber entregas.';
+  'Mensalidade vencida. Pague e volte a receber chamados.';
+export const SUBSCRIPTION_AWAITING_MESSAGE = SUBSCRIPTION_BLOCK_MESSAGE;
+
+/** Nível de acesso definido pelo admin: grátis recebe sempre; pro só com mensalidade em dia. */
+export type AccessLevel = 'free' | 'pro';
+export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = { free: 'Grátis', pro: 'Pro' };
+export function normalizeAccessLevel(v: unknown): AccessLevel {
+  return v === 'pro' ? 'pro' : 'free';
+}
+
+/**
+ * Fim do dia do vencimento em America/Cuiaba (UTC-4, sem horário de verão):
+ * vence dia 10 → recebe até 23:59 do dia 10; 00:00 do dia 11 bloqueia.
+ * Retorna o instante do bloqueio (meia-noite do dia seguinte, Cuiaba).
+ */
+export function dueDayBlockAt(due: Date): Date {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Cuiaba', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(due);
+  const get = (t: string) => Number(parts.find((x) => x.type === t)?.value);
+  return new Date(Date.UTC(get('year'), get('month') - 1, get('day') + 1, 4, 0, 0));
+}
 
 export type SubscriptionStatus =
   | 'trial' | 'active' | 'awaiting_payment' | 'near_due'
-  | 'expired' | 'cancelled' | 'exempt' | 'suspended';
+  | 'expired' | 'cancelled' | 'exempt' | 'suspended' | 'free';
 
 export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
   trial: 'Período gratuito',
@@ -36,6 +55,7 @@ export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
   cancelled: 'Cancelada',
   exempt: 'Isenta',
   suspended: 'Suspensa',
+  free: 'Grátis',
 };
 
 export interface SubscriptionRow {
@@ -103,6 +123,7 @@ export interface DerivedSubscription {
 /** Derivação autoritativa do status a partir das datas + configuração. */
 export function deriveSubscription(
   sub: SubscriptionRow | null, cfg: MonetizationConfig, now = new Date(),
+  accessLevel: AccessLevel = 'pro',
 ): DerivedSubscription {
   const price = cfg.subscription_price_cents;
   const discountBps = sub ? Number(sub.discount_bps ?? 0) : 0;
@@ -112,23 +133,27 @@ export function deriveSubscription(
     valid_until: null, next_due_at: null, days_remaining: null, progress_percent: null,
     trial: false, price_cents: price, amount_due_cents: amountDue,
   };
-  if (!cfg.subscriptions_enabled) {
-    return { ...base, status: 'active', eligible: true };
+  // Suspensão/cancelamento do admin bloqueiam em qualquer nível.
+  if (sub && (sub.status === 'suspended' || sub.suspended_at)) {
+    return { ...base, status: 'suspended', blocked: true, block_message: 'Sua assinatura está suspensa. Fale com o suporte.' };
   }
+  if (sub && (sub.status === 'cancelled' || sub.cancelled_at)) {
+    return { ...base, status: 'cancelled', blocked: true, block_message: SUBSCRIPTION_BLOCK_MESSAGE };
+  }
+  // Nível Grátis: recebe chamados sempre, até o admin mudar para Pro.
+  if (accessLevel === 'free') {
+    return { ...base, status: 'free', eligible: true };
+  }
+  // Nível Pro: só dentro do prazo mensal pago (ou isenção do admin).
+  // Mudou para Pro e não pagou = não recebe chamados.
   if (!sub) {
-    return { ...base, blocked: cfg.delinquency_block_enabled, block_message: SUBSCRIPTION_AWAITING_MESSAGE };
+    return { ...base, blocked: true, block_message: SUBSCRIPTION_AWAITING_MESSAGE };
   }
   const trialEnds = toDate(sub.trial_ends_at);
   const paidUntil = toDate(sub.paid_until);
   const exemptUntil = toDate(sub.exempt_until);
   const graceMs = cfg.grace_days * 86400_000;
 
-  if (sub.status === 'suspended' || sub.suspended_at) {
-    return { ...base, status: 'suspended', blocked: true, block_message: 'Sua assinatura está suspensa. Fale com o suporte.' };
-  }
-  if (sub.status === 'cancelled' || sub.cancelled_at) {
-    return { ...base, status: 'cancelled', blocked: true, block_message: SUBSCRIPTION_BLOCK_MESSAGE };
-  }
   if (sub.exempt_permanent || (exemptUntil && exemptUntil > now)) {
     const valid = sub.exempt_permanent ? null : exemptUntil;
     return {
@@ -136,29 +161,29 @@ export function deriveSubscription(
       next_due_at: valid, days_remaining: valid ? daysBetween(now, valid) : null,
     };
   }
-  const candidates = [trialEnds, paidUntil].filter((d): d is Date => !!d);
-  const validUntil = candidates.length ? new Date(Math.max(...candidates.map((d) => d.getTime()))) : null;
-  const inTrial = !!trialEnds && trialEnds > now && (!paidUntil || trialEnds >= paidUntil);
-  const validWithGrace = validUntil ? new Date(validUntil.getTime() + graceMs) : null;
+  const validUntil = paidUntil;
+  const inTrial = false;
+  void trialEnds;
+  // Vence dia 10: recebe até 23:59 do dia 10 (Cuiaba); 00:00 do dia 11 bloqueia.
+  const blockAt = validUntil ? new Date(dueDayBlockAt(validUntil).getTime() + graceMs) : null;
 
-  if (validUntil && validWithGrace && validWithGrace > now) {
-    const days = daysBetween(now, validUntil);
-    const status: SubscriptionStatus = inTrial ? 'trial' : days <= 7 ? 'near_due' : 'active';
-    const periodStart = inTrial ? toDate(sub.trial_started_at) : toDate(sub.current_period_start);
+  if (validUntil && blockAt && blockAt > now) {
+    const days = Math.max(0, Math.ceil((blockAt.getTime() - now.getTime()) / 86400_000) - 1);
+    const status: SubscriptionStatus = days <= 7 ? 'near_due' : 'active';
+    const periodStart = toDate(sub.current_period_start);
     return {
       ...base, status, eligible: true, valid_until: validUntil, next_due_at: validUntil,
       days_remaining: days, trial: inTrial,
       progress_percent: progress(periodStart, validUntil, now),
     };
   }
-  const everHadPeriod = !!trialEnds || !!paidUntil || !!exemptUntil;
+  const everHadPeriod = !!paidUntil || !!exemptUntil;
   const status: SubscriptionStatus = everHadPeriod ? 'expired' : 'awaiting_payment';
-  const blocked = cfg.delinquency_block_enabled;
   return {
-    ...base, status, eligible: !blocked, blocked,
+    ...base, status, eligible: false, blocked: true,
     block_message: status === 'expired' ? SUBSCRIPTION_BLOCK_MESSAGE : SUBSCRIPTION_AWAITING_MESSAGE,
     valid_until: validUntil, next_due_at: validUntil ?? toDate(sub.next_due_at),
-    days_remaining: validUntil ? daysBetween(now, validUntil) : null,
+    days_remaining: validUntil ? Math.max(0, daysBetween(now, validUntil)) : null,
   };
 }
 
@@ -181,6 +206,12 @@ export async function ensureSubscriptionRow(db: Db, courierId: string): Promise<
   return loadSubscription(db, courierId);
 }
 
+export async function loadAccessLevel(db: Db, courierId: string): Promise<AccessLevel> {
+  const c = await one<{ access_level: string | null }>(db,
+    'select access_level from public.couriers where id = $1', [courierId]);
+  return normalizeAccessLevel(c?.access_level);
+}
+
 async function balanceCents(db: Db, courierId: string): Promise<number> {
   const w = await one<{ available_cents: number }>(db,
     'select available_cents from public.wallets where courier_id = $1', [courierId]);
@@ -190,15 +221,16 @@ async function balanceCents(db: Db, courierId: string): Promise<number> {
 /** Visão da assinatura no contrato da API (+ campos legados aditivos). */
 export async function subscriptionView(db: Db, courierId: string) {
   const cfg = await getMonetizationConfig(db);
-  const courier = await one<{ approval_status: string }>(db,
-    'select approval_status from public.couriers where id = $1', [courierId]);
+  const courier = await one<{ approval_status: string; access_level: string | null }>(db,
+    'select approval_status, access_level from public.couriers where id = $1', [courierId]);
   const approved = courier?.approval_status === 'approved';
+  const accessLevel = normalizeAccessLevel(courier?.access_level);
   const sub = approved ? await ensureSubscriptionRow(db, courierId) : await loadSubscription(db, courierId);
-  if (approved && cfg.subscriptions_enabled) {
+  if (approved) {
     await sweepSubscriptionNotifications(db, courierId).catch(() => undefined);
   }
   const fresh = sub ? await loadSubscription(db, courierId) : sub;
-  const d = deriveSubscription(fresh, cfg);
+  const d = deriveSubscription(fresh, cfg, new Date(), accessLevel);
   const payments = await query(db,
     `select id, amount_cents, method, status, created_at, paid_at, receipt_url,
             discount_cents, gateway_fee_cents, net_cents, period_start, period_end,
@@ -214,7 +246,9 @@ export async function subscriptionView(db: Db, courierId: string) {
     discount_bps: Number(fresh?.discount_bps ?? 0),
     status,
     status_label: approved ? STATUS_LABELS[d.status] : 'Cadastro em análise',
-    required: cfg.subscriptions_enabled,
+    access_level: accessLevel,
+    access_level_label: ACCESS_LEVEL_LABELS[accessLevel],
+    required: accessLevel === 'pro',
     payments_enabled: infinitepayConfigured() && infinitepayEnabledFor(cfg, 'subscription'),
     model: modelName(cfg.model),
     model_id: cfg.model,
@@ -267,9 +301,9 @@ export type SubscriptionView = Awaited<ReturnType<typeof subscriptionView>>;
  */
 export async function assertCourierCanReceive(db: Db, courierId: string): Promise<void> {
   const cfg = await getMonetizationConfig(db);
-  if (!cfg.subscriptions_enabled) return;
+  const accessLevel = await loadAccessLevel(db, courierId);
   const sub = await ensureSubscriptionRow(db, courierId);
-  const d = deriveSubscription(sub, cfg);
+  const d = deriveSubscription(sub, cfg, new Date(), accessLevel);
   if (d.eligible) return;
   await query(db, 'update public.couriers set is_online = false where id = $1', [courierId]);
   await query(db,
@@ -322,17 +356,17 @@ export async function prepareSubscriptionPayment(
   opts: { idempotencyKey?: string | null; autoRenew?: boolean },
 ): Promise<PreparedSubscriptionPayment> {
   const cfg = await getMonetizationConfig(db);
-  if (!cfg.subscriptions_enabled) {
+  const courier = await one<{ approval_status: string; asaas_customer_id: string | null; access_level: string | null }>(db,
+    'select approval_status, asaas_customer_id, access_level from public.couriers where id = $1', [courierId]);
+  if (normalizeAccessLevel(courier?.access_level) === 'free') {
     throw new ApiError(409, 'subscription_not_required',
-      'A mensalidade não está ativa neste modelo de monetização.');
+      'Seu nível de acesso é Grátis; não há mensalidade a pagar.');
   }
-  const courier = await one<{ approval_status: string; asaas_customer_id: string | null }>(db,
-    'select approval_status, asaas_customer_id from public.couriers where id = $1', [courierId]);
   if (!courier || courier.approval_status !== 'approved') {
     throw new ApiError(403, 'forbidden_role', 'A mensalidade vale depois que seu cadastro for aprovado.');
   }
   const sub = await ensureSubscriptionRow(db, courierId);
-  const d = deriveSubscription(sub, cfg);
+  const d = deriveSubscription(sub, cfg, new Date(), 'pro');
   if (d.status === 'exempt') {
     throw new ApiError(409, 'subscription_exempt', 'Sua assinatura está isenta; não há mensalidade a pagar.');
   }
@@ -423,8 +457,8 @@ export async function confirmSubscriptionPayment(
   const sub = await one<SubscriptionRow>(db,
     'select * from public.courier_subscriptions where courier_id = $1 for update', [courierId]);
   const now = new Date();
-  const ends = [toDate(sub?.trial_ends_at), toDate(sub?.paid_until), toDate(sub?.exempt_until)]
-    .filter((x): x is Date => !!x && x > now);
+  const ends = [toDate(sub?.paid_until), toDate(sub?.exempt_until)]
+    .filter((x): x is Date => !!x && dueDayBlockAt(x) > now);
   const periodStart = ends.length ? new Date(Math.max(...ends.map((x) => x.getTime()))) : now;
   const periodEnd = addOneMonth(periodStart);
   const amount = Number(pay.amount_cents);
@@ -531,8 +565,8 @@ export async function refundSubscriptionPayment(
          next_due_at = $2, updated_at = now() where courier_id = $1`,
       [courierId, newPaidUntil.toISOString()]);
     const fresh = await loadSubscription(db, courierId);
-    const d = deriveSubscription(fresh, cfg);
-    if (!d.eligible && cfg.delinquency_block_enabled) {
+    const d = deriveSubscription(fresh, cfg, new Date(), await loadAccessLevel(db, courierId));
+    if (!d.eligible) {
       await query(db, 'update public.couriers set is_online = false where id = $1', [courierId]);
       await query(db,
         `update public.delivery_offers set status = 'expired', responded_at = now()
@@ -557,17 +591,17 @@ export async function renewSubscriptionFromBalance(
   db: Db, courierId: string, opts: { idempotencyKey?: string | null } = {},
 ) {
   const cfg = await getMonetizationConfig(db);
-  if (!cfg.subscriptions_enabled) {
+  const courier = await one<{ approval_status: string; access_level: string | null }>(db,
+    'select approval_status, access_level from public.couriers where id = $1', [courierId]);
+  if (normalizeAccessLevel(courier?.access_level) === 'free') {
     throw new ApiError(409, 'subscription_not_required',
-      'A mensalidade não está ativa neste modelo de monetização.');
+      'Seu nível de acesso é Grátis; não há mensalidade a pagar.');
   }
-  const courier = await one<{ approval_status: string }>(db,
-    'select approval_status from public.couriers where id = $1', [courierId]);
   if (!courier || courier.approval_status !== 'approved') {
     throw new ApiError(403, 'forbidden_role', 'A mensalidade vale depois que seu cadastro for aprovado.');
   }
   const sub = await ensureSubscriptionRow(db, courierId);
-  const d = deriveSubscription(sub, cfg);
+  const d = deriveSubscription(sub, cfg, new Date(), 'pro');
   if (d.status === 'exempt') {
     throw new ApiError(409, 'subscription_exempt', 'Sua assinatura está isenta; não há mensalidade a pagar.');
   }
@@ -651,16 +685,15 @@ export async function cancelAutoRenew(db: Db, courierId: string): Promise<string
 // ---------------------------------------------------------------------
 export async function sweepSubscriptionNotifications(db: Db, onlyCourierId?: string): Promise<number> {
   const cfg = await getMonetizationConfig(db);
-  if (!cfg.subscriptions_enabled) return 0;
-  const subs = await query<SubscriptionRow>(db,
-    `select s.* from public.courier_subscriptions s
+  const subs = await query<SubscriptionRow & { access_level: string | null }>(db,
+    `select s.*, c.access_level from public.courier_subscriptions s
        join public.couriers c on c.id = s.courier_id and c.approval_status = 'approved'
       ${onlyCourierId ? 'where s.courier_id = $1' : ''}`,
     onlyCourierId ? [onlyCourierId] : []);
   let sent = 0;
   const now = new Date();
   for (const sub of subs) {
-    const d = deriveSubscription(sub, cfg, now);
+    const d = deriveSubscription(sub, cfg, now, normalizeAccessLevel(sub.access_level));
     const periodKey = (d.valid_until ?? toDate(sub.next_due_at))?.toISOString().slice(0, 10) ?? 'sem-periodo';
     const notify = async (kind: string, title: string, body: string) => {
       const row = await one<{ ok: boolean }>(db,
@@ -686,9 +719,11 @@ export async function sweepSubscriptionNotifications(db: Db, onlyCourierId?: str
           `Faltam 7 dias para o vencimento da sua mensalidade de ${formatBRL(d.amount_due_cents)}.`);
       }
     }
-    if (d.status === 'expired') {
-      await notify('expired', 'Assinatura vencida', SUBSCRIPTION_BLOCK_MESSAGE);
-      if (cfg.delinquency_block_enabled) {
+    if (d.status === 'expired' || d.status === 'awaiting_payment') {
+      if (d.status === 'expired') {
+        await notify('expired', 'Mensalidade vencida', SUBSCRIPTION_BLOCK_MESSAGE);
+      }
+      if (d.blocked) {
         await query(db, 'update public.couriers set is_online = false where id = $1 and is_online',
           [sub.courier_id]);
         await query(db,

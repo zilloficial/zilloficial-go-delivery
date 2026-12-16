@@ -15,8 +15,9 @@ import {
   type MonetizationConfig,
 } from '../monetization';
 import {
-  cancelAutoRenew, createGatewayCharge, deriveSubscription, failSubscriptionPayment,
-  formatBRL, prepareSubscriptionPayment, STATUS_LABELS, subscriptionView, toDate,
+  ACCESS_LEVEL_LABELS, cancelAutoRenew, createGatewayCharge, deriveSubscription,
+  failSubscriptionPayment, formatBRL, normalizeAccessLevel, prepareSubscriptionPayment,
+  STATUS_LABELS, SUBSCRIPTION_BLOCK_MESSAGE, subscriptionView, toDate,
   type SubscriptionRow,
 } from '../subscription';
 import {
@@ -174,12 +175,12 @@ async function revenueByDay(db: Db, f: PanelFilters, from: Date, to: Date): Prom
 
 interface AdminSubRow extends SubscriptionRow {
   courier_name: string; email: string | null; approval_status: string;
-  is_online: boolean; balance_cents: number;
+  is_online: boolean; balance_cents: number; access_level: string | null;
 }
 async function loadAdminSubscriptions(db: Db): Promise<AdminSubRow[]> {
   return query<AdminSubRow>(db, `
     select c.id as courier_id, p.full_name as courier_name, p.email,
-           c.approval_status, c.is_online,
+           c.approval_status, c.is_online, c.access_level,
            coalesce(w.available_cents, 0) + coalesce(w.pending_cents, 0) as balance_cents,
            s.*
       from public.couriers c
@@ -191,13 +192,15 @@ async function loadAdminSubscriptions(db: Db): Promise<AdminSubRow[]> {
 }
 function adminSubView(row: AdminSubRow, cfg: MonetizationConfig) {
   const hasSub = row.plan_name != null;
-  const d = deriveSubscription(hasSub ? row : null, cfg);
+  const accessLevel = normalizeAccessLevel(row.access_level);
+  const d = deriveSubscription(hasSub ? row : null, cfg, new Date(), accessLevel);
   const iso = (v: unknown) => toDate(v as Date | string | null)?.toISOString() ?? null;
   return {
     id: row.courier_id, courier_id: row.courier_id,
     courier_name: row.courier_name, name: row.courier_name, email: row.email, city: null,
     is_online: row.is_online, balance_cents: num(row.balance_cents),
     plan_name: hasSub ? row.plan_name : cfg.plan_name,
+    access_level: accessLevel, access_level_label: ACCESS_LEVEL_LABELS[accessLevel],
     price_cents: d.price_cents, amount_due_cents: d.amount_due_cents,
     discount_bps: hasSub ? num(row.discount_bps) : 0,
     status: d.status, status_label: STATUS_LABELS[d.status],
@@ -1213,7 +1216,8 @@ export function monetizationRoutes(app: FastifyInstance): void {
     }
     const b = parseBody(z.object({
       action: z.enum(['grant_days', 'exempt', 'exempt_temporary', 'exempt_permanent',
-        'cancel', 'discount', 'charge', 'suspend', 'reactivate']),
+        'cancel', 'discount', 'charge', 'suspend', 'reactivate', 'set_access_level']),
+      access_level: z.enum(['free', 'pro']).optional(),
       days: z.number().int().min(-3650).max(3650).optional(),
       discount_bps: z.number().int().min(0).max(10000).optional(),
       method: z.enum(['pix', 'credit_card']).optional(),
@@ -1262,8 +1266,9 @@ export function monetizationRoutes(app: FastifyInstance): void {
 
     const result = await tx(req.user!.id, async (db) => {
       const cfg = await getMonetizationConfig(db);
-      const courier = await one(db,
-        `select c.id from public.couriers c where c.id = $1 and c.approval_status = 'approved'`,
+      const courier = await one<{ id: string; access_level: string | null }>(db,
+        `select c.id, c.access_level from public.couriers c
+          where c.id = $1 and c.approval_status = 'approved'`,
         [courierId]);
       if (!courier) throw new ApiError(404, 'not_found', 'Entregador aprovado não encontrado.');
       await query(db, 'select public.ensure_courier_subscription($1)', [courierId]);
@@ -1277,7 +1282,8 @@ export function monetizationRoutes(app: FastifyInstance): void {
           [courierId, cfg.plan_name, cfg.subscription_price_cents]);
       }
       const before = adminSubView(
-        { ...sub!, courier_name: '', email: null, approval_status: 'approved', is_online: false, balance_cents: 0 }, cfg);
+        { ...sub!, courier_name: '', email: null, approval_status: 'approved', is_online: false,
+          balance_cents: 0, access_level: courier.access_level }, cfg);
       const now = new Date();
       const dayMs = 86400_000;
       let notifyTitle = 'Assinatura GO Delivery';
@@ -1369,12 +1375,33 @@ export function monetizationRoutes(app: FastifyInstance): void {
              exempt_permanent = false, exempt_until = null,
              status = 'awaiting_payment', updated_at = now() where courier_id = $1`, [courierId]);
         notifyBody = 'Sua assinatura foi reativada.';
+      } else if (b.action === 'set_access_level') {
+        if (!b.access_level) throw new ApiError(400, 'invalid_access_level', 'Informe o nível: Grátis ou Pro.');
+        await query(db,
+          'update public.couriers set access_level = $2 where id = $1',
+          [courierId, b.access_level]);
+        courier.access_level = b.access_level;
+        if (b.access_level === 'free') {
+          notifyTitle = 'Nível de acesso Grátis';
+          notifyBody = 'Seu nível de acesso agora é Grátis: você recebe chamados sem mensalidade.';
+        } else {
+          const d = deriveSubscription(sub, cfg, new Date(), 'pro');
+          if (!d.eligible) {
+            await forceCourierOffline(db, courierId);
+            notifyTitle = 'Mensalidade vencida';
+            notifyBody = SUBSCRIPTION_BLOCK_MESSAGE;
+          } else {
+            notifyTitle = 'Nível de acesso Pro';
+            notifyBody = 'Seu nível de acesso agora é Pro. Sua mensalidade está em dia e você segue recebendo chamados.';
+          }
+        }
       }
 
       const afterRow = await one<SubscriptionRow>(db,
         'select * from public.courier_subscriptions where courier_id = $1', [courierId]);
       const after = adminSubView(
-        { ...afterRow!, courier_name: '', email: null, approval_status: 'approved', is_online: false, balance_cents: 0 }, cfg);
+        { ...afterRow!, courier_name: '', email: null, approval_status: 'approved', is_online: false,
+          balance_cents: 0, access_level: courier.access_level }, cfg);
       // Persiste o status derivado (exceto estados explícitos já gravados).
       if (!['cancelled', 'suspended', 'exempt'].includes(after.status)) {
         await query(db,
@@ -1388,7 +1415,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
       }
       await auditMonetization(db, req.user!.id, 'monetization.subscription_action',
         'courier_subscriptions', courierId,
-        { action: b.action, days: b.days ?? null, discount_bps: b.discount_bps ?? null,
+        { action: b.action, access_level: b.access_level ?? null, days: b.days ?? null, discount_bps: b.discount_bps ?? null,
           before, after, reason: b.reason });
       const view = await subscriptionView(db, courierId);
       return { ok: true, action: b.action, subscription: view, item: after };

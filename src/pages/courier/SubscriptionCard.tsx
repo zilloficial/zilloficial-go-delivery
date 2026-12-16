@@ -8,7 +8,7 @@ import { dateBR, type CourierSubscription, type MonetizationPublic } from '@/lib
 import { cn } from '@/lib/cn';
 
 export const BLOCKED_MESSAGE =
-  'Sua assinatura está vencida. Regularize sua mensalidade para voltar a receber entregas.';
+  'Mensalidade vencida. Pague e volte a receber chamados.';
 
 /**
  * Card da assinatura na home/ganhos do entregador. Busca o estado real em
@@ -54,7 +54,9 @@ export function SubscriptionCard({ dark = false }: { dark?: boolean }) {
             blocked && !dark && 'text-red-700', blocked && dark && 'text-red-300')}>
             {blocked
               ? BLOCKED_MESSAGE
-              : sub.trial
+              : sub.access_level === 'free'
+                ? 'Nível Grátis: você recebe chamados sem mensalidade.'
+                : sub.trial
                 ? trialDays
                   ? `Você está aproveitando seus ${trialDays} dias grátis!`
                   : 'Você está aproveitando seu período gratuito!'
@@ -62,12 +64,14 @@ export function SubscriptionCard({ dark = false }: { dark?: boolean }) {
           </p>
           {!blocked && (
             <p className="mt-1 text-sm text-white/65">
-              {sub.trial
-                ? <>Faltam {days ?? '—'} {days === 1 ? 'dia' : 'dias'} para o término do seu período gratuito.</>
-                : <>Faça entregas ilimitadas por apenas {brl(sub.price_cents)} por mês.</>}
+              {sub.access_level === 'free'
+                ? <>100% das suas entregas são suas.</>
+                : sub.trial
+                  ? <>Faltam {days ?? '—'} {days === 1 ? 'dia' : 'dias'} para o término do seu período gratuito.</>
+                  : <>Nível Pro: faça entregas ilimitadas por apenas {brl(sub.price_cents)} por mês.</>}
             </p>
           )}
-          {!blocked && (sub.next_due_at || sub.trial_ends_at) && (
+          {!blocked && sub.access_level !== 'free' && (sub.next_due_at || sub.trial_ends_at) && (
             <p className="mt-1 flex items-center gap-1 text-xs text-white/50">
               <CalendarClock className="h-3.5 w-3.5" />
               {sub.trial ? 'Grátis até' : 'Próximo vencimento'}: {dateBR(sub.trial ? sub.trial_ends_at : sub.next_due_at)}

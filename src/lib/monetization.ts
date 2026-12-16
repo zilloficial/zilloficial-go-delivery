@@ -73,6 +73,8 @@ export interface SubscriptionPayment {
 }
 
 export interface CourierSubscription {
+  access_level?: 'free' | 'pro';
+  access_level_label?: string;
   plan_name: string;
   price_cents: number;
   status: string;

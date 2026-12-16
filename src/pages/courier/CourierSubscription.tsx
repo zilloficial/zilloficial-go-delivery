@@ -236,7 +236,13 @@ export default function CourierSubscription() {
                 </a>
               </Alert>
             )}
-            {sub.trial && !sub.blocked && (
+            {sub.access_level === 'free' && !sub.blocked && (
+              <Alert tone="green" icon={<BadgeCheck className="h-5 w-5 shrink-0" />}>
+                <b>Nível Grátis</b>
+                <span className="mt-1 block">Você recebe chamados sem mensalidade.</span>
+              </Alert>
+            )}
+            {sub.trial && !sub.blocked && sub.access_level !== 'free' && (
               <Alert tone="green" icon={<BadgeCheck className="h-5 w-5 shrink-0" />}>
                 <b>{trialDays
                   ? `Você está aproveitando seus ${trialDays} dias grátis!`
@@ -342,6 +348,7 @@ export default function CourierSubscription() {
               </p>
             </Card>
 
+            {sub.access_level !== 'free' && (
             <Card className="mt-4 p-5">
               <div id="pagar-assinatura" className="scroll-mt-24">
               <h2 className="flex items-center gap-2 font-display text-lg font-extrabold">
@@ -393,6 +400,7 @@ export default function CourierSubscription() {
                     : 'Sem renovação automática: pague manualmente antes do vencimento para não parar de receber entregas.'}
               </p>
             </Card>
+            )}
 
             <h2 className="mb-2 mt-6 flex items-center gap-2 font-display text-lg font-extrabold">
               <Receipt className="h-5 w-5 text-brand-orange" /> Histórico de pagamentos
