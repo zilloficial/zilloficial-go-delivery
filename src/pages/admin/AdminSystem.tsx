@@ -118,8 +118,10 @@ function CallSoundCard() {
         (avisos, repasse e mensalidade não usam este som). Atual:{' '}
         <b>{info?.custom ? 'som trocado por você' : 'som padrão'}</b>.
         Envie mp3, ogg ou wav de até 3 MB — vale na hora, sem atualizar o app.
-        Atenção: volume no zero ou silencioso no aparelho do motoboy nenhum
-        aplicativo consegue furar.
+        Com o app aberto o toque toca alto sozinho, sem o motoboy precisar
+        ativar nada. Limite do aparelho: com o app fechado ou o volume no
+        zero, nenhum aplicativo web consegue tocar som próprio — aí vale a
+        notificação do sistema.
       </p>
       {info && <audio controls src={info.url || chamadaPadrao} className="mt-3 w-full" />}
       <div className="mt-3 flex flex-wrap gap-2">

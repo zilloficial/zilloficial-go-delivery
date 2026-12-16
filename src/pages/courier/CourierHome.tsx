@@ -14,13 +14,15 @@ import { ApiError, apiGet, apiPost, subscribeEvents, unwrapList } from '@/lib/ap
 import { courierConnected } from '@/lib/connection';
 import { errorMessage } from '@/lib/errors';
 import {
-  callSoundUnlocked, shouldRing, startCallSound, stopCallSound, testCallSound, unlockCallSound,
+  installCallSoundUnlock, preloadCallSound, shouldRing, startCallSound, stopCallSound, unlockCallSound,
 } from '@/lib/callSound';
 import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, km, minutes } from '@/lib/format';
 import { CheckRow, RouteTimeline, SoonRow, fmtDuration } from './ui';
 import { SubscriptionCard } from './SubscriptionCard';
-import { getCurrentPosition, resolveLocateTarget, type LatLng } from '@/lib/geo';
+import { geoPermission, getCurrentPosition, isGeoDenied, resolveLocateTarget, type LatLng } from '@/lib/geo';
+import { courierGpsGate } from '@/lib/activations';
+import { CourierGpsRequiredCard } from '@/components/ActivationCards';
 import { OFFERS_POLL_MS, OFFERS_POLL_REALTIME_MS } from '@/lib/pending';
 import { AnimatedMoney, EyeToggle, HIDDEN_MONEY, useHiddenValues } from '@/components/animated-money';
 import { ownCourierStatus } from '@/lib/courierMap';
@@ -146,6 +148,11 @@ export default function CourierHome() {
   const [apiOk, setApiOk] = useState(true);
   const [recenter, setRecenter] = useState(0);
   const [locating, setLocating] = useState(false);
+  // GPS obrigatório para ficar online: estado da permissão sem pedir nada
+  // sozinho — o pedido só acontece no toque dele (ficar online/ativar GPS).
+  const [gpsPerm, setGpsPerm] = useState<PermissionState | 'unsupported' | 'unknown'>('unknown');
+  const [gpsTried, setGpsTried] = useState(false);
+  useEffect(() => { void geoPermission().then(setGpsPerm); }, []);
   const centeredOnce = useRef(false);
   const [fallbackPos, setFallbackPos] = useState<LatLng | null>(null);
   // Painel inferior recolhível para ver o mapa inteiro; preferência lembrada.
@@ -233,7 +240,9 @@ export default function CourierHome() {
   // Toque exclusivo de chamada: toca alto em loop enquanto houver oferta
   // ou corrida pendente sem aceite; para ao aceitar/recusar/expirar, ficar
   // offline ou entrar em entrega. Polling repetido não reinicia o toque.
-  const [soundReady, setSoundReady] = useState(callSoundUnlocked());
+  // Desbloqueio invisível: qualquer toque do motoboy prepara o som e o
+  // arquivo já fica pré-carregado. Sem banner e sem botão de testar.
+  useEffect(() => { installCallSoundUnlock(); preloadCallSound(); }, []);
   useEffect(() => {
     const ring = shouldRing({
       online, hasActiveDelivery: !!activeId,
@@ -248,7 +257,7 @@ export default function CourierHome() {
 
   const toggle = async () => {
     // Gesto do usuário: desbloqueia o toque de chamada para poder tocar alto.
-    void unlockCallSound().then(setSoundReady);
+    void unlockCallSound();
     setBusy(true); setMsg(null);
     try {
       if (online) await apiPost('/courier/me/online', { online: false });
@@ -257,7 +266,10 @@ export default function CourierHome() {
         await apiPost('/courier/me/online', { online: true, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
       }
       await reload();
-    } catch (e) { setMsg(errorMessage(e)); }
+    } catch (e) {
+      if (!online && (isGeoDenied(e) || /localiza|GPS/i.test(errorMessage(e)))) { setGpsTried(true); if (isGeoDenied(e)) setGpsPerm('denied'); }
+      setMsg(errorMessage(e));
+    }
     setBusy(false);
   };
   const offer = offers[0];
@@ -391,6 +403,10 @@ export default function CourierHome() {
             )}
           </>
         )}
+        {!online && !activeId && (gpsPerm === 'denied' || gpsPerm === 'unsupported' || gpsTried)
+          && courierGpsGate({ permission: gpsPerm, hasPosition: !!me, inDelivery: !!activeId }) !== 'ok' && (
+          <CourierGpsRequiredCard denied={gpsPerm === 'denied'} busy={busy} onActivate={() => void toggle()} />
+        )}
         {online && !activeId && pendingCount > 0 && (
           <Link to="/entregador/entregas?aba=pendentes"
             className="mt-3 flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
@@ -400,22 +416,6 @@ export default function CourierHome() {
             </span>
             <ChevronRight className="h-5 w-5" />
           </Link>
-        )}
-        {online && !activeId && !soundReady && (
-          <div className="mt-3 flex items-center gap-3 rounded-2xl bg-orange-50 p-4">
-            <div className="flex-1">
-              <p className="font-semibold">Ative o toque de chamada</p>
-              <p className="text-xs text-brand-muted">
-                Toque em testar para o som de corrida poder tocar alto. Atenção: se o volume do
-                celular estiver no zero ou no silencioso, nenhum aplicativo consegue furar isso —
-                deixe o volume alto.
-              </p>
-            </div>
-            <Button variant="outline" size="sm"
-              onClick={() => { void testCallSound().then(setSoundReady); }}>
-              Testar som
-            </Button>
-          </div>
         )}
         {(msg || tracking.error || (online && tracking.stale)) && (
           <div className="mt-3"><Alert tone={msg ? 'red' : 'orange'} icon={<AlertTriangle className="h-4 w-4" />}>

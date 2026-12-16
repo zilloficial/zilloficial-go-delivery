@@ -17,6 +17,8 @@ import { publicUrl } from '@/lib/storage';
 import { ACTIVE_STATUSES, brl, dateTime, km } from '@/lib/format';
 import { balanceWarning, type RechargeOptions } from '@/lib/monetization';
 import RequestDeliverySheet from './RequestDeliverySheet';
+import { MerchantPushRequiredCard, StoreLocationRequiredCard, useMerchantPushGate } from '@/components/ActivationCards';
+import { merchantPushBlocksCall, storeLocationOk } from '@/lib/activations';
 
 interface WalletOptions extends RechargeOptions {
   balance_cents: number;
@@ -40,6 +42,11 @@ export default function MerchantHome() {
   const [available, setAvailable] = useState<number | null>(null);
   const [couriers, setCouriers] = useState<CourierMapPoint[]>([]);
   const [wallet, setWallet] = useState<WalletOptions | null>(null);
+  // Ativações obrigatórias: push neste aparelho + pino da loja confirmado.
+  // Travam só o chamar motoboy — carteira/recarga e entregas seguem livres.
+  const pushGate = useMerchantPushGate();
+  const pushBlocked = pushGate.gate !== null && merchantPushBlocksCall(pushGate.gate);
+  const storeOk = storeLocationOk(address);
 
   // Saldo/aviso de recarga: campos do servidor (options). Sem resposta, não
   // inventa aviso nem bloqueio — o sheet valida de novo ao confirmar.
@@ -61,8 +68,9 @@ export default function MerchantHome() {
     lowBalanceWarning: wallet?.low_balance_warning, canCallCouriers: wallet?.can_call_couriers,
   });
   const balanceBlocked = warn.level === 'blocked';
+  const callBlocked = !storeOk || needsDocs || balanceBlocked || pushBlocked;
 
-  useEffect(() => { if (params.get('nova') === '1') { setOpen(true); setParams({}, { replace: true }); } }, [params, setParams]);
+  useEffect(() => { if (params.get('nova') === '1') { if (!callBlocked) setOpen(true); setParams({}, { replace: true }); } }, [params, setParams, callBlocked]);
 
   // Entregadores no mapa da home: mesma fonte da tela Entregadores
   // (posição aproximada, moto por status, offline na última conhecida).
@@ -152,11 +160,15 @@ export default function MerchantHome() {
 
         <motion.div whileTap={{ scale: 0.98 }} className="-mt-8 relative z-10 px-3 md:mx-auto md:max-w-xl md:px-0">
           <Button size="lg" block className="h-16 rounded-3xl text-lg"
-            disabled={!address || needsDocs || balanceBlocked} onClick={() => setOpen(true)}>
+                        disabled={callBlocked} onClick={() => setOpen(true)}>
             <Bike className="h-6 w-6" /> Chamar motoboy
           </Button>
         </motion.div>
 
+        {pushGate.gate && pushBlocked && (
+          <MerchantPushRequiredCard gate={pushGate.gate} busy={pushGate.busy} onActivate={() => void pushGate.activate()} />
+        )}
+        {!loading && !storeOk && <StoreLocationRequiredCard hasAddress={!!address} />}
         {balanceBlocked && (
           <div className="mt-4 md:mx-auto md:max-w-xl">
             <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
@@ -222,11 +234,15 @@ export default function MerchantHome() {
         {!address && !loading && <div className="mt-4"><Alert>Sem endereço de coleta não é possível solicitar entregas.</Alert></div>}
       </main>
 
-      {!needsDocs && merchant && address && <RequestDeliverySheet open={open} onClose={() => setOpen(false)} merchant={merchant} address={address} phone={profile?.phone ?? null} />}
+      {!callBlocked && merchant && address && <RequestDeliverySheet open={open} onClose={() => setOpen(false)} merchant={merchant} address={address} phone={profile?.phone ?? null} />}
       <BottomNav items={merchantNav} action={needsDocs ? undefined
         : balanceBlocked
           ? { to: '/lojista/financeiro#recarregar', label: 'Recarregar carteira' }
-          : { to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
+          : !storeOk
+            ? { to: '/lojista/perfil', label: 'Confirmar localização' }
+            : pushBlocked
+              ? undefined
+              : { to: '/lojista?nova=1', label: 'Chamar motoboy' }} />
     </div>
   );
 }

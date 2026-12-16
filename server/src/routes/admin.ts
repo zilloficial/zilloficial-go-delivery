@@ -13,7 +13,7 @@ import { pagination, parseBody, uuidParam } from './helpers';
 import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk } from '../uploads';
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
 import { getMonetizationConfig, saveMonetizationConfig } from '../monetization';
-import { isInternalAppLink, pixStatus } from '../broadcast';
+import { BROADCAST_TEMPLATES, isInternalAppLink, pixStatus, templateAudienceError } from '../broadcast';
 
 /**
  * Painel administrativo. Todas as rotas exigem papel 'admin' e conferem a
@@ -1065,19 +1065,28 @@ export function adminRoutes(app: FastifyInstance): void {
     };
   }));
 
+  app.get('/admin/broadcast/templates', admin, async (req) => adminTx(req, 'broadcast', async () => ({
+    templates: BROADCAST_TEMPLATES,
+  })));
+
   app.post('/admin/broadcast', admin, async (req) => {
     const b = parseBody(z.object({
       audience: z.enum(['merchants', 'couriers', 'all']),
       title: z.string().trim().min(3).max(80), body: z.string().trim().min(3).max(500),
       link: z.string().max(120).nullable().optional(),
       courier_ids: z.array(z.string().uuid()).max(500).nullable().optional(),
+      template_id: z.string().max(60).nullable().optional(),
     }), req);
+    // Trava de público do modelo: Pix/repasse e demais modelos de motoboy
+    // nunca vão para lojista, e modelo de lojista nunca vai para motoboy.
+    const templateError = templateAudienceError(b.template_id, b.audience, b.link ?? null);
+    if (templateError) throw new ApiError(422, 'template_audience', templateError);
     if (b.link && !isInternalAppLink(b.link)) {
       throw new ApiError(422, 'invalid_link', 'O destino do aviso precisa ser uma tela do app.');
     }
     const row = await adminTx(req, null, (db) => one<{ n: number }>(db,
-      'select public.admin_broadcast($1, $2, $3, $4, $5) as n',
-      [b.audience, b.title, b.body, b.link ?? null, b.courier_ids?.length ? b.courier_ids : null]));
+      'select public.admin_broadcast($1, $2, $3, $4, $5, $6) as n',
+      [b.audience, b.title, b.body, b.link ?? null, b.courier_ids?.length ? b.courier_ids : null, b.template_id ?? null]));
     return { recipients: row?.n ?? 0 };
   });
 

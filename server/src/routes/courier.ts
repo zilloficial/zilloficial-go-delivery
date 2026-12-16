@@ -322,6 +322,9 @@ export function courierRoutes(app: FastifyInstance): void {
     }), req);
     const row = await tx(req.user!.id, async (db) => {
       if (b.online) {
+        // GPS obrigatório: sem posição não fica online nem recebe chamadas.
+        if (b.lat == null || b.lng == null)
+          throw new ApiError(422, 'gps_required', 'Ative o GPS/localização para ficar online e receber chamadas.');
         // Cadastro grátis; receber chamados exige assinatura válida
         // (quando o modelo exige). Vencida: mensagem exata do dono.
         await assertCourierCanReceive(db, req.user!.id);

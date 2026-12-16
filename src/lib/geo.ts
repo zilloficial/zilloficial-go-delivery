@@ -27,7 +27,11 @@ export function haversine(a: LatLng, b: LatLng): number {
 export function getCurrentPosition(timeout = 15000): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) return reject(new Error('Seu navegador não oferece localização.'));
-    navigator.geolocation.getCurrentPosition(resolve, (e) => reject(new Error(geoErrorMessage(e))), {
+    navigator.geolocation.getCurrentPosition(resolve, (e) => {
+      const err = new Error(geoErrorMessage(e)) as Error & { geoCode?: number };
+      err.geoCode = e.code;
+      reject(err);
+    }, {
       enableHighAccuracy: true, timeout, maximumAge: 10000,
     });
   });
@@ -63,3 +67,15 @@ export function whatsappLink(phone: string, text = '') {
   const d = phone.replace(/\D/g, '');
   return `https://wa.me/${d.length <= 11 ? '55' + d : d}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
 }
+
+/** Estado da permissão de localização sem disparar pedido nenhum. */
+export async function geoPermission(): Promise<PermissionState | 'unsupported' | 'unknown'> {
+  if (!('geolocation' in navigator)) return 'unsupported';
+  try {
+    const status = await navigator.permissions.query({ name: 'geolocation' });
+    return status.state;
+  } catch { return 'unknown'; }
+}
+
+export const isGeoDenied = (e: unknown) =>
+  typeof e === 'object' && e !== null && (e as { geoCode?: number }).geoCode === 1;
