@@ -58,7 +58,7 @@ export default function Landing() {
   const ready = useFeatureReleased('1.2.0');
   // Tabela de distância: valores da API /pricing; até ela responder (ou se
   // cair), valem os padrões da spec do dono (R$ 8 até 2 km, +R$ 1/km
-  // iniciado até 14 km, +R$ 1,50/km acima).
+  // iniciado até 14 km, +R$ 1,50/km acima, teto de R$ 15 por entrega).
   const [tariff, setTariff] = useState<DistancePricing>(() => normalizePricing(null));
   // Mensalidade e dias grátis do entregador vêm de /monetization/public
   // (configuráveis pelo admin: período grátis de 1 dia até quantos ele
@@ -341,6 +341,7 @@ export default function Landing() {
           </div>
           <p className="mt-3 text-center text-sm text-brand-muted">
             Mensalidade do lojista: <b className="text-brand-black">R$ 0</b>, sem fidelidade.
+            Valor mínimo de {brl(tariff.base_fare_cents)} e máximo de {brl(tariff.max_fare_cents)} por entrega.
             Você vê o preço exato antes de confirmar a chamada.
           </p>
         </motion.div>

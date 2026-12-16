@@ -13,6 +13,7 @@ export interface DistancePricingForm {
   tier1Km: string;     // faixa 1 vai até (km da rota)
   tier1PerKm: string;  // R$/km iniciado na faixa 1
   tier2PerKm: string;  // R$/km iniciado acima da faixa 1
+  maxFare: string;     // teto do frete por entrega (R$)
 }
 
 export function formFromPricing(raw: RawPricing | null | undefined): DistancePricingForm {
@@ -24,6 +25,7 @@ export function formFromPricing(raw: RawPricing | null | undefined): DistancePri
     tier1Km: km(p.tier1_km),
     tier1PerKm: centsToInput(p.tier1_per_km_cents),
     tier2PerKm: centsToInput(p.tier2_per_km_cents),
+    maxFare: centsToInput(p.max_fare_cents),
   };
 }
 
@@ -34,9 +36,11 @@ export function pricingFromForm(f: DistancePricingForm): DistancePricing | null 
   const base = parseMoneyToCents(f.base);
   const tier1PerKm = parseMoneyToCents(f.tier1PerKm);
   const tier2PerKm = parseMoneyToCents(f.tier2PerKm);
+  const maxFare = parseMoneyToCents(f.maxFare);
   const includedKm = num(f.includedKm);
   const tier1Km = num(f.tier1Km);
   if (base == null || base <= 0 || tier1PerKm == null || tier2PerKm == null) return null;
+  if (maxFare == null || maxFare < base) return null; // teto não pode ficar abaixo da tarifa mínima
   if (!Number.isFinite(includedKm) || includedKm < 0) return null;
   // tier1_km é inteiro na API (km da rota onde a faixa 1 termina).
   if (!Number.isInteger(tier1Km) || tier1Km <= includedKm) return null;
@@ -46,6 +50,7 @@ export function pricingFromForm(f: DistancePricingForm): DistancePricing | null 
     tier1_km: tier1Km,
     tier1_per_km_cents: tier1PerKm,
     tier2_per_km_cents: tier2PerKm,
+    max_fare_cents: maxFare,
     per_km_cents: tier1PerKm,
   };
 }
@@ -80,6 +85,9 @@ export function DistancePricingFields({ value, onChange }: {
         <Field label="Faixa 2: R$ por km iniciado" hint="Km adicional (iniciado) acima da faixa 1.">
           <Input inputMode="decimal" value={value.tier2PerKm} onChange={(e) => set({ tier2PerKm: e.target.value })} />
         </Field>
+        <Field label="Valor máximo por entrega (R$)" hint="Teto do frete: rota longa trava aqui.">
+          <Input inputMode="decimal" value={value.maxFare} onChange={(e) => set({ maxFare: e.target.value })} />
+        </Field>
       </div>
 
       {pricing ? (
@@ -88,6 +96,7 @@ export function DistancePricingFields({ value, onChange }: {
             <b className="text-brand-yellow">{brl(pricing.base_fare_cents)}</b> até {kmLabel(pricing.included_distance_m / 1000)} km
             {' · '}<b className="text-brand-yellow">+{brl(pricing.tier1_per_km_cents)}</b> por km iniciado até {kmLabel(pricing.tier1_km)} km
             {' · '}<b className="text-brand-yellow">+{brl(pricing.tier2_per_km_cents)}</b> por km iniciado acima de {kmLabel(pricing.tier1_km)} km.
+            {' '}Máximo de <b className="text-brand-yellow">{brl(pricing.max_fare_cents)}</b> por entrega.
             {' '}100% do frete é do entregador.
           </p>
           <div className="mt-3 overflow-x-auto">
@@ -111,7 +120,7 @@ export function DistancePricingFields({ value, onChange }: {
         </>
       ) : (
         <p className="mt-4 text-sm font-medium text-red-600">
-          Confira os valores: tarifa mínima maior que zero e a faixa 1 (km inteiro) precisa ir além da distância inclusa.
+          Confira os valores: tarifa mínima maior que zero, valor máximo maior ou igual à tarifa mínima e a faixa 1 (km inteiro) precisa ir além da distância inclusa.
         </p>
       )}
     </div>

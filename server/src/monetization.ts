@@ -292,11 +292,13 @@ export async function saveMonetizationConfig(
   // Comissão configurada espelha na tarifa vigente (histórico de pricing).
   if (next.commission_bps !== before.commission_bps) {
     const pricing = await one<Record<string, number>>(db,
-      'select base_fare_cents, included_distance_m, per_km_cents from public.pricing_settings where active');
+      'select * from public.pricing_settings where active');
     if (pricing) {
-      await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5)',
+      await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8,$9)',
         [pricing.base_fare_cents, pricing.included_distance_m, pricing.per_km_cents,
-         next.commission_bps, 'Monetização: comissão configurada']);
+         next.commission_bps, 'Monetização: comissão configurada',
+         pricing.tier1_km ?? 14, pricing.tier1_per_km_cents ?? pricing.per_km_cents,
+         pricing.tier2_per_km_cents ?? 150, pricing.max_fare_cents ?? 1500]);
     }
   }
 

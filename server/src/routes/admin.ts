@@ -725,15 +725,20 @@ export function adminRoutes(app: FastifyInstance): void {
       tier1_km: z.number().int().min(1).max(200).optional(),
       tier1_per_km_cents: z.number().int().min(0).optional(),
       tier2_per_km_cents: z.number().int().min(0).optional(),
+      max_fare_cents: z.number().int().positive().optional(),
       platform_fee_bps: z.number().int().min(0).max(10000).optional(),
       notes: z.string().max(200).nullable().optional(),
     }), req);
     const row = await adminTx(req, null, async (db) => {
       const cfg = await getMonetizationConfig(db);
       const bps = b.platform_fee_bps ?? cfg.commission_bps;
-      const created = await one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8) as id',
+      if ((b.max_fare_cents ?? 1500) < b.base_fare_cents) {
+        throw new ApiError(400, 'invalid_pricing', 'Valor máximo por entrega não pode ser menor que a tarifa mínima.');
+      }
+      const created = await one<{ id: string }>(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8,$9) as id',
         [b.base_fare_cents, b.included_distance_m, b.per_km_cents, bps, b.notes ?? null,
-         b.tier1_km ?? 14, b.tier1_per_km_cents ?? b.per_km_cents, b.tier2_per_km_cents ?? 150]);
+         b.tier1_km ?? 14, b.tier1_per_km_cents ?? b.per_km_cents, b.tier2_per_km_cents ?? 150,
+         b.max_fare_cents ?? 1500]);
       if (bps !== cfg.commission_bps) {
         await saveMonetizationConfig(db, { commission_bps: bps },
           { actorId: req.user!.id, reason: 'Comissão ajustada na tarifa', action: 'monetization.commission_update' });
@@ -805,6 +810,7 @@ export function adminRoutes(app: FastifyInstance): void {
         tier1_km: z.number().int().min(1).max(200).optional(),
         tier1_per_km_cents: z.number().int().min(0).optional(),
         tier2_per_km_cents: z.number().int().min(0).optional(),
+        max_fare_cents: z.number().int().positive().optional(),
         platform_fee_bps: z.number().int().min(0).max(10000).optional(),
       }).optional(),
     }), req);
@@ -840,15 +846,19 @@ export function adminRoutes(app: FastifyInstance): void {
         const cur = await one<Record<string, number>>(db, 'select * from public.pricing_settings where active');
         const bps = b.pricing.platform_fee_bps ?? Number(cur?.platform_fee_bps ?? 0);
         const changed = !cur || Number(cur.platform_fee_bps) !== bps
-          || ['base_fare_cents', 'included_distance_m', 'per_km_cents', 'tier1_km', 'tier1_per_km_cents', 'tier2_per_km_cents']
+          || ['base_fare_cents', 'included_distance_m', 'per_km_cents', 'tier1_km', 'tier1_per_km_cents', 'tier2_per_km_cents', 'max_fare_cents']
             .some((f) => b.pricing![f as keyof typeof b.pricing] !== undefined
               && Number(cur[f]) !== b.pricing![f as keyof typeof b.pricing]);
         if (changed) {
-          await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8)',
+          if ((b.pricing.max_fare_cents ?? Number(cur?.max_fare_cents ?? 1500)) < b.pricing.base_fare_cents) {
+            throw new ApiError(400, 'invalid_pricing', 'Valor máximo por entrega não pode ser menor que a tarifa mínima.');
+          }
+          await query(db, 'select public.admin_update_pricing($1,$2,$3,$4,$5,$6,$7,$8,$9)',
             [b.pricing.base_fare_cents, b.pricing.included_distance_m, b.pricing.per_km_cents,
              bps, 'Dinâmica do Super Admin', b.pricing.tier1_km ?? Number(cur?.tier1_km ?? 14),
              b.pricing.tier1_per_km_cents ?? b.pricing.per_km_cents,
-             b.pricing.tier2_per_km_cents ?? Number(cur?.tier2_per_km_cents ?? 150)]);
+             b.pricing.tier2_per_km_cents ?? Number(cur?.tier2_per_km_cents ?? 150),
+             b.pricing.max_fare_cents ?? Number(cur?.max_fare_cents ?? 1500)]);
         }
       }
       await query(db,

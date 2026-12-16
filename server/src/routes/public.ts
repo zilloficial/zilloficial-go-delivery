@@ -30,7 +30,7 @@ export function publicRoutes(app: FastifyInstance): void {
     const pricing = await one(
       pool,
       `select base_fare_cents, included_distance_m, per_km_cents, tier1_km,
-              tier1_per_km_cents, tier2_per_km_cents, platform_fee_bps
+              tier1_per_km_cents, tier2_per_km_cents, max_fare_cents, platform_fee_bps
        from public.pricing_settings where active`,
     );
     // Monetização vigente para a landing: comissão efetiva do modelo
