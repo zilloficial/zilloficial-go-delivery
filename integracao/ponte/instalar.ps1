@@ -38,44 +38,32 @@ Write-Host "Instalando PyMySQL..."
 & $py -m pip install --quiet --upgrade pymysql
 if ($LASTEXITCODE -ne 0) { Write-Host "Falha no pip. Confira a internet e tente de novo." -ForegroundColor Red; Read-Host "Enter para sair"; exit 1 }
 
-# --- config ---
+# --- config: uma vez so. Se ja existe, mantem (atualizar nao reconfigura).
 if (Test-Path "config.env") {
-  $r = Read-Host "Ja existe config.env. Refazer as perguntas? (s/N)"
+  Write-Host "Configuracao ja existe e sera mantida (configurar e uma vez so)."
+  $r = Read-Host "Refazer a configuracao mesmo assim? (s/N)"
   if ($r -notmatch "^[sS]") { $pularConfig = $true }
 }
 if (-not $pularConfig) {
   Write-Host ""
-  Write-Host "Dados do MySQL do sistema de pedidos (Enter aceita o padrao):"
-  $host_ = Read-Host "Host do MySQL [localhost]"; if (-not $host_) { $host_ = "localhost" }
-  $porta = Read-Host "Porta [3306]"; if (-not $porta) { $porta = "3306" }
-  $banco = Read-Host "Nome do banco de dados"
-  $usuario = Read-Host "Usuario do MySQL"
-  $senhaSegura = Read-Host "Senha do MySQL (nao aparece na tela)" -AsSecureString
-  $senha = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($senhaSegura))
-  $tabela = Read-Host "Tabela de pedidos [pedidos]"; if (-not $tabela) { $tabela = "pedidos" }
-  Write-Host ""
-  Write-Host "Chave do GO: no app, Perfil > Integracao de pedidos > gerar chave."
-  $chave = Read-Host "Cole a chave do GO Delivery"
-
-  $cfg = Get-Content "config.example" -Raw
-  $cfg = $cfg -replace "(?m)^MYSQL_HOST=.*", "MYSQL_HOST=$host_"
-  $cfg = $cfg -replace "(?m)^MYSQL_PORT=.*", "MYSQL_PORT=$porta"
-  $cfg = $cfg -replace "(?m)^MYSQL_DATABASE=.*", "MYSQL_DATABASE=$banco"
-  $cfg = $cfg -replace "(?m)^MYSQL_USER=.*", "MYSQL_USER=$usuario"
-  $cfg = $cfg -replace "(?m)^MYSQL_PASSWORD=.*", "MYSQL_PASSWORD=$senha"
-  $cfg = $cfg -replace "(?m)^MYSQL_ORDERS_TABLE=.*", "MYSQL_ORDERS_TABLE=$tabela"
-  $cfg = $cfg -replace "(?m)^GO_API_KEY=.*", "GO_API_KEY=$chave"
-  Set-Content "config.env" $cfg -Encoding UTF8
-  Write-Host "config.env criado. Se os nomes das colunas do seu PDV forem diferentes,"
-  Write-Host "ajuste as linhas COL_* do config.env (veja o README, parte do tecnico)."
+  Write-Host "Assistente: ele detecta sozinho a tabela de pedidos/cupons do"
+  Write-Host "seu sistema e mostra um cupom de exemplo para voce confirmar."
+  & $py ponte.py --configurar
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "Configuracao nao concluida. Rode instalar.bat de novo." -ForegroundColor Red
+    Read-Host "Enter para sair"; exit 1
+  }
+  $configurado = $true
 }
 
+if (-not $configurado) {
 Write-Host ""
 Write-Host "Testando conexoes..."
 & $py ponte.py --test
 if ($LASTEXITCODE -ne 0) {
-  Write-Host "Teste falhou. Corrija o config.env e rode instalar.bat de novo." -ForegroundColor Red
+  Write-Host "Teste falhou. Rode instalar.bat de novo para reconfigurar." -ForegroundColor Red
   Read-Host "Enter para sair"; exit 1
+}
 }
 
 # --- tarefa agendada: inicia no logon e reinicia se cair ---

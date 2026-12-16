@@ -42,6 +42,18 @@ export function RequireRole({ role }: { role: Role }) {
   return <Outlet />;
 }
 
+/** Página privada compartilhada por mais de um papel (ex.: /docs, só
+ *  lojista e Admin). Deslogado cai no login sem ver o conteúdo. */
+export function RequireRoles({ roles }: { roles: Role[] }) {
+  const { session, profile, loading } = useAuth();
+  const loc = useLocation();
+  if (loading || (session && !profile)) return <FullScreenLoader />;
+  if (!session) return <Navigate to="/entrar" replace state={{ from: loc.pathname }} />;
+  if (!roles.includes(profile!.role)) return <Navigate to={homeFor(profile!.role)} replace />;
+  if (profile!.blocked_at) return <BlockedScreen reason={profile!.blocked_reason ?? null} />;
+  return <Outlet />;
+}
+
 function BlockedScreen({ reason }: { reason: string | null }) {
   const { signOut } = useAuth();
   return (

@@ -24,13 +24,28 @@ automática ligada no perfil da loja).
    - Se faltar Python, o instalador tenta instalar sozinho; se não
      conseguir, abre o site oficial — instale marcando
      **"Add python.exe to PATH"** e rode o `instalar.bat` de novo.
-4. Responda as perguntas: host/banco/usuário/senha do MySQL do sistema
-   de pedidos, tabela de pedidos e a chave do GO. A senha não aparece
-   na tela enquanto digita — é normal.
-   *(Print: janela preta do instalador fazendo as perguntas.)*
+4. Responda só host/banco/usuário/senha do MySQL e a chave do GO.
+   **Você não precisa saber nome de tabela nem de coluna:** o
+   assistente procura sozinho a tabela de pedidos/cupons, mostra um
+   **cupom de exemplo** (cliente, endereço, valor, número do cupom) e
+   pergunta *"É esse o cupom/pedido da sua loja?"* — responda **s**.
+   A senha não aparece na tela enquanto digita — é normal.
+   *(Print: janela preta mostrando o cupom de exemplo.)*
 5. O instalador testa as duas conexões. Vendo **"MySQL OK"** e
    **"GO OK"**, está pronto: a ponte já está rodando, inicia sozinha
    com o Windows e volta sozinha se cair.
+
+**Configurar é uma vez só.** A configuração fica salva na pasta;
+atualizar a ponte não apaga nada e não pede tudo de novo. Do cupom
+fiscal/comprovante vão junto, **de todos os clientes, em todo pedido**:
+nome, telefone e endereço de entrega completo (rua, número,
+complemento, bairro, cidade, UF e CEP), valor, **número do cupom** e o
+resumo dos itens, quando o sistema guarda. O cupom de exemplo da
+configuração é só para confirmar o mapeamento. Se o cliente fica numa
+tabela de clientes separada (pedido guarda só o id) ou o número do
+cupom numa tabela própria, o assistente detecta e junta sozinho,
+cliente a cliente. Pedido sem endereço (retirada no balcão) chega ao
+GO aguardando na tela do lojista, com o motivo, sem travar os outros.
 6. Na área de trabalho ficam três atalhos: **Iniciar**, **Parar** e
    **Ver log**. No dia a dia você não precisa mexer em nada.
 
@@ -48,7 +63,7 @@ quiser).
 |---|---|
 | "Chave do GO recusada" | Gere uma chave nova em Perfil › Integração de pedidos e cole no `config.env` (linha `GO_API_KEY=`), depois use o atalho Iniciar. |
 | "ERRO no MySQL" | Confira host/usuário/senha/banco no `config.env`. Se o banco fica em outro computador, o host é o IP dele. |
-| Pedido finalizado não aparece no GO | Veja o atalho **Ver log**. Se não há erro, confira se o status do pedido no PDV é o mesmo de `STATUS_FINALIZADO` no `config.env`. |
+| Pedido finalizado não aparece no GO | Veja o atalho **Ver log**. Se não há erro, rode `instalar.bat` e refaça a configuração confirmando o cupom de exemplo. |
 | Windows bloqueou o instalador | Mais informações › Executar assim mesmo (item 3). |
 
 ---
@@ -87,11 +102,19 @@ pedidos com status finalizado na tabela configurada e faz
 
 ### Mapeamento de colunas (`config.env`)
 
-Os nomes variam por PDV — ajuste as linhas `COL_*` aos nomes reais da
-tabela. Deixe vazio o que não existir. Endereço em coluna única:
-preencha `COL_ENDERECO_COMPLETO` e esvazie `COL_RUA`. Valor já em
-centavos: `TOTAL_EM_CENTAVOS=sim`. Status finalizado com outro nome
-ou vários valores: `STATUS_FINALIZADO=finalizado,concluido`.
+Normalmente ninguém mexe: `python ponte.py --configurar` detecta a
+tabela de pedidos/cupons e as colunas pelos nomes (sinônimos com/sem
+acento), detecta tabela de cupom fiscal ligada ao pedido
+(`CUPOM_*`) e tabela de itens (`ITENS_*`, resumo via GROUP_CONCAT),
+mostra um cupom real de exemplo para confirmar e grava o
+`config.env` preservando o restante. Rodar o instalador de novo com
+config existente mantém a configuração (só refaz se pedir).
+
+Ajuste manual continua possível nas linhas `COL_*`. Deixe vazio o que
+não existir. Endereço em coluna única: preencha
+`COL_ENDERECO_COMPLETO` e esvazie `COL_RUA`. Valor já em centavos:
+`TOTAL_EM_CENTAVOS=sim`. Status finalizado com outro nome ou vários
+valores: `STATUS_FINALIZADO=finalizado,concluido` (vazio = todos).
 
 Exemplo de conferência no MySQL:
 

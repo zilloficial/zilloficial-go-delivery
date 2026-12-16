@@ -28,7 +28,8 @@ interface OrderRow {
   dropoff_address: string | null; dropoff_number: string | null;
   dropoff_complement: string | null; dropoff_district: string | null;
   dropoff_city: string | null; dropoff_state: string | null;
-  dropoff_reference: string | null; dropoff_lat: number | null; dropoff_lng: number | null;
+  dropoff_reference: string | null; dropoff_zip_code: string | null;
+  dropoff_lat: number | null; dropoff_lng: number | null;
   total_cents: number | null; items: unknown; items_summary: string | null;
   invoice_number: string | null; invoice_key: string | null;
   category: string; notes: string | null; delivery_id: string | null;
@@ -133,19 +134,20 @@ export async function callIntegratedOrder(
       `insert into public.deliveries(
          merchant_id, quote_id, pickup_name, pickup_phone, pickup_address, pickup_lat, pickup_lng,
          recipient_name, recipient_phone, dropoff_address, dropoff_number, dropoff_complement,
-         dropoff_district, dropoff_city, dropoff_state, dropoff_reference, dropoff_lat, dropoff_lng,
+         dropoff_district, dropoff_city, dropoff_state, dropoff_reference, dropoff_zip_code,
+         dropoff_lat, dropoff_lng,
          package_category, package_size, package_notes, merchant_order_number, proof_method,
          distance_m, duration_s, route_polyline, price_total_cents, platform_fee_cents, courier_payout_cents,
          pricing_snapshot, payment_method)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'small',$20,$21,'none',
-               $22,$23,$24,$25,$26,$27,$28::jsonb,'app_credits')
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'small',$21,$22,'none',
+               $23,$24,$25,$26,$27,$28,$29::jsonb,'app_credits')
        returning id, code`,
       [merchantId, quote!.id, merchant.trade_name, merchant.business_phone,
        `${pickup.street}, ${pickup.number} - ${pickup.district}, ${pickup.city}/${pickup.state}`,
        pickup.lat, pickup.lng, order.customer_name, order.customer_phone,
        order.dropoff_address, order.dropoff_number ?? 'S/N', order.dropoff_complement,
        order.dropoff_district, order.dropoff_city, order.dropoff_state?.toUpperCase() ?? null,
-       order.dropoff_reference, dropoff.lat, dropoff.lng, order.category, notes,
+       order.dropoff_reference, order.dropoff_zip_code, dropoff.lat, dropoff.lng, order.category, notes,
        order.invoice_number ?? order.external_order_id,
        price.distance_m, route.duration_s, route.polyline, price.total_cents,
        price.platform_fee_cents, price.courier_payout_cents,
@@ -218,23 +220,43 @@ async function merchantByApiKey(req: FastifyRequest): Promise<string> {
   return row.merchant_id;
 }
 
+function missingDeliveryInfo(b: {
+  customer?: { name?: string; phone?: string };
+  address?: { street?: string; district?: string };
+}): string | null {
+  const faltam: string[] = [];
+  if (!b.customer?.name) faltam.push('nome do cliente');
+  if (!b.customer?.phone) faltam.push('telefone do cliente');
+  if (!b.address?.street) faltam.push('endereço de entrega');
+  if (!b.address?.district) faltam.push('bairro');
+  return faltam.length
+    ? `Faltam dados de entrega (${faltam.join(', ')}). Complete para chamar o entregador ou descarte se for retirada no balcão.`
+    : null;
+}
+
+// Todo pedido chega com as informações de entrega do cliente; pedido
+// sem endereço (retirada no balcão) também entra e fica aguardando na
+// tela do lojista com o motivo, sem inventar endereço e sem travar os
+// outros. A chamada continua exigindo cliente/telefone/endereço.
 const OrderBody = z.object({
   external_order_id: z.string().trim().min(1).max(120),
   customer: z.object({
-    name: z.string().trim().min(2).max(120),
-    phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)),
-  }),
+    name: z.string().trim().max(120).optional().default(''),
+    phone: z.string().transform(digits)
+      .pipe(z.string().regex(/^(\d{10,13})?$/)).optional().default(''),
+  }).optional().default({ name: '', phone: '' }),
   address: z.object({
-    street: z.string().trim().min(3).max(300),
-    number: z.string().trim().min(1).max(20),
+    street: z.string().trim().max(300).optional().default(''),
+    number: z.string().trim().max(20).optional().default(''),
     complement: z.string().max(120).optional(),
-    district: z.string().trim().min(2).max(120),
+    district: z.string().trim().max(120).optional().default(''),
     city: z.string().max(120).optional(),
     state: z.string().max(2).optional(),
     reference: z.string().max(200).optional(),
+    zip_code: z.string().transform(digits).pipe(z.string().regex(/^(\d{8})?$/)).optional(),
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
-  }),
+  }).optional().default({ street: '', number: '', district: '' }),
   total_cents: z.number().int().min(0).optional(),
   items: z.array(z.object({
     name: z.string().min(1).max(200),
@@ -334,6 +356,7 @@ export function integrationRoutes(app: FastifyInstance): void {
       dropoff_city: z.string().max(120).nullable().optional(),
       dropoff_state: z.string().max(2).nullable().optional(),
       dropoff_reference: z.string().max(200).nullable().optional(),
+      dropoff_zip_code: z.string().transform(digits).pipe(z.string().regex(/^(\d{8})?$/)).nullable().optional(),
       dropoff_lat: z.number().min(-90).max(90).nullable().optional(),
       dropoff_lng: z.number().min(-180).max(180).nullable().optional(),
     }), req);
@@ -348,8 +371,9 @@ export function integrationRoutes(app: FastifyInstance): void {
          dropoff_city = case when $10::boolean then $11 else dropoff_city end,
          dropoff_state = case when $12::boolean then $13 else dropoff_state end,
          dropoff_reference = case when $14::boolean then $15 else dropoff_reference end,
-         dropoff_lat = case when $16::boolean then $17 else dropoff_lat end,
-         dropoff_lng = case when $18::boolean then $19 else dropoff_lng end,
+         dropoff_zip_code = case when $16::boolean then $17 else dropoff_zip_code end,
+         dropoff_lat = case when $18::boolean then $19 else dropoff_lat end,
+         dropoff_lng = case when $20::boolean then $21 else dropoff_lng end,
          updated_at = now()
        where id = $1 and merchant_id = $2 and status = 'waiting' returning *`,
       [id, req.user!.id, b.customer_name ?? null, b.customer_phone ?? null,
@@ -359,6 +383,7 @@ export function integrationRoutes(app: FastifyInstance): void {
        b.dropoff_city !== undefined, b.dropoff_city ?? null,
        b.dropoff_state !== undefined, b.dropoff_state?.toUpperCase() ?? null,
        b.dropoff_reference !== undefined, b.dropoff_reference ?? null,
+       b.dropoff_zip_code !== undefined, b.dropoff_zip_code || null,
        b.dropoff_lat !== undefined, b.dropoff_lat ?? null,
        b.dropoff_lng !== undefined, b.dropoff_lng ?? null]));
     if (!order) throw new ApiError(404, 'order_not_found', 'Pedido aguardando chamada não encontrado.');
@@ -389,9 +414,13 @@ export function integrationRoutes(app: FastifyInstance): void {
   app.post('/merchant/integration/orders/:id/discard', { preHandler: requireAuth('merchant') }, async (req) => {
     const id = uuidParam(req);
     await tx(req.user!.id, async (db) => {
-      await query(db,
+      // Escopo do dono no próprio update: pedido de outro lojista (ou já
+      // chamado/descartado) não existe para quem pediu — 404, sem vazar
+      // existência nem gerar auditoria de descarte que não aconteceu.
+      const discarded = await one(db,
         `update public.integrated_orders set status = 'discarded', updated_at = now()
-         where id = $1 and merchant_id = $2 and status = 'waiting'`, [id, req.user!.id]);
+         where id = $1 and merchant_id = $2 and status = 'waiting' returning id`, [id, req.user!.id]);
+      if (!discarded) throw new ApiError(404, 'order_not_found', 'Pedido aguardando chamada não encontrado.');
       await audit(db, req.user!.id, 'integration.order.discarded', id, {});
     });
     return { ok: true };
@@ -447,7 +476,12 @@ export function integrationRoutes(app: FastifyInstance): void {
   // ------------------------------------------ sistema do lojista (API)
   app.post('/integration/orders', async (req, reply) => {
     const merchantId = await merchantByApiKey(req);
-    const b = parseBody(OrderBody, req);
+    const parsed = parseBody(OrderBody, req);
+    const b = {
+      ...parsed,
+      customer: { name: '', phone: '', ...parsed.customer },
+      address: { street: '', number: '', district: '', ...parsed.address },
+    };
     if ((b.address.lat == null) !== (b.address.lng == null)) {
       throw new ApiError(400, 'invalid_coordinates', 'Informe lat e lng juntos, ou nenhum dos dois.');
     }
@@ -456,19 +490,21 @@ export function integrationRoutes(app: FastifyInstance): void {
         `insert into public.integrated_orders(
            merchant_id, external_order_id, source, customer_name, customer_phone,
            dropoff_address, dropoff_number, dropoff_complement, dropoff_district,
-           dropoff_city, dropoff_state, dropoff_reference, dropoff_lat, dropoff_lng,
-           total_cents, items, items_summary, invoice_number, invoice_key, category, notes, raw)
-         values ($1,$2,'api',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18,$19,$20,$21::jsonb)
+           dropoff_city, dropoff_state, dropoff_reference, dropoff_zip_code, dropoff_lat, dropoff_lng,
+           total_cents, items, items_summary, invoice_number, invoice_key, category, notes, raw, call_error)
+         values ($1,$2,'api',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,$20,$21,$22::jsonb,$23)
          on conflict (merchant_id, external_order_id) do nothing returning *`,
-        [merchantId, b.external_order_id, b.customer.name, b.customer.phone,
-         b.address.street, b.address.number, b.address.complement ?? null, b.address.district,
+        [merchantId, b.external_order_id, b.customer.name || null, b.customer.phone || null,
+         b.address.street || null, b.address.number || null, b.address.complement ?? null,
+         b.address.district || null,
          b.address.city ?? null, b.address.state?.toUpperCase() ?? null, b.address.reference ?? null,
+         b.address.zip_code || null,
          b.address.lat ?? null, b.address.lng ?? null, b.total_cents ?? null,
          JSON.stringify(b.items ?? []),
          b.items_summary ?? (b.items?.length
            ? b.items.map((i) => `${i.quantity}x ${i.name}`).join('; ').slice(0, 500) : null),
          b.invoice_number ?? null, b.invoice_key ?? null, b.category, b.notes ?? null,
-         JSON.stringify(b)]);
+         JSON.stringify(b), missingDeliveryInfo(b)]);
       const row = inserted ?? await one<OrderRow>(db,
         'select * from public.integrated_orders where merchant_id = $1 and external_order_id = $2',
         [merchantId, b.external_order_id]);

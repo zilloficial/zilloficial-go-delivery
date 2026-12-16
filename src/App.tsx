@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthProvider';
-import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole } from '@/components/layout';
+import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineBanner, RequireRole, RequireRoles } from '@/components/layout';
 import { UpdateToast } from '@/components/UpdateToast';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PushPromptOnce } from '@/components/PushPrompt';
@@ -42,6 +42,7 @@ const Notifications = lazyRetry(() => import('@/pages/shared/Notifications'));
 const Occurrences = lazyRetry(() => import('@/pages/shared/Occurrences'));
 const SupportChat = lazyRetry(() => import('@/pages/shared/SupportChat'));
 const Community = lazyRetry(() => import('@/pages/shared/Community'));
+const IntegrationDocs = lazyRetry(() => import('@/pages/shared/IntegrationDocs'));
 const AdminCommunity = lazyRetry(() => import('@/pages/admin/AdminCommunity'));
 const AdminLayout = lazyRetry(() => import('@/pages/admin/AdminLayout'));
 const AdminDashboard = lazyRetry(() => import('@/pages/admin/AdminDashboard'));
@@ -98,6 +99,10 @@ function AppRoutes() {
         <Route path="/cadastro/entregador" element={<CourierSignup />} />
         <Route path="/cadastro/concluido" element={<CheckEmail />} />
         <Route path="/termos" element={<Terms />} />
+        {/* Documentação da integração: privada, só lojista e Admin logados. */}
+        <Route element={<RequireRoles roles={['merchant', 'admin']} />}>
+          <Route path="/docs" element={<IntegrationDocs />} />
+        </Route>
         <Route path="/privacidade" element={<Privacy />} />
 
         <Route element={<RequireRole role="merchant" />}>

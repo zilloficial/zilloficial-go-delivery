@@ -1,5 +1,7 @@
 # ===== Ponte MySQL -> GO Delivery =====
-# Preenchido pelo instalar.bat. Nao compartilhe este arquivo (tem senha e chave).
+# Preenchido UMA VEZ pelo assistente (instalar.bat / ponte.py --configurar),
+# que detecta sozinho a tabela de pedidos/cupons. Atualizar a ponte nao
+# apaga este arquivo. Nao compartilhe (tem senha e chave).
 
 # MySQL do sistema de pedidos (PDV)
 MYSQL_HOST=localhost
@@ -34,6 +36,8 @@ COL_NUMERO=numero
 COL_BAIRRO=bairro
 COL_CIDADE=cidade
 COL_UF=uf
+COL_CEP=
+COL_CLIENTE_ID=
 COL_COMPLEMENTO=
 COL_REFERENCIA=
 # Se o endereco for uma coluna so, preencha aqui e apague COL_RUA:
@@ -41,7 +45,36 @@ COL_ENDERECO_COMPLETO=
 COL_VALOR_TOTAL=valor_total
 COL_NUMERO_NOTA=
 COL_CHAVE_NOTA=
+COL_ITENS_RESUMO=
 COL_OBSERVACAO=
 COL_STATUS=status
 # Valor(es) do status que significam pedido finalizado (separar por virgula):
 STATUS_FINALIZADO=finalizado
+
+# Cupom fiscal em tabela propria ligada ao pedido (o assistente detecta):
+CUPOM_TABELA=
+CUPOM_COL_PEDIDO=
+CUPOM_COL_NUMERO=
+CUPOM_COL_CHAVE=
+CUPOM_COL_ITENS=
+# Itens em tabela propria (resumo vai junto no pedido):
+ITENS_TABELA=
+ITENS_COL_PEDIDO=
+ITENS_COL_NOME=
+ITENS_COL_QTD=
+
+# Clientes em tabela propria (o assistente detecta; cada pedido puxa
+# nome/telefone/endereco de entrega do seu cliente pelo id):
+CLIENTE_TABELA=
+CLIENTE_COL_ID=
+CLIENTE_COL_NOME=
+CLIENTE_COL_TELEFONE=
+CLIENTE_COL_RUA=
+CLIENTE_COL_NUMERO=
+CLIENTE_COL_BAIRRO=
+CLIENTE_COL_CIDADE=
+CLIENTE_COL_UF=
+CLIENTE_COL_CEP=
+CLIENTE_COL_COMPLEMENTO=
+CLIENTE_COL_REFERENCIA=
+CLIENTE_COL_ENDERECO_COMPLETO=

@@ -108,3 +108,47 @@ test('webhook assinado, com retry e eventos de status', () => {
   assert.match(routes, /attempts >= 8|'failed'/);
   assert.match(migration, /unique \(integrated_order_id, event\)/);
 });
+
+test('privacidade: lojista só vê os pedidos dele, sem chave pública', () => {
+  // Toda rota do lojista logado exige papel merchant e escopa pelo dono
+  // da sessão (req.user.id) — nunca por id vindo do corpo/query.
+  const merchantRoutes = routes.match(/app\.(get|post|patch|delete)\('\/merchant\/integration[^']*'/g) ?? [];
+  assert.ok(merchantRoutes.length >= 8);
+  assert.equal((routes.match(/requireAuth\('merchant'\)/g) ?? []).length, merchantRoutes.length);
+  // Listar, editar, chamar, descartar e importar: sempre merchant_id = dono.
+  assert.match(routes, /where o\.merchant_id = \$1/);
+  assert.match(routes, /where id = \$1 and merchant_id = \$2 and status = 'waiting' returning \*/);
+  assert.match(routes, /where id = \$1 and merchant_id = \$2 for update/);
+  // Descartar pedido de outro: 404 sem vazar existência nem auditar.
+  assert.match(routes, /status = 'waiting' returning id/);
+  assert.match(routes, /if \(!discarded\) throw new ApiError\(404, 'order_not_found'/);
+  // Chave/webhook: só a linha do próprio lojista; GET não devolve segredo.
+  assert.match(routes, /from public\.merchant_integrations where merchant_id = \$1/);
+  assert.doesNotMatch(routes, /select[^;]*webhook_secret[^;]*from public\.merchant_integrations where merchant_id/);
+  // API do sistema: sem chave (ou revogada) recusa; consulta escopada
+  // pelo lojista dono da chave, mesmo adivinhando o external_order_id.
+  assert.match(routes, /if \(!key\) throw new ApiError\(401, 'invalid_api_key', 'Chave de integração ausente\.'\)/);
+  assert.match(routes, /where o\.merchant_id = \$1 and o\.external_order_id = \$2/);
+  // Nenhuma rota de integração sem autenticação além das duas da API
+  // (que autenticam pela chave privada dentro do handler).
+  const apiRoutes = routes.match(/app\.(get|post)\('\/integration\/orders[^']*'/g) ?? [];
+  assert.equal(apiRoutes.length, 2);
+  assert.equal((routes.match(/await merchantByApiKey\(req\)/g) ?? []).length, 2);
+});
+
+test('todo pedido puxa entrega do cliente: CEP guardado e balcão aguardando com motivo', () => {
+  const cep = readFileSync(new URL('../migrations/0039_cep_entrega.sql', import.meta.url), 'utf8');
+  assert.match(cep, /integrated_orders add column if not exists dropoff_zip_code/);
+  assert.match(cep, /deliveries add column if not exists dropoff_zip_code/);
+  // CEP entra validado (8 dígitos) e vai para o pedido e para a entrega.
+  assert.match(routes, /zip_code: z\.string\(\)\.transform\(digits\)/);
+  assert.match(routes, /dropoff_zip_code, dropoff_lat, dropoff_lng/);
+  assert.match(routes, /order\.dropoff_zip_code, dropoff\.lat/);
+  // Sem endereço/telefone (retirada no balcão): aceita, fica aguardando
+  // com motivo claro, sem inventar endereço; chamar exige dados completos.
+  assert.match(routes, /function missingDeliveryInfo/);
+  assert.match(routes, /retirada no balcão/);
+  assert.match(routes, /street: z\.string\(\)\.trim\(\)\.max\(300\)\.optional\(\)\.default\(''\)/);
+  assert.match(routes, /b\.address\.street \|\| null/);
+  assert.match(routes, /incomplete_order/);
+});

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bike, Copy, Database, Download, FileText, KeyRound, PlugZap, Trash2 } from 'lucide-react';
+import { Bike, BookOpen, Copy, Database, Download, FileText, KeyRound, PlugZap, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BottomNav, merchantNav, Page, PageHeader } from '@/components/layout';
 import { Alert, Badge, Button, Card, Field, Input, Skeleton, Textarea } from '@/components/ui';
@@ -17,6 +17,7 @@ interface Order {
   customer_name: string | null; customer_phone: string | null;
   dropoff_address: string | null; dropoff_number: string | null;
   dropoff_district: string | null; dropoff_city: string | null; dropoff_state: string | null;
+  dropoff_zip_code: string | null; dropoff_complement: string | null; dropoff_reference: string | null;
   dropoff_lat: number | null; dropoff_lng: number | null;
   total_cents: number | null; items_summary: string | null;
   invoice_number: string | null; delivery_id: string | null;
@@ -45,7 +46,7 @@ export default function MerchantIntegration() {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [invoiceText, setInvoiceText] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
-  const [edit, setEdit] = useState({ customer_name: '', customer_phone: '', dropoff_address: '', dropoff_number: '', dropoff_district: '', dropoff_city: '' });
+  const [edit, setEdit] = useState({ customer_name: '', customer_phone: '', dropoff_address: '', dropoff_number: '', dropoff_district: '', dropoff_city: '', dropoff_zip_code: '' });
   const geocode = useGeocoder();
 
   const load = useCallback(async () => {
@@ -73,7 +74,7 @@ export default function MerchantIntegration() {
       let coords: { lat: number; lng: number } | undefined;
       if (o.dropoff_lat == null || o.dropoff_lng == null) {
         const found = await geocode(
-          `${o.dropoff_address ?? ''}, ${o.dropoff_number ?? ''} - ${o.dropoff_district ?? ''}, ${o.dropoff_city ?? ''} - ${o.dropoff_state ?? ''}`);
+          `${o.dropoff_address ?? ''}, ${o.dropoff_number ?? ''} - ${o.dropoff_district ?? ''}, ${o.dropoff_city ?? ''} - ${o.dropoff_state ?? ''}${o.dropoff_zip_code ? `, CEP ${o.dropoff_zip_code}` : ''}`);
         if (!found) {
           setMsg({ tone: 'red', text: 'Não achei esse endereço no mapa. Confira o endereço do pedido e tente de novo.' });
           return;
@@ -109,6 +110,7 @@ export default function MerchantIntegration() {
         dropoff_number: edit.dropoff_number || undefined,
         dropoff_district: edit.dropoff_district || undefined,
         dropoff_city: edit.dropoff_city || undefined,
+        dropoff_zip_code: edit.dropoff_zip_code || undefined,
         dropoff_lat: null, dropoff_lng: null,
       });
       setEditId(null);
@@ -169,6 +171,10 @@ export default function MerchantIntegration() {
       <PageHeader title="Integração de pedidos"
         subtitle="Pedido finalizado no seu sistema chega pronto — você só chama o entregador" />
       <Page wide>
+        <Link to="/docs" className="mb-4 flex min-h-[44px] items-center gap-2 rounded-2xl bg-orange-50 px-4 py-3 text-sm font-semibold text-brand-orange">
+          <BookOpen className="h-5 w-5 shrink-0" />
+          Documentação da integração — página privada para você e o programador do seu sistema
+        </Link>
         {msg && <div className="mb-4"><Alert tone={msg.tone === 'green' ? 'green' : 'red'}>{msg.text}</Alert></div>}
 
         <h2 className="font-display text-lg font-extrabold">Aguardando chamada ({waiting.length})</h2>
@@ -193,8 +199,8 @@ export default function MerchantIntegration() {
                 </p>
                 <p className="text-sm text-brand-muted">
                   {o.dropoff_address
-                    ? `${o.dropoff_address}, ${o.dropoff_number ?? 'S/N'} - ${o.dropoff_district ?? ''}${o.dropoff_city ? `, ${o.dropoff_city}` : ''}`
-                    : 'Endereço não informado — complete para chamar.'}
+                    ? `${o.dropoff_address}, ${o.dropoff_number ?? 'S/N'}${o.dropoff_complement ? ` - ${o.dropoff_complement}` : ''} - ${o.dropoff_district ?? ''}${o.dropoff_city ? `, ${o.dropoff_city}` : ''}${o.dropoff_state ? `/${o.dropoff_state}` : ''}${o.dropoff_zip_code ? ` · CEP ${o.dropoff_zip_code}` : ''}`
+                    : 'Sem endereço de entrega (retirada no balcão?) — complete para chamar ou descarte.'}
                 </p>
                 {o.items_summary && <p className="mt-1 text-xs text-brand-muted">{o.items_summary}</p>}
                 {o.call_error && <p className="mt-1 text-xs font-semibold text-red-600">{o.call_error}</p>}
@@ -207,6 +213,7 @@ export default function MerchantIntegration() {
                     <Field label="Número"><Input value={edit.dropoff_number} onChange={(e) => setEdit({ ...edit, dropoff_number: e.target.value })} /></Field>
                     <Field label="Bairro"><Input value={edit.dropoff_district} onChange={(e) => setEdit({ ...edit, dropoff_district: e.target.value })} /></Field>
                     <Field label="Cidade"><Input value={edit.dropoff_city} onChange={(e) => setEdit({ ...edit, dropoff_city: e.target.value })} /></Field>
+                    <Field label="CEP"><Input value={edit.dropoff_zip_code} onChange={(e) => setEdit({ ...edit, dropoff_zip_code: e.target.value })} inputMode="numeric" /></Field>
                     <div className="flex gap-2 sm:col-span-2">
                       <Button loading={busy === o.id} onClick={() => void saveEdit(o)}>Salvar</Button>
                       <Button variant="outline" onClick={() => setEditId(null)}>Cancelar</Button>
@@ -222,6 +229,7 @@ export default function MerchantIntegration() {
                         customer_name: o.customer_name ?? '', customer_phone: o.customer_phone ?? '',
                         dropoff_address: o.dropoff_address ?? '', dropoff_number: o.dropoff_number ?? '',
                         dropoff_district: o.dropoff_district ?? '', dropoff_city: o.dropoff_city ?? '',
+                        dropoff_zip_code: o.dropoff_zip_code ?? '',
                       });
                       setEditId(o.id);
                     }}>Completar dados</Button>
@@ -274,18 +282,20 @@ export default function MerchantIntegration() {
           <div className="flex items-start gap-3">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-orange-50 text-brand-orange"><Database className="h-5 w-5" /></span>
             <div className="flex-1">
-              <p className="font-semibold">Baixe e instale no computador da loja</p>
+              <p className="font-semibold">Configure uma vez só, no computador da loja</p>
               <p className="text-sm text-brand-muted">
-                A ponte lê os pedidos finalizados do banco MySQL do seu sistema e manda para o GO
-                já preenchidos — você só chama o entregador. Ela só lê o banco, não altera nada
-                no seu sistema, e roda sozinha depois de instalada.
+                A ponte pega os dados do <strong className="text-brand-black">cupom fiscal</strong> que
+                seu sistema emite — cliente, telefone, endereço de entrega, valor, número do cupom e
+                itens — e manda para o GO já preenchidos: você só chama o entregador. Ela só lê o
+                banco, não altera nada no seu sistema, e depois de configurada roda sozinha, sem
+                precisar configurar de novo a cada pedido ou atualização.
               </p>
             </div>
           </div>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-brand-muted">
             <li>Baixe o instalador e descompacte a pasta.</li>
-            <li>Clique em <strong className="text-brand-black">instalar</strong> e responda os dados do banco do seu sistema.</li>
-            <li>Quando pedir a chave do GO, cole a <strong className="text-brand-black">chave de integração gerada aqui nesta tela</strong> (logo abaixo).</li>
+            <li>Clique em <strong className="text-brand-black">instalar</strong> e responda só os dados do banco e a <strong className="text-brand-black">chave gerada aqui nesta tela</strong> (logo abaixo).</li>
+            <li>Ele encontra sozinho a tabela de pedidos/cupons e mostra um <strong className="text-brand-black">cupom de exemplo</strong> — você só confirma com um “sim”. Pronto: configura uma vez só.</li>
           </ol>
           <Button onClick={() => {
             baixarInstaladorPonte();
@@ -353,8 +363,9 @@ export default function MerchantIntegration() {
           </Field>
           <p className="text-xs text-brand-muted">
             Avisamos seu sistema a cada mudança (aceita, coletada, entregue, devolvida, cancelada),
-            com assinatura para ele confiar no aviso. Documentação para o programador do seu sistema:
-            arquivo <strong>docs/INTEGRACAO-PEDIDOS.md</strong> do projeto GO Delivery.
+            com assinatura para ele confiar no aviso. Documentação para o programador do seu sistema:{' '}
+            <Link className="font-semibold text-brand-orange" to="/docs">página privada /docs</Link>{' '}
+            (só abre logado como lojista ou Admin).
           </p>
         </Card>
       </Page>

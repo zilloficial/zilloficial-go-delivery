@@ -1,7 +1,9 @@
 # Integração com sistemas de pedidos — GO Delivery
 
 Base genérica: qualquer PDV/sistema de pedidos integra com a chave do
-lojista. O lojista gera a chave em **Perfil › Integração de pedidos**
+lojista. Esta documentação também vive dentro do app, na página privada
+**/docs** (só lojista e Admin logados). Não existe chave pública: só a
+chave privada de cada loja, e cada lojista só enxerga os pedidos dele. O lojista gera a chave em **Perfil › Integração de pedidos**
 (mostrada uma vez; guardada no servidor só com hash) e cola no sistema
 dele. Ao finalizar o pedido, o sistema envia os dados e a entrega fica
 pré-preenchida no GO aguardando o lojista tocar **Chamar entregador** —
@@ -11,7 +13,8 @@ ou a chamada é automática, se o lojista ativar essa opção.
 
 ```
 POST https://godelivery-api.shardweb.app/integration/orders
-x-go-api-key: go_live_...        (ou Authorization: Bearer go_live_...)
+x-go-api-key: go_live_EXEMPLO_FICTICIO_NAO_E_CHAVE_REAL
+# (ou Authorization: Bearer <sua chave>) — exemplo fictício, use a chave da sua loja
 Content-Type: application/json
 ```
 
@@ -22,7 +25,7 @@ Content-Type: application/json
   "address": {
     "street": "Av. Porto Alegre", "number": "1546",
     "district": "Centro", "city": "Sorriso", "state": "MT",
-    "complement": "Casa 2", "reference": "Portão azul",
+    "complement": "Casa 2", "reference": "Portão azul", "zip_code": "78890000",
     "lat": -12.5453, "lng": -55.7213
   },
   "total_cents": 5990,
@@ -36,6 +39,12 @@ Content-Type: application/json
 
 - `external_order_id` é a idempotência: reenviar o mesmo número devolve
   o pedido existente (`duplicate: true`), nunca duplica.
+- Envie as informações de entrega de **todos os clientes, em todo
+  pedido**: nome, telefone e endereço completo (rua, número,
+  complemento, bairro, cidade, UF e `zip_code`/CEP).
+- Pedido sem endereço (retirada no balcão) também pode ser enviado:
+  fica aguardando na tela do lojista com o motivo, sem inventar
+  endereço; a chamada exige os dados completos.
 - `lat`/`lng` são opcionais, mas sem eles a chamada automática não
   acontece — o lojista confirma o ponto no mapa ao chamar.
 - Resposta `201` (ou `200` se duplicado): `{ id, external_order_id,
