@@ -98,6 +98,7 @@ export function DynamicsZones() {
   const draft: MapZone | null = drawing && shapeOk ? {
     id: 'draft', name: form.name || 'Nova zona', kind, color: form.color,
     center_lat: center?.lat, center_lng: center?.lng, radius_m: radius, polygon: points,
+    multiplier_bps: Math.round((num(form.multiplier || '1') || 1) * 10000),
   } : null;
   const markers: MapMarker[] = [
     ...(kind === 'polygon' ? points.map((p, i) => ({ id: `pt-${i}`, kind: 'dest' as const, position: p, label: String(i + 1) })) : []),

@@ -28,6 +28,8 @@ export interface MapZone {
   id: string; name?: string; kind: 'circle' | 'polygon';
   center_lat?: number | null; center_lng?: number | null; radius_m?: number | null;
   polygon?: { lat: number; lng: number }[]; color?: string;
+  /** Multiplicador do frete em bps (10000 = 1×); vira o rótulo "1,20x Coletas". */
+  multiplier_bps?: number | null;
 }
 export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string; title?: string; /** Rumo do GPS em graus (0 = norte), quando conhecido. */ heading?: number | null }
 export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
@@ -158,8 +160,66 @@ function zoneRing(z: MapZone): [number, number][] | null {
   }
   return ring;
 }
+/** Área aproximada (m²) — desenha a maior primeiro, a menor fica legível por cima. */
+function zoneAreaM2(z: MapZone): number {
+  if (z.kind === 'circle' && z.radius_m) return Math.PI * z.radius_m * z.radius_m;
+  const poly = z.polygon ?? [];
+  if (poly.length < 3) return 0;
+  const lat0 = poly[0]!.lat * Math.PI / 180;
+  const pts = poly.map((p) => ({ x: p.lng * 111320 * Math.cos(lat0), y: p.lat * 110540 }));
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    a += (pts[j]!.x + pts[i]!.x) * (pts[j]!.y - pts[i]!.y);
+  }
+  return Math.abs(a / 2);
+}
+function zoneLabelPoint(z: MapZone): [number, number] | null {
+  if (z.kind === 'circle') {
+    return z.center_lat != null && z.center_lng != null ? [z.center_lng, z.center_lat] : null;
+  }
+  const poly = z.polygon ?? [];
+  if (poly.length < 3) return null;
+  const lat = poly.reduce((s, p) => s + p.lat, 0) / poly.length;
+  const lng = poly.reduce((s, p) => s + p.lng, 0) / poly.length;
+  return [lng, lat];
+}
+/** Rótulos HTML das zonas por mapa (o basemap raster não tem glyphs p/ symbol). */
+const zoneLabels = new WeakMap<maplibregl.Map, maplibregl.Marker[]>();
+function drawZoneLabels(map: maplibregl.Map, zones: MapZone[]) {
+  for (const m of zoneLabels.get(map) ?? []) m.remove();
+  const markers: maplibregl.Marker[] = [];
+  const placed: [number, number][] = [];
+  // Menor primeiro: ela fica no centro; a maior concêntrica é deslocada.
+  for (const z of [...zones].sort((a, b) => zoneAreaM2(a) - zoneAreaM2(b))) {
+    if (z.multiplier_bps == null) continue;
+    let at = zoneLabelPoint(z);
+    if (!at) continue;
+    // Zonas concêntricas (ex.: Centro dentro do Anel): o rótulo da maior
+    // sobe em direção à borda para não ficar atrás do rótulo da menor.
+    if (placed.some(([lng, lat]) => Math.abs(lng - at![0]) < 1e-6 && Math.abs(lat - at![1]) < 1e-6)) {
+      const liftM = z.kind === 'circle' && z.radius_m ? z.radius_m * 0.55 : 800;
+      at = [at[0], at[1] + liftM / 110540];
+    }
+    placed.push(zoneLabelPoint(z)!);
+    const el = document.createElement('div');
+    el.className = 'go-zone-label';
+    el.style.cssText = 'pointer-events:none;text-align:center;color:#1c1917;'
+      + 'font-family:inherit;line-height:1.1;'
+      + 'text-shadow:0 0 4px rgba(255,255,255,.9),0 0 4px rgba(255,255,255,.9),0 1px 2px rgba(255,255,255,.8)';
+    const mult = document.createElement('div');
+    mult.textContent = `${(z.multiplier_bps / 10000).toFixed(2).replace('.', ',')}x`;
+    mult.style.cssText = 'font-size:20px;font-weight:800;letter-spacing:-0.02em';
+    const sub = document.createElement('div');
+    sub.textContent = 'Coletas';
+    sub.style.cssText = 'font-size:12px;font-weight:700';
+    el.append(mult, sub);
+    markers.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat(at).addTo(map));
+  }
+  zoneLabels.set(map, markers);
+}
 function drawZones(map: maplibregl.Map, zones: MapZone[]) {
-  const features = zones.flatMap((z) => {
+  const sorted = [...zones].sort((a, b) => zoneAreaM2(b) - zoneAreaM2(a));
+  const features = sorted.flatMap((z) => {
     const ring = zoneRing(z);
     return ring ? [{ type: 'Feature' as const,
       geometry: { type: 'Polygon' as const, coordinates: [ring] },
@@ -167,13 +227,14 @@ function drawZones(map: maplibregl.Map, zones: MapZone[]) {
   });
   const data = { type: 'FeatureCollection' as const, features };
   const src = map.getSource(ZONES_SRC) as maplibregl.GeoJSONSource | undefined;
-  if (src) { src.setData(data as never); return; }
+  if (src) { src.setData(data as never); drawZoneLabels(map, sorted); return; }
   map.addSource(ZONES_SRC, { type: 'geojson', data: data as never });
   map.addLayer({ id: `${ZONES_SRC}-fill`, type: 'fill', source: ZONES_SRC,
-    paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.16 } });
+    paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.34 } });
   map.addLayer({ id: ZONES_SRC, type: 'line', source: ZONES_SRC,
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-dasharray': [2, 1] } });
+    paint: { 'line-color': ['get', 'color'], 'line-width': 2 } });
+  drawZoneLabels(map, sorted);
 }
 
 export function MapView({
