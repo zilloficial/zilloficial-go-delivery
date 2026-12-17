@@ -519,17 +519,19 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="px-5 py-20">
-        <div className="relative mx-auto flex max-w-6xl xl:max-w-7xl items-center justify-between gap-8 overflow-hidden rounded-4xl bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left lg:px-16">
-          <div className="hidden shrink-0 md:block"><Mascot art="acenando" className="h-64" /></div>
-          <div className="mx-auto md:mx-0">
-          <h2 className="text-3xl font-extrabold md:text-4xl">Vamos mais longe juntos.</h2>
-          <p className="mx-auto mt-3 max-w-xl text-white/90 md:mx-0">Entregas rápidas para quem vende e oportunidades para quem entrega.</p>
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row md:justify-start">
-            <Link to="/cadastro/lojista"><Button size="lg" variant="dark" block>Sou lojista</Button></Link>
-            <Link to="/cadastro/entregador"><Button size="lg" variant="outlineDark" block>Sou entregador</Button></Link>
-          </div>
+      {/* CTA — grupo mascote+texto centrado no container (sem vão no meio
+          no desktop); no mobile o mascote aparece compacto, sobre o chão,
+          e os botões empilham em largura confortável. */}
+      <section className="px-5 py-12 sm:py-16 md:py-20">
+        <div className="relative mx-auto flex max-w-6xl flex-col items-center justify-center gap-5 overflow-hidden rounded-4xl bg-go-gradient px-6 py-8 text-center text-white sm:gap-8 sm:px-10 sm:py-12 md:flex-row md:gap-10 md:px-12 md:text-left lg:gap-16 lg:px-16 xl:max-w-7xl">
+          <Mascot art="acenando" className="h-32 shrink-0 sm:h-44 md:h-56 lg:h-72" />
+          <div className="w-full min-w-0 max-w-2xl md:flex-1">
+            <h2 className="text-balance text-[26px] font-extrabold leading-tight sm:text-4xl lg:text-5xl">Vamos mais longe juntos.</h2>
+            <p className="mx-auto mt-3 max-w-xl text-white/90 md:mx-0 lg:text-lg">Entregas rápidas para quem vende e oportunidades para quem entrega.</p>
+            <div className="mx-auto mt-6 flex w-full max-w-sm flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center md:mx-0 md:justify-start lg:mt-8">
+              <Link to="/cadastro/lojista" className="w-full sm:w-auto"><Button size="lg" variant="dark" block className="sm:min-w-44">Sou lojista</Button></Link>
+              <Link to="/cadastro/entregador" className="w-full sm:w-auto"><Button size="lg" variant="outlineDark" block className="sm:min-w-44">Sou entregador</Button></Link>
+            </div>
           </div>
         </div>
       </section>
