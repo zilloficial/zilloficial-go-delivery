@@ -1,7 +1,7 @@
 /** Metadados de SEO por rota (SPA): título, descrição, canonical e robots.
  * Rotas públicas são indexáveis; login, áreas privadas e admin são noindex. */
 
-export const SITE_URL = 'https://godelivery.shardweb.app';
+export const SITE_URL = 'https://www.goleva.com.br';
 
 interface RouteMeta {
   title: string;

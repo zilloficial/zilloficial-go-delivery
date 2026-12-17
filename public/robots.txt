@@ -9,4 +9,4 @@ Disallow: /nova-senha
 Disallow: /cadastro/concluido
 Disallow: /app
 
-Sitemap: https://godelivery.shardweb.app/sitemap.xml
+Sitemap: https://www.goleva.com.br/sitemap.xml

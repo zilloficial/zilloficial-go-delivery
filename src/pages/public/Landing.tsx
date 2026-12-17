@@ -3,9 +3,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  ArrowRight, BadgeCheck, Bike, ChevronDown, Clock, CreditCard, MapPinned, Radar, Route, ShieldCheck, Smartphone, Store, Wallet, Zap,
+  ArrowRight, BadgeCheck, Bike, ChevronDown, Clock, CreditCard, Mail, MapPinned, Radar, Route, ShieldCheck, Smartphone, Store, Wallet, Zap,
 } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
+import printLojista from '@/assets/print-lojista-resumo.svg';
+import printMotoboy from '@/assets/print-motoboy-chamada.svg';
 import { Button } from '@/components/ui';
 import { apiGet, isConfigured } from '@/lib/api';
 import { brl } from '@/lib/format';
@@ -93,14 +95,14 @@ export default function Landing() {
     ? ` Experimente ${courierSub.trial_days} dias grátis!` : '';
   const faqs: [string, string][] = [
     ['Quanto custa chamar um motoboy?', `O valor é calculado pela rota real das ruas: ${brl(tariff.base_fare_cents)} até ${kmLabel(tariff.included_distance_m / 1000)} km, +${brl(tariff.tier1_per_km_cents)} por km iniciado até ${kmLabel(tariff.tier1_km)} km e +${brl(tariff.tier2_per_km_cents)} por km iniciado acima disso. Você vê o preço exato antes de confirmar a chamada, sem mensalidade para o lojista.`],
-    ['Como pago a entrega?', `Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.${courierSub.recharge_fee ? ' Na recarga de créditos a taxa de serviço já está inclusa no valor pago, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
+    ['Como pago a entrega?', `Com créditos do app: o saldo fica na sua loja e cada corrida debita o valor da rota. Você recarrega os créditos com Pix ou cartão.${courierSub.recharge_fee ? ' Na recarga de créditos a taxa de serviço já está inclusa no valor pago, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
     ['Como funciona a recarga de créditos?', (() => {
       const p = packages.find((x) => /recomendado|popular/i.test(x.badge ?? '')) ?? packages[0];
       return p
         ? `Você escolhe um pacote ou um valor personalizado (a partir de ${brl(customMin)}). A taxa já está embutida: por exemplo, pagando ${brl(p.amount_cents)}${courierSub.recharge_fee && p.fee_cents > 0 ? ` (taxa inclusa de ${pctFromBps(p.fee_bps)})` : ''}, entram ${brl(p.credits_cents)} de saldo na carteira — até ${ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas na tarifa mínima. Nada é cobrado além do valor do pacote, e o saldo que sobra fica para as próximas entregas.`
         : 'Você recarrega créditos e cada corrida debita o valor da rota, com a taxa já inclusa no valor pago.';
     })()],
-    ['O lojista paga mensalidade?', 'Não. A loja não tem mensalidade nem fidelidade: paga só pelas entregas, com Pix, cartão ou créditos recarregados na carteira.'],
+    ['O lojista paga mensalidade?', 'Não. A loja não tem mensalidade nem fidelidade: paga só pelas entregas, com créditos do app recarregados na carteira via Pix ou cartão.'],
     ['Sou entregador. Como funciona a assinatura?', `O cadastro é gratuito. Para receber chamados, a assinatura é de ${monthly} por mês, com entregas ilimitadas e 100% do frete para você, sem comissão por corrida.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Após a aprovação, você começa com ${courierSub.trial_days} ${courierSub.trial_days === 1 ? 'dia' : 'dias'} grátis.` : ''}`],
     ['Posso mandar várias entregas na mesma rota?', 'Sim. Monte a rota com paradas 01, 02, 03 na ordem que o motoboy deve seguir, desenhando no mapa ou pelos endereços. O preço considera o trajeto completo.'],
     ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
@@ -217,28 +219,27 @@ export default function Landing() {
             <p className="mt-4 text-brand-muted">Restaurantes, farmácias, lojas, escritórios: qualquer estabelecimento pode chamar um motoboy quando precisar e pagar só pelo que usar.</p>
             <ul className="mt-6 space-y-3 text-sm">
               {['Endereço da loja salvo como ponto de coleta', 'Várias entregas acontecendo ao mesmo tempo', courierSub.recharge_fee
-                ? 'Pagamento por Pix, cartão ou créditos — recarga com taxa de serviço já inclusa no valor, menor quanto maior a recarga'
-                : 'Pagamento por Pix, cartão ou créditos do app', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
+                ? 'Corrida paga com créditos do app — recarga via Pix ou cartão, com taxa de serviço já inclusa no valor, menor quanto maior a recarga'
+                : 'Corrida paga com créditos do app, recarregados via Pix ou cartão', 'Relatórios em PDF e CSV de tudo que foi gasto'].map((t) => (
                 <li key={t} className="flex items-center gap-2.5"><BadgeCheck className="h-5 w-5 text-brand-orange" />{t}</li>
               ))}
             </ul>
             <Link to="/cadastro/lojista"><Button size="lg" className="mt-8">Cadastrar minha loja <ArrowRight className="h-5 w-5" /></Button></Link>
           </motion.div>
-          <motion.div {...fade} className="card mx-auto w-full max-w-md p-6 lg:max-w-lg lg:p-8">
-            <div className="flex items-center justify-between">
-              <div><p className="text-xs text-brand-muted">Sua entrega</p><p className="font-bold">A caminho do destino</p></div>
-              <span className="rounded-full bg-brand-orangeSoft px-2.5 py-1 text-xs font-bold text-brand-orange">Ao vivo</span>
-            </div>
-            <div className="mt-5 space-y-4">
-              {['Solicitação criada', 'Entregador encontrado', 'Pedido coletado', 'A caminho do destino'].map((s, i) => (
-                <div key={s} className="flex items-center gap-3">
-                  <span className={`h-3 w-3 rounded-full ${i < 3 ? 'bg-brand-orange' : 'animate-pulse bg-brand-yellow'}`} />
-                  <span className="text-sm">{s}</span>
-                </div>
-              ))}
-            </div>
-            <p className="mt-5 text-caption text-brand-muted">Ilustração da tela de acompanhamento.</p>
-          </motion.div>
+          <motion.figure {...fade} className="mx-auto w-full max-w-md lg:max-w-lg">
+            <img
+              src={printLojista}
+              alt="Tela real do lojista no GO Delivery: resumo da chamada com a rota no mapa, valor de R$ 8,00 e pagamento com créditos do app (dados de exemplo)"
+              width={754}
+              height={740}
+              loading="lazy"
+              decoding="async"
+              className="h-auto w-full rounded-3xl border border-black/10 bg-white shadow-soft"
+            />
+            <figcaption className="mt-3 text-center text-sm text-brand-muted">
+              Tela real do lojista: você vê a rota e o preço antes de confirmar. Dados de exemplo.
+            </figcaption>
+          </motion.figure>
         </div>
       </section>
 
@@ -309,10 +310,24 @@ export default function Landing() {
             <StepItem n={2} title="Aguarde a verificação" text="Cadastro gratuito. Após a aprovação, com a assinatura ativa (ou no período grátis), você já pode ficar online e receber chamados." />
             <StepItem n={3} title="Aceite entregas perto de você" text="Valor integral do frete, distância e rota aparecem antes do aceite — sem comissão por corrida." />
             <StepItem n={4} title="Ganho no saldo na hora" text="Finalizou, o valor já aparece no seu saldo, com extrato detalhado de cada entrega." />
-            <motion.div {...fade} className="relative mt-4 hidden flex-1 items-end justify-center md:flex">
-              <div aria-hidden className="pointer-events-none absolute bottom-6 h-56 w-56 rounded-full bg-brand-orange/25 blur-3xl" />
-              <Mascot art="corrida" className="relative h-72 lg:h-80" />
-            </motion.div>
+            <motion.figure {...fade} className="relative mt-4">
+              <div aria-hidden className="pointer-events-none absolute bottom-10 left-1/2 h-56 w-56 -translate-x-1/2 rounded-full bg-brand-orange/25 blur-3xl" />
+              <div className="relative flex items-end justify-center gap-4 lg:gap-6">
+                <img
+                  src={printMotoboy}
+                  alt="Tela real do motoboy no GO Delivery: nova entrega de R$ 11,00 em 5,0 km, com loja, destino e botões Recusar e Aceitar (dados de exemplo)"
+                  width={344}
+                  height={706}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-auto w-52 shrink-0 rounded-3xl border border-white/15 bg-white shadow-soft sm:w-60 lg:w-64"
+                />
+                <Mascot art="corrida" className="hidden h-56 shrink-0 lg:block xl:h-64" />
+              </div>
+              <figcaption className="relative mt-3 text-center text-sm text-white/60">
+                Tela real do motoboy: valor e destino antes de aceitar. Dados de exemplo.
+              </figcaption>
+            </motion.figure>
           </div>
         </div>
       </section>
@@ -324,7 +339,7 @@ export default function Landing() {
           <motion.div {...fade} className="max-w-2xl text-center sm:text-left">
             <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Preço justo e transparente</p>
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você paga pela distância real percorrida</h2>
-            <p className="mt-3 text-brand-muted">O valor é calculado no servidor pela rota nas ruas, nunca em linha reta. Pague com Pix, cartão ou créditos do app.</p>
+            <p className="mt-3 text-brand-muted">O valor é calculado no servidor pela rota nas ruas, nunca em linha reta. O pagamento da corrida é com créditos do app, recarregados via Pix ou cartão.</p>
           </motion.div>
         </div>
         <div className="mx-auto mt-12 grid max-w-4xl gap-5 sm:grid-cols-3 xl:max-w-5xl">
@@ -459,9 +474,9 @@ export default function Landing() {
           </motion.div>
           <Feature icon={<Clock className="h-6 w-6" />} title="Rápido" text="Busca por proximidade com raio progressivo: a chamada só toca para quem está disponível." />
           <Feature icon={<ShieldCheck className="h-6 w-6" />} title="Seguro" text="Foto do rosto legível, documentos verificados e dados protegidos." />
-          <Feature icon={<CreditCard className="h-6 w-6" />} title="Pix, cartão ou créditos" text={courierSub.recharge_fee
-            ? 'Pague do jeito que preferir. Nos créditos, a taxa de recarga já vem inclusa no valor e é menor nas recargas maiores.'
-            : 'Pague do jeito que preferir, inclusive com saldo de créditos do app.'} />
+          <Feature icon={<CreditCard className="h-6 w-6" />} title="Créditos do app" text={courierSub.recharge_fee
+            ? 'Cada corrida debita o saldo da loja. A recarga é via Pix ou cartão, com a taxa já inclusa no valor e menor nas recargas maiores.'
+            : 'Cada corrida debita o saldo de créditos da loja, recarregado via Pix ou cartão.'} />
           <Feature icon={<Wallet className="h-6 w-6" />} title="Lojista sem mensalidade" text="Pague apenas pelas entregas feitas, pelo preço da rota real." />
           <motion.div {...fade} className="card flex h-full min-h-[13rem] flex-col items-center gap-4 p-6 text-center sm:flex-row sm:gap-6 sm:p-8 sm:text-left md:col-span-2">
             <Mascot art="estrela" className="h-36 shrink-0 sm:h-44" />
@@ -542,6 +557,9 @@ export default function Landing() {
           <div>
             <Logo size={30} />
             <p className="mt-3 max-w-xs text-sm text-brand-muted">Você vende. A gente entrega. Motoboys sob demanda para o seu negócio, com preço pela rota real.</p>
+            <a href="mailto:contato@goleva.com.br" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-brand-black hover:text-brand-orange">
+              <Mail className="h-4 w-4 text-brand-orange" /> contato@goleva.com.br
+            </a>
           </div>
           <nav aria-label="Produto">
             <h3 className="text-sm font-bold uppercase tracking-wider">Produto</h3>

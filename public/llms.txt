@@ -4,24 +4,24 @@
 
 ## O que é
 
-Plataforma de entregas sob demanda: o lojista chama um motoboy pelo aplicativo, vê o valor calculado pela rota real das ruas antes de confirmar e acompanha a entrega ao vivo no mapa. Sem mensalidade: paga-se apenas pelas entregas feitas, com Pix, cartão ou créditos do app.
+Plataforma de entregas sob demanda: o lojista chama um motoboy pelo aplicativo, vê o valor calculado pela rota real das ruas antes de confirmar e acompanha a entrega ao vivo no mapa. Sem mensalidade: paga-se apenas pelas entregas feitas, com créditos do app recarregados via Pix ou cartão.
 
 ## Para lojistas
 
 - Chamada de motoboy com preço pela rota real, incluindo rotas com várias paradas (01, 02, 03).
 - Mapa com entregadores disponíveis, ocupados e offline em tempo real.
 - Acompanhamento ao vivo de cada entrega e histórico com relatórios.
-- Cadastro: https://godelivery.shardweb.app/cadastro/lojista
+- Cadastro: https://www.goleva.com.br/cadastro/lojista
 
 ## Para entregadores
 
 - Fique online quando quiser e veja valor, distância, destino e paradas antes de aceitar.
 - Ganho disponível no saldo assim que a entrega é finalizada.
 - Desafios com benefícios lançados pela plataforma.
-- Cadastro: https://godelivery.shardweb.app/cadastro/entregador
+- Cadastro: https://www.goleva.com.br/cadastro/entregador
 
 ## Links oficiais
 
-- Site: https://godelivery.shardweb.app/
-- Termos de uso: https://godelivery.shardweb.app/termos
-- Privacidade: https://godelivery.shardweb.app/privacidade
+- Site: https://www.goleva.com.br/
+- Termos de uso: https://www.goleva.com.br/termos
+- Privacidade: https://www.goleva.com.br/privacidade

@@ -1,27 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://godelivery.shardweb.app/</loc>
+    <loc>https://www.goleva.com.br/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://godelivery.shardweb.app/cadastro/lojista</loc>
+    <loc>https://www.goleva.com.br/cadastro/lojista</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://godelivery.shardweb.app/cadastro/entregador</loc>
+    <loc>https://www.goleva.com.br/cadastro/entregador</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://godelivery.shardweb.app/termos</loc>
+    <loc>https://www.goleva.com.br/termos</loc>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://godelivery.shardweb.app/privacidade</loc>
+    <loc>https://www.goleva.com.br/privacidade</loc>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
