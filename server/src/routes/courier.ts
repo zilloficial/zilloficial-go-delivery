@@ -493,4 +493,12 @@ export function courierRoutes(app: FastifyInstance): void {
     await tx(req.user!.id, (db) => query(db, 'select public.reject_delivery_offer($1)', [offerId]));
     return { ok: true };
   });
+
+  // Recusa da chamada antes de existir oferta (cartão nasce da pendente):
+  // registra a recusa na rodada para nunca reabrir a chamada dele.
+  app.post('/courier/pending-deliveries/:id/reject', { preHandler: requireAuth('courier') }, async (req) => {
+    const deliveryId = uuidParam(req);
+    await tx(req.user!.id, (db) => query(db, 'select public.reject_pending_delivery($1)', [deliveryId]));
+    return { ok: true };
+  });
 }

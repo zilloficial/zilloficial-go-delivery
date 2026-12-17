@@ -23,7 +23,10 @@ import { SubscriptionCard } from './SubscriptionCard';
 import { geoPermission, getCurrentPosition, isGeoDenied, resolveLocateTarget, type LatLng } from '@/lib/geo';
 import { courierGpsGate } from '@/lib/activations';
 import { CourierGpsRequiredCard } from '@/components/ActivationCards';
-import { OFFERS_POLL_MS, OFFERS_POLL_REALTIME_MS } from '@/lib/pending';
+import { OFFERS_POLL_MS, OFFERS_POLL_REALTIME_MS, type PendingDelivery } from '@/lib/pending';
+import {
+  callPhase, callScreenSecondsLeft, eligiblePending, pendingBadgeLabel,
+} from '@/lib/callAlert';
 import { AnimatedMoney, EyeToggle, HIDDEN_MONEY, useHiddenValues } from '@/components/animated-money';
 import { ownCourierStatus } from '@/lib/courierMap';
 
@@ -42,26 +45,47 @@ function stopLine(s: { address: string; number?: string | null; district?: strin
 }
 
 
-function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; onAccept: () => void; onReject: () => void; busy: boolean }) {
+/** Dados do cartão de chamada: nascem da corrida pendente (mesmo instante
+ * do toque) e a oferta com timer, quando o raio alcança o motoboy, só
+ * confirma o mesmo cartão. */
+interface CallData {
+  delivery_id: string; payout_cents: number; merchant_name: string; pickup_address: string;
+  pickup_lat: number; pickup_lng: number; distance_to_pickup_m: number; trip_distance_m: number;
+  trip_duration_s: number; dropoff_district: string; dropoff_lat: number; dropoff_lng: number;
+  package_category: string; route_polyline: string | null;
+  dropoff_address?: string | null; dropoff_number?: string | null;
+  dropoff_city?: string | null; dropoff_state?: string | null;
+  stops?: OfferStop[];
+}
+
+function OfferCard({ offer, secondsLeft, pendingCount, onAccept, onReject, busy }: {
+  offer: CallData; secondsLeft: number; pendingCount: number;
+  onAccept: () => void; onReject: () => void; busy: boolean;
+}) {
   const total = 20;
-  const [left, setLeft] = useState(() => Math.max(0, (new Date(offer.expires_at).getTime() - Date.now()) / 1000));
-  useEffect(() => {
-    const t = setInterval(() => setLeft(Math.max(0, (new Date(offer.expires_at).getTime() - Date.now()) / 1000)), 200);
-    return () => clearInterval(t);
-  }, [offer.expires_at]);
+  const left = secondsLeft;
   const stops = offer.stops ?? [];
   const hasStops = stops.length > 1;
   const finalStop = hasStops ? stops[stops.length - 1] : null;
   const destination = finalStop
     ? stopLine(finalStop)
     : offer.dropoff_address
-      ? stopLine({ address: offer.dropoff_address, number: offer.dropoff_number, district: offer.dropoff_district, city: offer.dropoff_city, state: offer.dropoff_state })
+      ? stopLine({ address: offer.dropoff_address, number: offer.dropoff_number ?? undefined, district: offer.dropoff_district, city: offer.dropoff_city, state: offer.dropoff_state })
       : offer.dropoff_district;
   return (
     <motion.div initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: 'spring', damping: 26 }}
       className="fixed inset-x-0 bottom-0 z-40 mx-auto max-h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)] max-w-xl overflow-y-auto rounded-t-4xl bg-white px-5 pt-5 md:max-w-2xl md:px-7 md:pt-7 shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.35)] safe-bottom [--safe-bottom-pad:1.25rem]">
-      <div className="-mx-5 -mt-5 flex items-center justify-between rounded-t-4xl bg-brand-black px-5 py-3 text-white">
-        <p className="font-display text-base font-extrabold uppercase tracking-wide">Nova entrega</p>
+      <div className="-mx-5 -mt-5 flex items-center justify-between gap-2 rounded-t-4xl bg-brand-black px-5 py-3 text-white">
+        <p className="flex items-center gap-2 font-display text-base font-extrabold uppercase tracking-wide">
+          Nova entrega
+          {pendingCount > 0 && (
+            <span className="flex items-center gap-1.5 rounded-full bg-brand-orange px-2.5 py-0.5 text-caption font-bold normal-case tracking-normal"
+              aria-label={pendingBadgeLabel(pendingCount)}>
+              <span aria-hidden className="h-2 w-2 rounded-full bg-white" />
+              {pendingCount} {pendingCount === 1 ? 'pendente' : 'pendentes'}
+            </span>
+          )}
+        </p>
         <span className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 font-display text-sm font-bold" aria-label={`Expira em ${Math.ceil(left)} segundos`}>
           <Clock className="h-4 w-4 text-brand-yellow" />{Math.ceil(left)}s
         </span>
@@ -139,7 +163,18 @@ export default function CourierHome() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingList, setPendingList] = useState<PendingDelivery[]>([]);
+  // Recusas explícitas dele: a corrida recusada nunca reabre a chamada
+  // nem conta no badge, mesmo se o servidor ainda a listar por um ciclo.
+  const [rejectedIds, setRejectedIds] = useState<ReadonlySet<string>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('go-rejected-deliveries') ?? '[]') as [string, number][];
+      return new Set(raw.filter(([, at]) => Date.now() - at < 2 * 60 * 60_000).map(([id]) => id));
+    } catch { return new Set(); }
+  });
+  // Ciclo da chamada: quando a corrida da frente apareceu pela 1ª vez.
+  const [callCycle, setCallCycle] = useState<{ deliveryId: string; startedAt: number } | null>(null);
+  const [callNow, setCallNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [realtimeOk, setRealtimeOk] = useState(true);
@@ -165,21 +200,24 @@ export default function CourierHome() {
   const avatarUrl = useSignedUrl('avatars', profile?.avatar_path);
 
   const loadOffers = useCallback(async () => {
-    let data: unknown;
-    try {
-      data = await apiGet<unknown>('/courier/offers');
+    // Ofertas e pendentes em paralelo, aplicadas juntas: o cartão de
+    // chamada nasce da corrida pendente no mesmo render em que o toque
+    // começa — nada de tocar primeiro e a tela aparecer segundos depois.
+    const [offersRes, pendingRes] = await Promise.allSettled([
+      apiGet<unknown>('/courier/offers'),
+      apiGet<unknown>('/courier/pending-deliveries'),
+    ]);
+    if (offersRes.status === 'fulfilled') {
       setApiOk(true);
-    } catch (e) {
+      setOffers(unwrapList<Offer>(offersRes.value, 'offers'));
+    } else if (offersRes.reason instanceof ApiError && offersRes.reason.status === 0) {
       // Só falha de rede derruba o indicador; erro da API (4xx/5xx)
       // significa que o servidor respondeu — está conectado.
-      if (e instanceof ApiError && e.status === 0) setApiOk(false);
-      data = [];
+      setApiOk(false);
     }
-    const list = unwrapList<Offer>(data, 'offers');
-    setOffers(list);
-    // Corridas aguardando aceite (aba Pendentes), inclusive as de timer vencido.
-    const pend = await apiGet<unknown>('/courier/pending-deliveries').catch(() => []);
-    setPendingCount(unwrapList(pend, 'pending').length);
+    if (pendingRes.status === 'fulfilled') {
+      setPendingList(unwrapList<PendingDelivery>(pendingRes.value, 'pending'));
+    }
   }, []);
 
   useEffect(() => { fetchTodayStats().then(setStats); const t = setInterval(() => fetchTodayStats().then(setStats), 60000); return () => clearInterval(t); }, []);
@@ -197,7 +235,7 @@ export default function CourierHome() {
   }, [knownPos]);
 
   useEffect(() => {
-    if (!profile || !online) { setOffers([]); return; }
+    if (!profile || !online) { setOffers([]); setPendingList([]); return; }
     loadOffers();
     const off = subscribeEvents(
       (event) => { if (event.type === 'offer.created' || event.type === 'offer.updated') loadOffers(); },
@@ -237,19 +275,64 @@ export default function CourierHome() {
     return () => clearInterval(t);
   }, [offers.length]);
 
-  // Toque exclusivo de chamada: toca alto em loop enquanto houver oferta
-  // ou corrida pendente sem aceite; para ao aceitar/recusar/expirar, ficar
-  // offline ou entrar em entrega. Polling repetido não reinicia o toque.
+  // Chamada da frente: primeira pendente elegível (recusadas fora). O
+  // cartão nasce dela no mesmo instante do toque; a oferta com timer,
+  // quando o raio do despacho alcança o motoboy, só confirma o cartão.
+  const eligible = eligiblePending(pendingList, rejectedIds);
+  const pendingCount = eligible.length;
+  const headPending = eligible[0] ?? null;
+  const headOffer = (headPending
+    ? offers.find((o) => o.delivery_id === headPending.delivery_id)
+    : offers.find((o) => !rejectedIds.has(o.delivery_id))) ?? null;
+  const callDeliveryId = headPending?.delivery_id ?? headOffer?.delivery_id ?? null;
+  const callData: CallData | null = headPending
+    ? {
+      delivery_id: headPending.delivery_id, payout_cents: headPending.payout_cents,
+      merchant_name: headPending.merchant_name, pickup_address: headPending.pickup_address,
+      pickup_lat: headPending.pickup_lat ?? headOffer?.pickup_lat ?? 0,
+      pickup_lng: headPending.pickup_lng ?? headOffer?.pickup_lng ?? 0,
+      distance_to_pickup_m: headPending.distance_to_pickup_m,
+      trip_distance_m: headPending.trip_distance_m, trip_duration_s: headPending.trip_duration_s,
+      dropoff_district: headPending.dropoff_district,
+      dropoff_lat: headPending.dropoff_lat ?? headOffer?.dropoff_lat ?? 0,
+      dropoff_lng: headPending.dropoff_lng ?? headOffer?.dropoff_lng ?? 0,
+      package_category: headPending.package_category,
+      route_polyline: headOffer?.route_polyline ?? null,
+      dropoff_address: headPending.dropoff_address, dropoff_number: headPending.dropoff_number,
+      dropoff_city: headPending.dropoff_city, dropoff_state: headPending.dropoff_state,
+      stops: headPending.stops,
+    }
+    : headOffer;
+
+  // Ciclo: tela normal (20 s) tocando → só o badge (10 s) → volta à tela
+  // com toque, enquanto ninguém aceitar. Corrida nova na frente (ou a da
+  // frente sair) reinicia o ciclo mostrando na hora.
+  useEffect(() => {
+    if (!callDeliveryId) { setCallCycle(null); return; }
+    setCallCycle((c) => (c?.deliveryId === callDeliveryId ? c : { deliveryId: callDeliveryId, startedAt: Date.now() }));
+    setCallNow(Date.now());
+  }, [callDeliveryId]);
+  useEffect(() => {
+    if (!callDeliveryId) return;
+    const t = setInterval(() => setCallNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [callDeliveryId]);
+  const callStartedAt = callCycle?.deliveryId === callDeliveryId ? callCycle.startedAt : callNow;
+  const callShowing = !!callData && canTakeMore && callPhase(callStartedAt, callNow) === 'showing';
+
+  // Toque exclusivo de chamada: toca junto com a tela de chamada (mesmo
+  // instante), para na fase só-badge e volta no re-alerta de 10 s; para
+  // ao aceitar/recusar, ficar offline ou atingir o limite de entregas.
   // Desbloqueio invisível: qualquer toque do motoboy prepara o som e o
   // arquivo já fica pré-carregado. Sem banner e sem botão de testar.
   useEffect(() => { installCallSoundUnlock(); preloadCallSound(); }, []);
   useEffect(() => {
     const ring = shouldRing({
       online, atActiveLimit: !canTakeMore,
-      offerCount: offers.length, pendingCount, blocked: false,
+      offerCount: callShowing ? 1 : 0, pendingCount: 0, blocked: false,
     });
     if (ring) startCallSound(); else stopCallSound();
-  }, [online, canTakeMore, offers.length, pendingCount]);
+  }, [online, canTakeMore, callShowing]);
   useEffect(() => () => stopCallSound(), []);
 
   if (loading || !courier) return <FullScreenLoader />;
@@ -272,17 +355,38 @@ export default function CourierHome() {
     }
     setBusy(false);
   };
-  const offer = offers[0];
+  const offer = callData;
   const accept = async () => {
+    if (!callDeliveryId) return;
     stopCallSound();
     setBusy(true); setMsg(null);
     try {
-      const r = await apiPost<{ delivery_id: string }>(`/courier/offers/${offer.offer_id}/accept`);
+      // Com oferta, aceite pela oferta; sem ela ainda (raio não alcançou),
+      // aceite direto pela pendente — os dois atômicos no servidor.
+      const r = headOffer
+        ? await apiPost<{ delivery_id: string }>(`/courier/offers/${headOffer.offer_id}/accept`)
+        : await apiPost<{ delivery_id: string }>(`/courier/pending-deliveries/${callDeliveryId}/accept`);
       nav(`/entregador/entrega/${r.delivery_id}`);
     } catch (e) { setMsg(errorMessage(e)); loadOffers(); }
     setBusy(false);
   };
-  const reject = async () => { stopCallSound(); await apiPost(`/courier/offers/${offer.offer_id}/reject`).catch(() => undefined); loadOffers(); };
+  const reject = async () => {
+    if (!callDeliveryId) return;
+    stopCallSound();
+    // Recusa explícita: sai da frente na hora e nunca reabre a chamada.
+    setRejectedIds((prev) => {
+      const next = new Set(prev); next.add(callDeliveryId);
+      try {
+        const raw = JSON.parse(localStorage.getItem('go-rejected-deliveries') ?? '[]') as [string, number][];
+        localStorage.setItem('go-rejected-deliveries',
+          JSON.stringify([...raw.filter(([id]) => id !== callDeliveryId), [callDeliveryId, Date.now()]]));
+      } catch { /* sem storage: vale nesta sessão */ }
+      return next;
+    });
+    if (headOffer) await apiPost(`/courier/offers/${headOffer.offer_id}/reject`).catch(() => undefined);
+    else await apiPost(`/courier/pending-deliveries/${callDeliveryId}/reject`).catch(() => undefined);
+    loadOffers();
+  };
 
   const me = tracking.position ?? fallbackPos;
   const markers: MapMarker[] = [];
@@ -431,9 +535,14 @@ export default function CourierHome() {
         {online && canTakeMore && pendingCount > 0 && (
           <Link to="/entregador/entregas?aba=pendentes"
             className="mt-3 flex items-center gap-3 rounded-2xl bg-brand-black p-4 text-white">
-            <Radar className="h-6 w-6 text-brand-yellow" />
+            <span className="relative shrink-0">
+              <Radar className="h-6 w-6 text-brand-yellow" />
+              <span aria-hidden className="absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1 text-caption font-extrabold text-white">
+                {pendingCount > 9 ? '9+' : pendingCount}
+              </span>
+            </span>
             <span className="flex-1 font-semibold">
-              {pendingCount === 1 ? '1 corrida pendente' : `${pendingCount} corridas pendentes`} aguardando aceite
+              {pendingBadgeLabel(pendingCount)} aguardando aceite
             </span>
             <ChevronRight className="h-5 w-5" />
           </Link>
@@ -516,8 +625,27 @@ export default function CourierHome() {
         </>)}
       </div>
 
-      <AnimatePresence>{offer && canTakeMore && <OfferCard key={offer.offer_id} offer={offer} onAccept={accept} onReject={reject} busy={busy} />}</AnimatePresence>
-      {!offer && <BottomNav items={courierNav} action={courierAction} />}
+      <AnimatePresence>
+        {offer && callShowing && (
+          <OfferCard key={offer.delivery_id} offer={offer}
+            secondsLeft={callScreenSecondsLeft(callStartedAt, callNow)}
+            pendingCount={pendingCount} onAccept={accept} onReject={reject} busy={busy} />
+        )}
+      </AnimatePresence>
+      {/* Fase só-badge: ponto com quantas pendentes, toque reabre a chamada
+          na hora; sem toque, ela volta sozinha em 10 s com o toque. */}
+      {offer && canTakeMore && !callShowing && pendingCount > 0 && (
+        <button type="button"
+          onClick={() => { setCallCycle({ deliveryId: offer.delivery_id, startedAt: Date.now() }); setCallNow(Date.now()); }}
+          aria-label={`${pendingBadgeLabel(pendingCount)} aguardando aceite. Toque para ver a chamada.`}
+          className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-30 mx-auto flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 whitespace-nowrap rounded-full bg-brand-black px-4 py-2.5 text-sm font-bold text-white shadow-lift">
+          <span className="relative grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1 text-caption font-extrabold">
+            {pendingCount > 9 ? '9+' : pendingCount}
+          </span>
+          {pendingBadgeLabel(pendingCount)} aguardando aceite
+        </button>
+      )}
+      {!callShowing && <BottomNav items={courierNav} action={courierAction} />}
     </div>
   );
 }

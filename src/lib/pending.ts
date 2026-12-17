@@ -13,16 +13,21 @@ export interface PendingDelivery {
   payout_cents: number;
   merchant_name: string;
   pickup_address: string;
+  pickup_lat?: number;
+  pickup_lng?: number;
   distance_to_pickup_m: number;
   trip_distance_m: number;
   trip_duration_s: number;
   dropoff_district: string;
+  dropoff_lat?: number;
+  dropoff_lng?: number;
   dropoff_address?: string | null;
   dropoff_number?: string | null;
   dropoff_city?: string | null;
   dropoff_state?: string | null;
   package_category: string;
   stops_count?: number;
+  stops?: { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }[];
   /** Vencimento da oferta com timer dele, se houver uma ativa agora. */
   offer_expires_at?: string | null;
 }
