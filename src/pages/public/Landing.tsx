@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  ArrowRight, BadgeCheck, Bike, Clock, CreditCard, MapPinned, Radar, Route, ShieldCheck, Smartphone, Store, Wallet, Zap,
+  ArrowRight, BadgeCheck, Bike, ChevronDown, Clock, CreditCard, MapPinned, Radar, Route, ShieldCheck, Smartphone, Store, Wallet, Zap,
 } from 'lucide-react';
 import { Logo, Mascot } from '@/components/brand';
 import { Button } from '@/components/ui';
@@ -91,6 +91,23 @@ export default function Landing() {
   const monthly = brl(courierSub.cents);
   const trialText = courierSub.trial_enabled && courierSub.trial_days > 0
     ? ` Experimente ${courierSub.trial_days} dias grátis!` : '';
+  const faqs: [string, string][] = [
+    ['Quanto custa chamar um motoboy?', `O valor é calculado pela rota real das ruas: ${brl(tariff.base_fare_cents)} até ${kmLabel(tariff.included_distance_m / 1000)} km, +${brl(tariff.tier1_per_km_cents)} por km iniciado até ${kmLabel(tariff.tier1_km)} km e +${brl(tariff.tier2_per_km_cents)} por km iniciado acima disso. Você vê o preço exato antes de confirmar a chamada, sem mensalidade para o lojista.`],
+    ['Como pago a entrega?', `Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.${courierSub.recharge_fee ? ' Na recarga de créditos a taxa de serviço já está inclusa no valor pago, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
+    ['Como funciona a recarga de créditos?', (() => {
+      const p = packages.find((x) => /recomendado|popular/i.test(x.badge ?? '')) ?? packages[0];
+      return p
+        ? `Você escolhe um pacote ou um valor personalizado (a partir de ${brl(customMin)}). A taxa já está embutida: por exemplo, pagando ${brl(p.amount_cents)}${courierSub.recharge_fee && p.fee_cents > 0 ? ` (taxa inclusa de ${pctFromBps(p.fee_bps)})` : ''}, entram ${brl(p.credits_cents)} de saldo na carteira — até ${ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas na tarifa mínima. Nada é cobrado além do valor do pacote, e o saldo que sobra fica para as próximas entregas.`
+        : 'Você recarrega créditos e cada corrida debita o valor da rota, com a taxa já inclusa no valor pago.';
+    })()],
+    ['O lojista paga mensalidade?', 'Não. A loja não tem mensalidade nem fidelidade: paga só pelas entregas, com Pix, cartão ou créditos recarregados na carteira.'],
+    ['Sou entregador. Como funciona a assinatura?', `O cadastro é gratuito. Para receber chamados, a assinatura é de ${monthly} por mês, com entregas ilimitadas e 100% do frete para você, sem comissão por corrida.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Após a aprovação, você começa com ${courierSub.trial_days} ${courierSub.trial_days === 1 ? 'dia' : 'dias'} grátis.` : ''}`],
+    ['Posso mandar várias entregas na mesma rota?', 'Sim. Monte a rota com paradas 01, 02, 03 na ordem que o motoboy deve seguir, desenhando no mapa ou pelos endereços. O preço considera o trajeto completo.'],
+    ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
+    ['Sou entregador. Quanto eu ganho por entrega?', `100% do frete é seu: você recebe o valor integral de cada entrega, sem comissão por corrida. O cadastro é gratuito; para receber chamados, a assinatura é de apenas ${monthly} por mês.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Experimente ${courierSub.trial_days} dias grátis!` : ''}`],
+    ['Sou entregador. Quando recebo?', 'Assim que você finaliza a entrega, o ganho fica disponível no seu saldo, com extrato detalhado. Antes de aceitar, você vê valor, destino e paradas.'],
+    ['Preciso instalar algum aplicativo?', 'Não precisa baixar de loja de aplicativos: a GO Delivery roda no navegador e pode ser instalada na tela inicial do celular, com notificações de chamados.'],
+  ];
 
   return (
     <div id="top" className="min-h-dvh bg-white">
@@ -466,40 +483,44 @@ export default function Landing() {
         </motion.div>
       </section>
 
-      {/* FAQ */}
-      <section id="faq" className="scroll-mt-24 mx-auto max-w-3xl px-5 pb-20">
-        <motion.div {...fade} className="text-center">
-          <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Dúvidas frequentes</p>
-          <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Perguntas e respostas</h2>
-        </motion.div>
-        <div className="mt-10 space-y-3">
-          {[
-            ['Quanto custa chamar um motoboy?', `O valor é calculado pela rota real das ruas: ${brl(tariff.base_fare_cents)} até ${kmLabel(tariff.included_distance_m / 1000)} km, +${brl(tariff.tier1_per_km_cents)} por km iniciado até ${kmLabel(tariff.tier1_km)} km e +${brl(tariff.tier2_per_km_cents)} por km iniciado acima disso. Você vê o preço exato antes de confirmar a chamada, sem mensalidade para o lojista.`],
-            ['Como pago a entrega?', `Com Pix, cartão ou créditos do app. Nos créditos, o saldo fica na sua loja e cada corrida debita o valor da rota.${courierSub.recharge_fee ? ' Na recarga de créditos a taxa de serviço já está inclusa no valor pago, exibida antes do pagamento — quanto maior a recarga, menor a taxa.' : ''}`],
-            ['Como funciona a recarga de créditos?', (() => {
-              const p = packages.find((x) => /recomendado|popular/i.test(x.badge ?? '')) ?? packages[0];
-              return p
-                ? `Você escolhe um pacote ou um valor personalizado (a partir de ${brl(customMin)}). A taxa já está embutida: por exemplo, pagando ${brl(p.amount_cents)}${courierSub.recharge_fee && p.fee_cents > 0 ? ` (taxa inclusa de ${pctFromBps(p.fee_bps)})` : ''}, entram ${brl(p.credits_cents)} de saldo na carteira — até ${ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas na tarifa mínima. Nada é cobrado além do valor do pacote, e o saldo que sobra fica para as próximas entregas.`
-                : 'Você recarrega créditos e cada corrida debita o valor da rota, com a taxa já inclusa no valor pago.';
-            })()],
-            ['O lojista paga mensalidade?', 'Não. A loja não tem mensalidade nem fidelidade: paga só pelas entregas, com Pix, cartão ou créditos recarregados na carteira.'],
-            ['Sou entregador. Como funciona a assinatura?', `O cadastro é gratuito. Para receber chamados, a assinatura é de ${monthly} por mês, com entregas ilimitadas e 100% do frete para você, sem comissão por corrida.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Após a aprovação, você começa com ${courierSub.trial_days} ${courierSub.trial_days === 1 ? 'dia' : 'dias'} grátis.` : ''}`],
-            ['Posso mandar várias entregas na mesma rota?', 'Sim. Monte a rota com paradas 01, 02, 03 na ordem que o motoboy deve seguir, desenhando no mapa ou pelos endereços. O preço considera o trajeto completo.'],
-            ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
-            ['Sou entregador. Quanto eu ganho por entrega?', `100% do frete é seu: você recebe o valor integral de cada entrega, sem comissão por corrida. O cadastro é gratuito; para receber chamados, a assinatura é de apenas ${monthly} por mês.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Experimente ${courierSub.trial_days} dias grátis!` : ''}`],
-            ['Sou entregador. Quando recebo?', 'Assim que você finaliza a entrega, o ganho fica disponível no seu saldo, com extrato detalhado. Antes de aceitar, você vê valor, destino e paradas.'],
-            ['Preciso instalar algum aplicativo?', 'Não precisa baixar de loja de aplicativos: a GO Delivery roda no navegador e pode ser instalada na tela inicial do celular, com notificações de chamados.'],
-          ].map(([q, a]) => (
-            <motion.details key={q} {...fade} className="card group p-5">
-              <summary className="cursor-pointer list-none font-bold marker:hidden [&::-webkit-details-marker]:hidden">{q}</summary>
-              <p className="mt-2 text-sm leading-relaxed text-brand-muted">{a}</p>
-            </motion.details>
-          ))}
+      {/* FAQ — duas colunas na largura do container (desktop/tablet);
+          colunas independentes: abrir uma resposta não empurra a outra. */}
+      <section id="faq" className="scroll-mt-24 bg-brand-bg py-20 md:py-24">
+        <div className="mx-auto max-w-6xl xl:max-w-7xl px-5">
+          <div className="flex items-end justify-between gap-6">
+            <motion.div {...fade} className="max-w-2xl">
+              <p className="text-sm font-bold uppercase tracking-wider text-brand-orange">Dúvidas frequentes</p>
+              <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Perguntas e respostas</h2>
+              <p className="mt-3 text-brand-muted">Para lojistas e entregadores: preço, pagamento, assinatura e como acompanhar cada entrega.</p>
+            </motion.div>
+            <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="atendimento" className="h-36 md:h-44" /></motion.div>
+          </div>
+          <div className="mt-10 grid items-start gap-4 md:grid-cols-2 md:gap-5">
+            {[faqs.slice(0, 5), faqs.slice(5)].map((column, col) => (
+              <div key={col} className="space-y-3 md:space-y-4">
+                {column.map(([q, a]) => (
+                  <motion.details
+                    key={q}
+                    {...fade}
+                    className="card group p-5 transition-colors hover:border-brand-orange/30 open:border-brand-orange/40 open:bg-brand-orangeSoft/40"
+                  >
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl font-bold marker:hidden focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/25 [&::-webkit-details-marker]:hidden">
+                      <span>{q}</span>
+                      <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-orangeSoft text-brand-orangeDeep transition-transform duration-300 group-open:rotate-180 motion-reduce:transition-none">
+                        <ChevronDown className="h-5 w-5" />
+                      </span>
+                    </summary>
+                    <p className="mt-3 border-t border-black/5 pt-3 text-sm leading-relaxed text-brand-muted">{a}</p>
+                  </motion.details>
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* CTA */}
-      <section className="px-5 pb-20">
+      <section className="px-5 py-20">
         <div className="relative mx-auto flex max-w-6xl xl:max-w-7xl items-center justify-between gap-8 overflow-hidden rounded-4xl bg-go-gradient px-6 py-14 text-center text-white md:px-12 md:text-left lg:px-16">
           <div className="hidden shrink-0 md:block"><Mascot art="acenando" className="h-64" /></div>
           <div className="mx-auto md:mx-0">
