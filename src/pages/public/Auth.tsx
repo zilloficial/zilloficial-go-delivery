@@ -38,41 +38,51 @@ export function AuthLayout({ title, subtitle, children, footer, back = '/boas-vi
   const accent = title.endsWith('!') ? title.slice(-1) : '';
   const plainTitle = accent ? title.slice(0, -1) : title;
   return (
-    <div className="min-h-dvh bg-white lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+    /* Tela fixa (pedido do dono, 2026-12-16): altura exata da viewport e
+       página sem rolagem em qualquer aparelho. Se o conteúdo não couber
+       (cadastro longo, tela baixa, teclado aberto), rola SÓ a coluna do
+       formulário por dentro; o painel do mascote/mapa fica parado. */
+    <div className="h-[calc(100vh-var(--go-top-banner,0px))] h-[calc(100dvh-var(--go-top-banner,0px))] overflow-hidden bg-white lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       {/* Coluna do formulário: mobile igual à referência, tablet com
-          largura confortável, desktop sem esticar campo de ponta a ponta. */}
-      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col [&>*]:shrink-0 px-5 safe-top safe-bottom [--safe-top-pad:1rem] [--safe-bottom-pad:1.25rem] sm:px-8 md:max-w-2xl md:px-12 lg:max-w-xl lg:justify-center lg:px-14 lg:[--safe-top-pad:2.5rem] lg:[--safe-bottom-pad:2.5rem] xl:px-20">
-        <div className="relative flex items-center justify-center">
-          <Link to={back} className="absolute left-0 grid h-11 w-11 place-items-center rounded-full bg-brand-orangeSoft text-brand-black transition hover:bg-brand-orange/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
-          <Logo size={34} />
-        </div>
-        {/* Mobile/tablet: título à esquerda, mascote à direita sobre o mapa. */}
-        <div className="relative mt-4 lg:hidden">
-          <MapDecor className="pointer-events-none absolute -right-5 top-0 h-44 w-64 opacity-90 [mask-image:linear-gradient(180deg,black_55%,transparent)] sm:-right-8 md:h-60 md:w-96" />
-          <MapPin aria-hidden className="absolute right-3 top-1 h-8 w-8 fill-brand-orange text-brand-orange drop-shadow md:right-10 md:h-10 md:w-10" />
-          <div aria-hidden className="absolute -right-4 top-2 md:right-0"><Mascot art={mascot} eager ground={false} className="h-56 md:h-72" /></div>
-          <div className="relative max-w-[57%] pt-12 md:max-w-[55%] md:pt-16">
-            <h1 className="text-[2rem] font-extrabold leading-[1.08] tracking-tight md:text-5xl">{plainTitle}{accent && <span className="text-brand-orange">{accent}</span>}</h1>
-            {subtitle && <p className="mt-2.5 leading-relaxed text-brand-black/80 md:text-lg">{subtitle}</p>}
+          largura confortável, desktop sem esticar campo de ponta a ponta.
+          É o único elemento que rola, e só por dentro. */}
+      <div className="h-full min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+        <div className="mx-auto flex min-h-full w-full max-w-md flex-col [&>*]:shrink-0 px-5 safe-top safe-bottom [--safe-top-pad:0.75rem] [--safe-bottom-pad:1rem] sm:px-8 md:max-w-2xl md:px-12 lg:max-w-xl lg:justify-center lg:px-14 lg:[--safe-top-pad:1.5rem] lg:[--safe-bottom-pad:1.5rem] xl:px-20">
+          <div className="relative flex items-center justify-center">
+            <Link to={back} className="absolute left-0 grid h-11 w-11 place-items-center rounded-full bg-brand-orangeSoft text-brand-black transition hover:bg-brand-orange/15 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Link>
+            <Logo size={32} />
           </div>
-          <div aria-hidden className="h-24 md:h-32" />
+          {/* Mobile/tablet: título à esquerda, mascote à direita sobre o mapa. */}
+          <div className="relative mt-3 lg:hidden">
+            <MapDecor className="pointer-events-none absolute -right-5 top-0 h-40 w-60 opacity-90 [mask-image:linear-gradient(180deg,black_55%,transparent)] sm:-right-8 md:h-52 md:w-80" />
+            <MapPin aria-hidden className="absolute right-3 top-1 h-8 w-8 fill-brand-orange text-brand-orange drop-shadow md:right-10 md:h-10 md:w-10" />
+            <div aria-hidden className="absolute -right-4 top-2 md:right-0"><Mascot art={mascot} eager ground={false} className="h-48 md:h-64 [@media(max-height:800px)]:h-36 [@media(max-height:800px)]:md:h-52" /></div>
+            <div className="relative max-w-[57%] pt-8 md:max-w-[55%] md:pt-12 [@media(max-height:800px)]:pt-4">
+              <h1 className="text-[1.85rem] font-extrabold leading-[1.08] tracking-tight md:text-[2.75rem]">{plainTitle}{accent && <span className="text-brand-orange">{accent}</span>}</h1>
+              {subtitle && <p className="mt-2 leading-relaxed text-brand-black/80 md:text-lg">{subtitle}</p>}
+            </div>
+            <div aria-hidden className="h-14 md:h-20 [@media(max-height:800px)]:h-6" />
+          </div>
+          {/* Desktop: título na coluna do formulário, mascote no painel ao lado.
+              Escala menor para caber inteiro em tela baixa (1366×768); em
+              tela alta o título volta ao tamanho cheio. */}
+          <div className="hidden lg:block">
+            <h1 className="mt-6 text-[2.6rem] font-extrabold leading-[1.08] tracking-tight [@media(min-height:900px)]:mt-8 [@media(min-height:900px)]:text-5xl">{plainTitle}{accent && <span className="text-brand-orange">{accent}</span>}</h1>
+            {subtitle && <p className="mt-2 leading-relaxed text-brand-black/80 [@media(min-height:900px)]:mt-3 [@media(min-height:900px)]:text-lg">{subtitle}</p>}
+          </div>
+          <div className="mt-1 md:mt-3 lg:mt-6 [@media(min-height:900px)]:lg:mt-8">{children}</div>
+          <InstallPrompt />
+          <div aria-hidden className="min-h-4 flex-1 lg:hidden" />
+          {footer}
         </div>
-        {/* Desktop: título na coluna do formulário, mascote no painel ao lado. */}
-        <div className="hidden lg:block">
-          <h1 className="mt-10 text-5xl font-extrabold leading-[1.08] tracking-tight">{plainTitle}{accent && <span className="text-brand-orange">{accent}</span>}</h1>
-          {subtitle && <p className="mt-3 text-lg leading-relaxed text-brand-black/80">{subtitle}</p>}
-        </div>
-        <div className="mt-2 md:mt-4 lg:mt-9">{children}</div>
-        <InstallPrompt />
-        <div aria-hidden className="min-h-6 flex-1 lg:hidden" />
-        {footer}
       </div>
-      {/* Painel desktop: mapa claro, rota, pin e mascote grande sem corte. */}
-      <aside aria-hidden className="relative hidden overflow-hidden bg-[linear-gradient(160deg,#FFF7EF_0%,#FFF3E8_55%,#FFE7D3_100%)] lg:block">
+      {/* Painel desktop: mapa claro, rota, pin e mascote grande sem corte,
+          fixo — nunca rola junto com o formulário. */}
+      <aside aria-hidden className="relative hidden h-full min-h-0 overflow-hidden bg-[linear-gradient(160deg,#FFF7EF_0%,#FFF3E8_55%,#FFE7D3_100%)] lg:block">
         <MapDecor className="absolute inset-0 h-full w-full opacity-80" />
-        <MapPin className="absolute right-[16%] top-[12%] h-14 w-14 fill-brand-orange text-brand-orange drop-shadow-lg" />
-        <div className="relative flex h-full items-end justify-center pb-[6vh]">
-          <Mascot art={mascot} eager ground={false} className="h-[72vh] max-h-[760px]" />
+        <MapPin className="absolute right-[16%] top-[10%] h-12 w-12 fill-brand-orange text-brand-orange drop-shadow-lg" />
+        <div className="relative flex h-full items-end justify-center pb-[4dvh]">
+          <Mascot art={mascot} eager ground={false} className="h-[68dvh] max-h-[700px]" />
         </div>
       </aside>
     </div>
@@ -84,7 +94,7 @@ export function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>
   return (
     <div className="relative">
       <Lock aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-muted" />
-      <Input type={show ? 'text' : 'password'} {...props} className="h-14 rounded-[1.15rem] bg-white pl-12 pr-12" />
+      <Input type={show ? 'text' : 'password'} {...props} className="h-[3.25rem] rounded-[1.15rem] bg-white pl-12 pr-12" />
       <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-xl text-brand-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30" aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={show}>
         {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
       </button>
@@ -136,13 +146,13 @@ export function Login() {
       subtitle="Entre para continuar suas entregas."
       mascot={courier?'entregador-perfil':'original'}
       footer={(
-        <div className="pt-4">
+        <div className="pt-3">
           <div className="flex items-center gap-4" aria-hidden><span className="h-px flex-1 bg-black/10" /><span className="text-sm text-brand-black/70">Ainda não tem conta?</span><span className="h-px flex-1 bg-black/10" /></div>
-          <Link to="/boas-vindas" className="mt-4 flex h-14 items-center justify-center rounded-[1.15rem] border border-brand-orange bg-white text-base font-bold text-brand-orangeDeep transition hover:bg-brand-orangeSoft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30">Criar conta</Link>
+          <Link to="/boas-vindas" className="mt-3 flex h-[3.25rem] items-center justify-center rounded-[1.15rem] border border-brand-orange bg-white text-base font-bold text-brand-orangeDeep transition hover:bg-brand-orangeSoft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-orange/30">Criar conta</Link>
         </div>
       )}
     >
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <form onSubmit={submit} className="space-y-3.5" noValidate>
         {needsCode ? (
           <>
             <p className="leading-relaxed text-brand-black/80">
@@ -153,7 +163,7 @@ export function Login() {
               <label htmlFor="login-codigo" className="label text-base font-bold">Código de verificação</label>
               <Input id="login-codigo" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code}
                 onChange={(e) => setCode(e.target.value)} placeholder="000000"
-                className="h-14 rounded-[1.15rem] bg-white text-center text-lg font-bold tracking-[0.35em]" />
+                className="h-[3.25rem] rounded-[1.15rem] bg-white text-center text-lg font-bold tracking-[0.35em]" />
             </div>
           </>
         ) : (
@@ -162,7 +172,7 @@ export function Login() {
               <label htmlFor="login-email" className="label text-base font-bold">E-mail</label>
               <div className="relative">
                 <Mail aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-muted" />
-                <Input id="login-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" className="h-14 rounded-[1.15rem] bg-white pl-12" />
+                <Input id="login-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voce@email.com" className="h-[3.25rem] rounded-[1.15rem] bg-white pl-12" />
               </div>
             </div>
             <div>
@@ -175,7 +185,7 @@ export function Login() {
           </>
         )}
         {error && <Alert tone="red">{error}</Alert>}
-        <Button type="submit" size="lg" block loading={loading} className="h-16 rounded-[1.15rem] text-lg font-bold">{needsCode ? 'Confirmar código' : <>Entrar <ArrowRight className="h-5 w-5" /></>}</Button>
+        <Button type="submit" size="lg" block loading={loading} className="h-14 rounded-[1.15rem] text-lg font-bold">{needsCode ? 'Confirmar código' : <>Entrar <ArrowRight className="h-5 w-5" /></>}</Button>
       </form>
     </AuthLayout>
   );
