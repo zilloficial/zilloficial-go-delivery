@@ -142,17 +142,23 @@ export function SecuritySettings() {
               <PasswordInput autoComplete="current-password" value={password}
                 onChange={(e) => setPassword(e.target.value)} />
             </Field>
+            {enabled && (
+              <Field label="Código do autenticador (ou de recuperação)">
+                <Input autoComplete="one-time-code" value={code}
+                  onChange={(e) => setCode(e.target.value)} placeholder="000000" />
+              </Field>
+            )}
             <Field label="Nova senha (mínimo 10, letras e números)">
               <PasswordInput autoComplete="new-password" value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)} />
             </Field>
-            <Button block loading={busy} disabled={!password || !newPassword} onClick={() => run(async () => {
+            <Button block loading={busy} disabled={!password || !newPassword || (!!enabled && code.trim().length < 6)} onClick={() => run(async () => {
               const issue = passwordIssues(newPassword);
               if (issue) throw new Error(issue);
               const r = await apiPost<TokenPair>('/auth/change-password',
-                { current_password: password, new_password: newPassword });
+                { current_password: password, new_password: newPassword, ...(enabled ? { code: code.trim() } : {}) });
               setTokens(r);
-              setPassword(''); setNewPassword(''); setStep('idle');
+              setPassword(''); setNewPassword(''); setCode(''); setStep('idle');
               setMsg({ tone: 'green', text: 'Senha trocada. As outras sessões foram encerradas.' });
             })}>Trocar senha</Button>
             <Button variant="ghost" block onClick={() => setStep('idle')}>Cancelar</Button>

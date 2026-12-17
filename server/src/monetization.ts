@@ -166,7 +166,8 @@ export function effectiveCommissionBps(cfg: MonetizationConfig): number {
 export function testPaymentsEnabled(): boolean {
   // Nunca em produção, mesmo se a variável vazar para o ambiente real:
   // cobrança de teste confirmada por webhook viraria crédito/mês grátis.
-  return env('GO_TEST_PAYMENTS') === '1' && asaasEnvironment() !== 'production';
+  return env('GO_TEST_PAYMENTS') === '1' && asaasEnvironment() !== 'production'
+    && ['dev', 'development', 'test', 'staging'].includes((env('GO_ENV') ?? '').toLowerCase());
 }
 
 export function gatewayReady(): boolean {

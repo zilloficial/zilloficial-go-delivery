@@ -81,6 +81,15 @@ async function consumeTwoFactorCode(
   return !!recovery;
 }
 
+
+/** Limite por usuário nas ações sensíveis logadas (2FA/senha):
+ *  sessão roubada não martela TOTP sem a trava do login. */
+async function hitSensitiveLimit(db: Parameters<Parameters<typeof tx>[1]>[0], userId: string, action: string): Promise<void> {
+  if (!(await hitRateLimit(db, `${action}:${userId}`, 5))) {
+    throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto.');
+  }
+}
+
 export function authRoutes(app: FastifyInstance): void {
   app.post('/auth/signup', async (req, reply) => {
     const b = parseBody(SignupBody, req);
@@ -328,6 +337,7 @@ export function authRoutes(app: FastifyInstance): void {
   // aparece nesta resposta, para o dono cadastrar no autenticador.
   app.post('/auth/2fa/setup', { preHandler: requireAuth() }, async (req) => {
     const b = parseBody(z.object({ password: z.string().min(1).max(200) }), req);
+    await tx(null, (db) => hitSensitiveLimit(db, req.user!.id, '2fa-setup'));
     const user = await tx(null, (db) => one<{ password_hash: string; enabled_at: Date | null }>(db,
       `select u.password_hash, t.enabled_at from public.users u
         left join public.user_totp t on t.user_id = u.id where u.id = $1`, [req.user!.id]));
@@ -381,6 +391,7 @@ export function authRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       password: z.string().min(1).max(200), code: z.string().min(6).max(32),
     }), req);
+    await tx(null, (db) => hitSensitiveLimit(db, req.user!.id, '2fa-disable'));
     const user = await tx(null, (db) => one<{ password_hash: string }>(db,
       'select password_hash from public.users where id = $1', [req.user!.id]));
     if (!user || !(await verifyPassword(b.password, user.password_hash))) {
@@ -402,7 +413,9 @@ export function authRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       current_password: z.string().min(1).max(200),
       new_password: z.string().min(10).max(200),
+      code: z.string().min(6).max(20).optional(),
     }), req);
+    await tx(null, (db) => hitSensitiveLimit(db, req.user!.id, 'change-password'));
     const issue = passwordIssue(b.new_password, req.user!.email);
     if (issue) throw new ApiError(400, 'weak_password', issue);
     const user = await tx(null, (db) => one<{ password_hash: string }>(db,
@@ -412,6 +425,15 @@ export function authRoutes(app: FastifyInstance): void {
     }
     if (await verifyPassword(b.new_password, user.password_hash)) {
       throw new ApiError(400, 'weak_password', 'A nova senha precisa ser diferente da atual.');
+    }
+    // 2FA ativo: trocar a senha exige o código (step-up) — sessão
+    // roubada + senha conhecida não derruba o dono mantendo acesso.
+    const totp = await tx(null, (db) => one<{ enabled_at: Date | null }>(db,
+      'select enabled_at from public.user_totp where user_id = $1', [req.user!.id]));
+    if (totp?.enabled_at) {
+      if (!b.code) throw new ApiError(400, 'two_factor_required', 'Digite o código do aplicativo autenticador para trocar a senha.');
+      const ok = await tx(null, (db) => consumeTwoFactorCode(db, req.user!.id, b.code!));
+      if (!ok) throw new ApiError(400, 'invalid_code', 'Código inválido. Confira o aplicativo autenticador.');
     }
     const passwordHash = await hashPassword(b.new_password);
     const tokens = await tx(null, async (db) => {

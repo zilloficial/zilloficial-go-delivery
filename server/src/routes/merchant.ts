@@ -124,11 +124,12 @@ export function merchantRoutes(app: FastifyInstance): void {
     }
     const cnae = b.cnpj ? await assertStoreCnae(b.cnpj) : null;
     const merchant = await tx(req.user!.id, async (db) => {
-      const current = await one<{ trade_name: string; legal_name: string | null; document_status: string }>(db,
-        'select trade_name, legal_name, document_status from public.merchants where id = $1', [req.user!.id]);
+      const current = await one<{ trade_name: string; legal_name: string | null; cnpj: string | null; document_status: string }>(db,
+        'select trade_name, legal_name, cnpj, document_status from public.merchants where id = $1', [req.user!.id]);
       if (current && ['approved','legacy'].includes(current.document_status)
           && ((b.trade_name !== undefined && b.trade_name !== current.trade_name)
-            || (b.legal_name !== undefined && b.legal_name !== current.legal_name)))
+            || (b.legal_name !== undefined && b.legal_name !== current.legal_name)
+            || (b.cnpj !== undefined && b.cnpj !== current.cnpj)))
         throw new ApiError(403, 'identity_locked', 'Nome da loja aprovado só muda pelo suporte, com nova conferência.');
       if (b.logo_path && !await one(db, `select 1 from public.files
           where bucket = 'merchant-logos' and path = $1 and owner_id = $2`,

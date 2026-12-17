@@ -286,6 +286,7 @@ const withdrawDb = (withdrawal) => mockDb([
   ['insert into public.woovi_withdrawals', []],
   ['from public.woovi_withdrawals w', [withdrawal]],
   ['set status = \'processando\', attempts', [{ attempts: 1 }]],
+  ["set status = 'pago'", [{ id: WITHDRAWAL }]],
   ['select count(*)::int as n from public.woovi_withdrawals', [{ n: 1 }]],
   ['select available_cents from public.wallets', [{ available_cents: 50000 }]],
 ]);
@@ -616,6 +617,7 @@ const recusaDb = (withdrawal, extra = []) => mockDb([
   ['insert into public.woovi_withdrawals', []],
   ['from public.woovi_withdrawals w', [withdrawal]],
   ['set status = \'processando\', attempts', [{ attempts: 1 }]],
+  ["set status = 'pago'", [{ id: WITHDRAWAL }]],
   ['select count(*)::int as n from public.woovi_withdrawals', [{ n: 1 }]],
   ['select available_cents from public.wallets', [{ available_cents: 900 }]],
   ...extra,

@@ -1232,6 +1232,9 @@ async function requestCourierWithdrawTx(
   runTx: RunTx,
 ): Promise<CourierWithdrawResult> {
   return runTx(async (db) => {
+    // Trava por motoboy: saque x fechamento semanal nunca consomem
+    // os mesmos créditos ao mesmo tempo (pagamento dobrado).
+    await query(db, "select pg_advisory_xact_lock(hashtext('go-courier-money:' || $1))", [courierId]);
     const cfg = await getMonetizationConfig(db);
     if (cfg.woovi_withdraw_mode === 'weekly') {
       throw new ApiError(409, 'withdraw_weekly_only',
@@ -1300,7 +1303,11 @@ async function requestCourierWithdrawTx(
         status: existing!.status, already_active: true,
       };
     }
-    await allocateWooviCredits(db, courierId, amount, { withdrawalId: row.id });
+    const allocated = await allocateWooviCredits(db, courierId, amount, { withdrawalId: row.id });
+    if (allocated < amount) {
+      throw new ApiError(409, 'balance_changed',
+        'O saldo mudou durante o saque. Confira o valor e tente de novo.');
+    }
     return {
       withdrawal_id: row.id, amount_cents: amount,
       status: 'pendente', already_active: false,
@@ -1317,13 +1324,16 @@ async function finalizeWithdrawalPaid(
   db: Db, withdrawal: WithdrawalRow, feeCents: number | null, providerStatus: string | null,
 ): Promise<void> {
   const amount = Number(withdrawal.amount_cents);
-  await query(db,
+  const claimed = await query(db,
     `update public.woovi_withdrawals
         set status = 'pago', fee_cents = coalesce($2, fee_cents),
             provider_status = coalesce($3, provider_status),
             paid_at = coalesce(paid_at, now()), last_error = null, updated_at = now()
-      where id = $1`,
+      where id = $1 and status in ('pendente', 'processando', 'erro')
+      returning id`,
     [withdrawal.id, feeCents, providerStatus]);
+  // Fallback manual já assumiu (ou já estava pago): não baixa de novo.
+  if (!claimed.length) return;
   // Crédito totalmente consumido vira 'pago'; restante parcial
   // continua 'creditado' e disponível para o próximo saque.
   await query(db,
@@ -1615,9 +1625,16 @@ export async function fallbackWooviPayoutToManual(
   if (paid) {
     throw new ApiError(409, 'already_paid', 'O saque Woovi deste ciclo já foi pago.');
   }
+  const processing = await one(db,
+    `select id from public.woovi_withdrawals
+      where payout_id = $1 and status = 'processando' for update`, [payoutId]);
+  if (processing) {
+    throw new ApiError(409, 'withdraw_processing',
+      'O saque Woovi está em processamento agora. Aguarde o resultado antes de passar para o manual.');
+  }
   await query(db,
     `update public.woovi_withdrawals set status = 'manual', updated_at = now()
-      where payout_id = $1 and status in ('pendente', 'processando', 'erro')`,
+      where payout_id = $1 and status in ('pendente', 'erro')`,
     [payoutId]);
   const allocations = await query<{ delivery_id: string; amount_cents: number }>(db,
     `select delivery_id, amount_cents from public.woovi_withdrawal_allocations

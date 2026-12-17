@@ -135,12 +135,61 @@ export function courierRoutes(app: FastifyInstance): void {
     return { ok: true, pix_status: 'ativo' };
   });
 
+  // Solicitação de alteração de Pix: entra na fila do Admin e avisa o
+  // superadmin na hora (central + push). Chave nova opcional (CPF);
+  // quem decide é o superadmin — nada muda até aprovar.
   app.post('/courier/me/pix-change-request', { preHandler: requireAuth('courier') }, async (req) => {
-    const b = parseBody(z.object({ message: z.string().trim().min(3).max(500) }), req);
-    const row = await tx(req.user!.id, (db) => one(db,
-      `insert into public.pix_change_requests(courier_id, message) values ($1, $2)
-       returning id, status, created_at`, [req.user!.id, b.message]));
+    const b = parseBody(z.object({
+      message: z.string().trim().min(3).max(500),
+      new_key: z.string().trim().max(200).optional(),
+      holder: z.string().trim().max(120).optional(),
+    }), req);
+    if (b.new_key && !isValidCpf(b.new_key)) {
+      throw new ApiError(422, 'invalid_pix', 'A nova chave Pix precisa ser um CPF válido.');
+    }
+    const row = await tx(req.user!.id, async (db) => {
+      const me = await one<{ full_name: string; pix_key: string | null }>(db,
+        `select p.full_name, c.pix_key from public.couriers c
+           join public.profiles p on p.id = c.id where c.id = $1 for update of c`, [req.user!.id]);
+      if (!me) throw new ApiError(404, 'not_found', 'Cadastro não encontrado.');
+      const pending = await one(db,
+        `select id from public.pix_change_requests
+          where courier_id = $1 and status = 'pending' limit 1`, [req.user!.id]);
+      if (pending) {
+        throw new ApiError(409, 'pix_request_pending',
+          'Você já tem uma solicitação de alteração de Pix aguardando análise.');
+      }
+      const created = await one<{ id: string; status: string; created_at: string }>(db,
+        `insert into public.pix_change_requests
+           (courier_id, message, current_key, requested_key, requested_holder)
+         values ($1, $2, $3, $4, $5)
+         returning id, status, created_at`,
+        [req.user!.id, b.message, me.pix_key,
+         b.new_key ? onlyDigits(b.new_key) : null, b.holder?.trim() || null]);
+      // Dono vê na hora: notificação pra todo superadmin ativo
+      // (central de notificações + push pelo canal existente).
+      const owners = await query<{ user_id: string }>(db,
+        'select user_id from public.admin_members where active and is_superadmin');
+      for (const o of owners) {
+        await query(db, 'select public.notify_user($1, $2, $3, $4, $5::jsonb)',
+          [o.user_id, 'pix_change_request', 'Solicitação de alteração de Pix',
+           `${me.full_name} pediu alteração da chave Pix. Veja em Admin › Solicitações Pix.`,
+           JSON.stringify({ pix_request_id: created!.id, courier_id: req.user!.id })]);
+      }
+      await query(db, "select public.audit('courier.pix_change_request','pix_change_requests',$1,'{}'::jsonb)",
+        [created!.id]);
+      return created;
+    });
     return { request: row };
+  });
+
+  // Última solicitação do próprio motoboy (status na tela do perfil).
+  app.get('/courier/me/pix-change-request', { preHandler: requireAuth('courier') }, async (req) => {
+    const request = await tx(req.user!.id, (db) => one(db,
+      `select id, status, resolution_note, created_at, resolved_at
+         from public.pix_change_requests
+        where courier_id = $1 order by created_at desc limit 1`, [req.user!.id]));
+    return { request: request ?? null };
   });
 
   app.get('/courier/me/documents', { preHandler: requireAuth('courier') }, async (req) => {

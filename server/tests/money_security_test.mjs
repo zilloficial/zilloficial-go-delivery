@@ -50,6 +50,8 @@ test('pagamentos de teste nunca em produção', () => {
   process.env.ASAAS_ENVIRONMENT = 'production';
   assert.equal(testPaymentsEnabled(), false);
   process.env.ASAAS_ENVIRONMENT = 'sandbox';
+  assert.equal(testPaymentsEnabled(), false, 'sem GO_ENV explícito não liga');
+  process.env.GO_ENV = 'test';
   assert.equal(testPaymentsEnabled(), true);
   delete process.env.GO_TEST_PAYMENTS;
   assert.equal(testPaymentsEnabled(), false);
@@ -60,6 +62,7 @@ function rechargeDb(reserveRows) {
   // sem nenhum dos dois, prepare responde 503 (não cai p/ outro gateway).
   process.env.GO_TEST_PAYMENTS = '1';
   process.env.ASAAS_ENVIRONMENT = 'sandbox';
+  process.env.GO_ENV = 'test';
   return mockDb([
     ['from public.merchants where id', [{ trade_name: 'Loja', cnpj: null, asaas_customer_id: 'cus_1' }]],
     ['from public.profiles where id', [{ full_name: 'Lojista', cpf: null, email: null, phone: null }]],

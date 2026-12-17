@@ -203,6 +203,7 @@ export async function closeDueCycles(db: Db, now: Date = new Date()): Promise<Cl
       ? lastEnd : new Date(lastClose.getTime() - 7 * DAY_MS);
     if (cycleStart >= lastClose) continue;
 
+    await query(db, "select pg_advisory_xact_lock(hashtext('go-courier-money:' || $1))", [courier_id]);
     const deliveries = await one<{ n: number }>(db,
       `select count(*)::int as n from public.financial_transactions
         where courier_id = $1 and kind = 'courier_earning'
@@ -266,7 +267,7 @@ export async function closeDueCycles(db: Db, now: Date = new Date()): Promise<Cl
               set amount_cents = amount_cents - $2,
                   payout_id = case when amount_cents - $2 = 0 then $3 else payout_id end,
                   updated_at = now()
-            where delivery_id = $1`,
+            where delivery_id = $1 and amount_cents >= $2`,
           [credit.delivery_id, take, row.id]);
       }
     }

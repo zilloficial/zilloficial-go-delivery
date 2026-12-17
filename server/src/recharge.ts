@@ -1,6 +1,7 @@
 import { config, infinitepayConfigured } from './config';
 import { one, query, tx, type Db } from './db';
 import { ApiError } from './errors';
+import { safeReceiptUrl } from './receipt';
 import {
   captureMethodToMethod, createInfinitePayLink, infinitepayWebhookUrl,
 } from './infinitepay';
@@ -444,7 +445,7 @@ export async function confirmRecharge(
          where id = $1`,
         [rechargeId, info.captureMethod ?? null, info.paidAmountCents ?? null,
          info.transactionNsu ?? null, info.invoiceSlug ?? null,
-         info.receiptUrl ?? null, captureMethodToMethod(info.captureMethod)]);
+         safeReceiptUrl(info.receiptUrl), captureMethodToMethod(info.captureMethod)]);
     }
     return { duplicate: true, merchant_id: merchantId };
   }
@@ -503,7 +504,7 @@ export async function confirmRecharge(
        provider_invoice_slug = coalesce($9, provider_invoice_slug),
        method = coalesce($10, method), updated_at = now()
      where id = $1`,
-    [rechargeId, info.receiptUrl ?? null, info.txid ?? null, gatewayFee, fee - gatewayFee,
+    [rechargeId, safeReceiptUrl(info.receiptUrl), info.txid ?? null, gatewayFee, fee - gatewayFee,
      info.captureMethod ?? null, info.paidAmountCents ?? null,
      info.transactionNsu ?? null, info.invoiceSlug ?? null,
      captureMethodToMethod(info.captureMethod), credits, fee, discount]);

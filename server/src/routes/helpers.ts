@@ -23,7 +23,7 @@ export const uuidParam = (req: FastifyRequest, name = 'id'): string => {
 
 export function pagination(req: FastifyRequest, defaultLimit = 50, maxLimit = 200): { limit: number; offset: number } {
   const q = req.query as Record<string, string | undefined>;
-  const limit = Math.min(Math.max(Number(q.limit) || defaultLimit, 1), maxLimit);
-  const offset = Math.max(Number(q.offset) || 0, 0);
+  const limit = Math.min(Math.max(Math.floor(Number(q.limit)) || defaultLimit, 1), maxLimit);
+  const offset = Math.min(Math.max(Math.floor(Number(q.offset)) || 0, 0), 1_000_000);
   return { limit, offset };
 }
