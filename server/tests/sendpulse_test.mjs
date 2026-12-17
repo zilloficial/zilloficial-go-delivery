@@ -41,6 +41,23 @@ test('templates em português com link único e sem pedir senha', () => {
   assert.match(confirm.text, /confirmar-email\?token=xyz/);
 });
 
+test('layout base GO nos dois templates (mascote, botão, rodapé de contato)', () => {
+  const reset = passwordResetMail('a@b.com', 'https://www.goleva.com.br/nova-senha?token=abc');
+  const confirm = confirmEmailMail('a@b.com', 'https://www.goleva.com.br/confirmar-email?token=xyz');
+  for (const mail of [reset, confirm]) {
+    assert.match(mail.html, /https:\/\/www\.goleva\.com\.br\/mascote\/go_0(3_acenando|7_atendimento)\.webp/);
+    assert.match(mail.html, /alt="Mascote da GO Delivery/);
+    assert.match(mail.html, /mailto:contato@goleva\.com\.br/);
+    assert.match(mail.html, /www\.goleva\.com\.br/);
+    assert.match(mail.html, /width="600"/);
+    assert.match(mail.text, /contato@goleva\.com\.br/);
+  }
+  assert.match(reset.html, /Criar nova senha/);
+  assert.match(reset.html, /vale por 1 hora/);
+  assert.match(confirm.html, /Confirmar e-mail/);
+  assert.match(confirm.html, /vale por 24 horas/);
+});
+
 test('cabeçalho sem injeção de linha', () => {
   const s = smtpSettings();
   const raw = buildMessage(s, { to: 'a@b.com', subject: 'Oi\r\nBcc: x@y.com', text: 't', html: '<p>t</p>' });
