@@ -10,7 +10,7 @@ import { apiPost, isConfigured } from '@/lib/api';
 import { applyRouteMeta } from '@/lib/seo';
 import Landing from '@/pages/public/Landing';
 import { Privacy, Terms } from '@/pages/public/Legal';
-import { CheckEmail, ForgotPassword, Login, NotFound, ResetPassword } from '@/pages/public/Auth';
+import { CheckEmail, ConfirmEmail, ForgotPassword, Login, NotFound, ResetPassword } from '@/pages/public/Auth';
 
 // Chunk antigo após deploy: tenta de novo uma vez; se persistir, o
 // ErrorBoundary recarrega buscando a versão nova (nunca tela branca).
@@ -96,6 +96,7 @@ function AppRoutes() {
         <Route path="/entrar" element={<Login />} />
         <Route path="/recuperar-senha" element={<ForgotPassword />} />
         <Route path="/nova-senha" element={<ResetPassword />} />
+        <Route path="/confirmar-email" element={<ConfirmEmail />} />
         <Route path="/cadastro/lojista" element={<MerchantSignup />} />
         <Route path="/cadastro/entregador" element={<CourierSignup />} />
         <Route path="/cadastro/concluido" element={<CheckEmail />} />

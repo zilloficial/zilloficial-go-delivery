@@ -45,6 +45,7 @@ export function startWorkers(log: (msg: string) => void): void {
     await tx(null, async (db) => {
       await query(db, `delete from public.refresh_tokens where expires_at < now() - interval '7 days'`);
       await query(db, `delete from public.password_reset_tokens where expires_at < now() - interval '7 days'`);
+      await query(db, `delete from public.email_confirmation_tokens where expires_at < now() - interval '7 days'`).catch(() => undefined);
       // Retenção: payload bruto não fica para sempre.
       await query(db, `update public.webhook_events set payload = '{}'::jsonb
         where processed_at is not null and received_at < now() - interval '90 days' and payload <> '{}'::jsonb`);

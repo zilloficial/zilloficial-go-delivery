@@ -30,12 +30,12 @@ export default function CourierSignup() {
     if (Object.keys(x).length) return;
     setLoading(true); setErr(null);
     try {
-      // v1 sem confirmação de e-mail: o cadastro já entra logado
-      await signUp(f.email, f.password, {
+      const outcome = await signUp(f.email, f.password, {
         role: 'courier', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone), birth_date: f.birth_date,
         terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
       });
-      nav('/entregador/cadastro', { replace: true });
+      if (outcome === 'confirm') nav('/cadastro/concluido', { replace: true, state: { email: f.email, confirm: true } });
+      else nav('/entregador/cadastro', { replace: true });
     } catch (error) {
       const code = (error as { code?: string }).code ?? '';
       setErr(/registered|exists|duplicate/i.test(code) ? 'Este e-mail já possui cadastro.' : errorMessage(error));

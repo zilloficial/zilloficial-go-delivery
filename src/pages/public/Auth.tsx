@@ -1,5 +1,5 @@
 import {useFeatureReleased} from '@/hooks/useAppVersion';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, MailCheck, MapPin } from 'lucide-react';
 import { Logo, Mascot, type MascotArt } from '@/components/brand';
@@ -267,7 +267,28 @@ export function ResetPassword() {
 }
 
 export function CheckEmail() {
-  const loc = useLocation() as { state?: { email?: string } };
+  const loc = useLocation() as { state?: { email?: string; confirm?: boolean } };
+  const [resent, setResent] = useState(false);
+  if (loc.state?.confirm) {
+    return (
+      <AuthLayout title="Confirme seu e-mail" back="/entrar">
+        <div className="text-center">
+          <MailCheck className="mx-auto h-14 w-14 text-brand-orange" />
+          <p className="mt-4 font-semibold">Enviamos um link de confirmação{loc.state.email ? ` para ${loc.state.email}` : ''}</p>
+          <p className="mt-1 text-sm text-brand-muted">Abra o e-mail e toque em "Confirmar e-mail" para ativar sua conta. O link vale por 24 horas.</p>
+          {resent
+            ? <p className="mt-6 text-sm font-semibold">Novo link enviado. Confira também a caixa de spam.</p>
+            : (
+              <Button size="lg" block className="mt-8" onClick={async () => {
+                await apiPost('/auth/resend-confirmation', { email: loc.state?.email ?? '' }, { auth: false }).catch(() => null);
+                setResent(true);
+              }}>Reenviar link</Button>
+            )}
+          <Link to="/entrar"><Button size="lg" block variant="outline" className="mt-3">Ir para o login</Button></Link>
+        </div>
+      </AuthLayout>
+    );
+  }
   return (
     <AuthLayout title="Cadastro concluído!" back="/entrar">
       <div className="text-center">
@@ -275,6 +296,43 @@ export function CheckEmail() {
         <p className="mt-4 font-semibold">Sua conta já está ativa{loc.state?.email ? ` (${loc.state.email})` : ''}</p>
         <p className="mt-1 text-sm text-brand-muted">Você já entrou no app. É só continuar de onde parou.</p>
         <Link to="/app"><Button size="lg" block className="mt-8">Ir para o app</Button></Link>
+      </div>
+    </AuthLayout>
+  );
+}
+
+export function ConfirmEmail() {
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const token = params.get('token');
+  const [state, setState] = useState<'working' | 'done' | 'error'>('working');
+  useEffect(() => {
+    if (!token) { setState('error'); return; }
+    let alive = true;
+    apiPost('/auth/confirm-email', { token }, { auth: false })
+      .then(() => { if (alive) setState('done'); })
+      .catch(() => { if (alive) setState('error'); });
+    return () => { alive = false; };
+  }, [token]);
+  return (
+    <AuthLayout title="Confirmar e-mail" back="/entrar">
+      <div className="text-center">
+        {state === 'working' && <p className="font-semibold">Confirmando seu e-mail…</p>}
+        {state === 'done' && (
+          <>
+            <MailCheck className="mx-auto h-14 w-14 text-brand-orange" />
+            <p className="mt-4 font-semibold">E-mail confirmado!</p>
+            <p className="mt-1 text-sm text-brand-muted">Sua conta está ativa. Entre para continuar.</p>
+            <Button size="lg" block className="mt-8" onClick={() => nav('/entrar', { replace: true })}>Entrar</Button>
+          </>
+        )}
+        {state === 'error' && (
+          <>
+            <p className="font-semibold">Link inválido ou expirado</p>
+            <p className="mt-1 text-sm text-brand-muted">Entre com seu e-mail e peça um novo link de confirmação.</p>
+            <Button size="lg" block className="mt-8" onClick={() => nav('/entrar', { replace: true })}>Ir para o login</Button>
+          </>
+        )}
       </div>
     </AuthLayout>
   );

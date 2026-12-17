@@ -13,6 +13,7 @@ import {
   normalizeRecoveryCode, otpauthUrl, verifyTotp,
 } from '../totp';
 import { config } from '../config';
+import { confirmEmailMail, passwordResetMail, sendMail, smtpConfigured } from '../mail';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
 import { digits, parseBody } from './helpers';
@@ -90,6 +91,29 @@ async function hitSensitiveLimit(db: Parameters<Parameters<typeof tx>[1]>[0], us
   }
 }
 
+/**
+ * Confirmação de e-mail só é exigida com SMTP (SendPulse) configurado:
+ * ligar REQUIRE_EMAIL_CONFIRMATION sem credencial travaria todo cadastro
+ * novo sem e-mail nenhum sair. Contas de teste do dono nunca travam.
+ */
+export function emailConfirmationRequired(email: string): boolean {
+  if (email.endsWith('@teste.godelivery.app')) return false;
+  return config.requireEmailConfirmation && smtpConfigured();
+}
+
+type Db = Parameters<Parameters<typeof tx>[1]>[0];
+
+/** Gera token de confirmação (hash no banco) e devolve o link do e-mail. */
+async function issueConfirmationLink(db: Db, userId: string): Promise<string> {
+  await query(db, 'update public.email_confirmation_tokens set used_at = now() where user_id = $1 and used_at is null', [userId]);
+  const token = crypto.randomBytes(32).toString('hex');
+  await query(db,
+    `insert into public.email_confirmation_tokens(user_id, token_hash, expires_at)
+     values ($1, $2, now() + interval '24 hours')`,
+    [userId, sha256Hex(token)]);
+  return `${config.publicAppUrl}/confirmar-email?token=${token}`;
+}
+
 export function authRoutes(app: FastifyInstance): void {
   app.post('/auth/signup', async (req, reply) => {
     const b = parseBody(SignupBody, req);
@@ -108,26 +132,33 @@ export function authRoutes(app: FastifyInstance): void {
       ? await assertStoreCnae(b.metadata.cnpj) : null;
     const passwordHash = await hashPassword(b.password);
     const metadata = { ...b.metadata, user_agent: b.metadata.user_agent ?? req.headers['user-agent']?.slice(0, 300) };
-    let result;
+    const confirmRequired = emailConfirmationRequired(email);
+    let result: { id: string; role: Role; tokens: Awaited<ReturnType<typeof issueTokens>> | null; confirmUrl: string | null };
     try {
     result = await tx(null, async (db) => {
-      // v1 sem SMTP: conta nasce confirmada (REQUIRE_EMAIL_CONFIRMATION=true
-      // passa a exigir confirmação — TODO: enviar e-mail ao ligar o SMTP).
+      // Sem SMTP configurado a conta nasce confirmada (nada de travar
+      // cadastro sem e-mail sair); com SendPulse + flag, exige confirmação.
       const user = await one<{ id: string }>(
         db,
         `insert into public.users(email, password_hash, email_confirmed_at)
          values ($1, $2, case when $3 then null else now() end) returning id`,
-        [email, passwordHash, config.requireEmailConfirmation],
+        [email, passwordHash, confirmRequired],
       );
       await query(db, 'select public.provision_user($1, $2::jsonb)', [user!.id, JSON.stringify(metadata)]);
       if (cnae) await saveCnaeCheck(db, user!.id, cnae);
       if (metadata.role === 'courier') await remember(db, req, user!.id);
       const role = metadata.role as Role;
-      const tokens = config.requireEmailConfirmation
+      const confirmUrl = confirmRequired ? await issueConfirmationLink(db, user!.id) : null;
+      const tokens = confirmRequired
         ? null
         : await issueTokens(db, { id: user!.id, email, role });
-      return { id: user!.id, role, tokens };
+      return { id: user!.id, role, tokens, confirmUrl };
     });
+    if (result.confirmUrl) {
+      // Falha de envio não desfaz o cadastro: usuário pode pedir reenvio.
+      sendMail(confirmEmailMail(email, result.confirmUrl)).catch((e: Error) =>
+        req.log.warn({ user_id: result.id, err: e.message }, 'falha ao enviar e-mail de confirmação'));
+    }
     } catch (e) {
       // Sem oráculo de existência: duplicidade vira resposta genérica.
       if (e instanceof ApiError && e.code === 'email_already_registered')
@@ -136,7 +167,7 @@ export function authRoutes(app: FastifyInstance): void {
     }
     return reply.code(201).send({
       user: { id: result.id, email, role: result.role },
-      email_confirmation_required: config.requireEmailConfirmation,
+      email_confirmation_required: confirmRequired,
       ...(result.tokens ?? { access_token: null, refresh_token: null }),
     });
   });
@@ -167,9 +198,9 @@ export function authRoutes(app: FastifyInstance): void {
       }
     });
     const row = await tx(null, (db) =>
-      one<{ id: string; email: string; password_hash: string; email_confirmed_at: Date | null; role: Role; blocked_at: Date | null; suspended_until: Date | null; banned_at: Date | null }>(
+      one<{ id: string; email: string; password_hash: string; email_confirmed_at: Date | null; role: Role; blocked_at: Date | null; suspended_until: Date | null; banned_at: Date | null; is_test_account: boolean }>(
         db,
-        `select u.id, u.email, u.password_hash, u.email_confirmed_at, p.role, p.blocked_at, p.suspended_until, p.banned_at
+        `select u.id, u.email, u.password_hash, u.email_confirmed_at, p.role, p.blocked_at, p.suspended_until, p.banned_at, p.is_test_account
          from public.users u join public.profiles p on p.id = u.id
          where lower(u.email) = $1 and u.deleted_at is null and p.deleted_at is null`,
         [email],
@@ -193,8 +224,9 @@ export function authRoutes(app: FastifyInstance): void {
         (row.suspended_until && new Date(row.suspended_until).getTime() > Date.now())) {
       throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
     }
-    if (!row.email_confirmed_at) {
-      throw new ApiError(403, 'email_not_confirmed', 'Confirme seu e-mail antes de entrar.');
+    // Conta de teste do dono nunca trava por confirmação de e-mail.
+    if (!row.email_confirmed_at && !row.is_test_account) {
+      throw new ApiError(403, 'email_not_confirmed', 'Confirme seu e-mail antes de entrar. Se não recebeu, peça um novo link na tela de login.');
     }
     // Segundo fator: senha certa não basta quando o 2FA está ativo.
     const totp = await tx(null, (db) => one<{ enabled_at: Date | null }>(db,
@@ -268,6 +300,8 @@ export function authRoutes(app: FastifyInstance): void {
   app.post('/auth/forgot-password', async (req) => {
     const b = parseBody(z.object({ email: z.string().max(254) }), req);
     const email = b.email.trim().toLowerCase();
+    let resetUrl: string | null = null;
+    let resetUserId: string | null = null;
     await tx(null, async (db) => {
       if (!(await hitRateLimit(db, `forgot:email:${email}`, 3)) ||
           !(await hitRateLimit(db, `forgot:ip:${clientIp(req)}`, 10))) {
@@ -285,12 +319,65 @@ export function authRoutes(app: FastifyInstance): void {
            values ($1, $2, now() + interval '1 hour')`,
           [user.id, sha256Hex(token)],
         );
-        // TODO(SMTP): enviar o token por e-mail. Sem SMTP, só registramos que
-        // foi gerado — o token NUNCA vai para log nem para a resposta.
-        req.log.info({ user_id: user.id }, 'token de redefinição de senha gerado (aguardando SMTP)');
+        // O token NUNCA vai para log nem para a resposta — só para o e-mail.
+        resetUrl = `${config.publicAppUrl}/nova-senha?token=${token}`;
+        resetUserId = user.id;
       }
     });
+    if (resetUrl) {
+      // Sem SMTP configurado, sendMail retorna false e nada sai (resposta
+      // continua igual). Falha de envio não vaza existência da conta.
+      sendMail(passwordResetMail(email, resetUrl)).catch((e: Error) =>
+        req.log.warn({ user_id: resetUserId, err: e.message }, 'falha ao enviar e-mail de redefinição'));
+    }
     // Resposta sempre igual, exista a conta ou não.
+    return { ok: true };
+  });
+
+  // Confirmação de e-mail: token de uso único, 24h (link do e-mail).
+  app.post('/auth/confirm-email', async (req) => {
+    const b = parseBody(z.object({ token: z.string().min(10).max(200) }), req);
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `confirm:ip:${clientIp(req)}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const row = await one<{ id: string; user_id: string }>(
+        db,
+        `select id, user_id from public.email_confirmation_tokens
+         where token_hash = $1 and used_at is null and expires_at > now() for update`,
+        [sha256Hex(b.token)],
+      );
+      if (!row) throw new ApiError(400, 'invalid_token', 'Link de confirmação inválido ou expirado. Peça um novo link.');
+      await query(db, 'update public.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where id = $1', [row.user_id]);
+      await query(db, 'update public.email_confirmation_tokens set used_at = now() where user_id = $1 and used_at is null', [row.user_id]);
+    });
+    return { ok: true };
+  });
+
+  // Reenvio do link de confirmação: resposta sempre igual (sem oráculo).
+  app.post('/auth/resend-confirmation', async (req) => {
+    const b = parseBody(z.object({ email: z.string().max(254) }), req);
+    const email = b.email.trim().toLowerCase();
+    let confirmUrl: string | null = null;
+    let confirmUserId: string | null = null;
+    await tx(null, async (db) => {
+      if (!(await hitRateLimit(db, `resend:email:${email}`, 3)) ||
+          !(await hitRateLimit(db, `resend:ip:${clientIp(req)}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const user = await one<{ id: string }>(
+        db,
+        'select id from public.users where lower(email) = $1 and deleted_at is null and email_confirmed_at is null',
+        [email]);
+      if (user && smtpConfigured()) {
+        confirmUrl = await issueConfirmationLink(db, user.id);
+        confirmUserId = user.id;
+      }
+    });
+    if (confirmUrl) {
+      sendMail(confirmEmailMail(email, confirmUrl)).catch((e: Error) =>
+        req.log.warn({ user_id: confirmUserId, err: e.message }, 'falha ao reenviar e-mail de confirmação'));
+    }
     return { ok: true };
   });
 

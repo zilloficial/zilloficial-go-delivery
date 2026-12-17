@@ -66,9 +66,9 @@ export const config = {
   allowedOrigins: parseAllowedOrigins(env('APP_ALLOWED_ORIGINS')),
   uploadDir: path.resolve(env('UPLOAD_DIR') ?? path.join(__dirname, '..', 'uploads')),
   publicBaseUrl: env('PUBLIC_BASE_URL')?.replace(/\/$/, ''),
-  // TODO(SMTP): sem servidor de e-mail na v1, a conta já nasce confirmada.
-  // Ao ligar SMTP, defina REQUIRE_EMAIL_CONFIRMATION=true e envie o e-mail
-  // de confirmação no signup (e o link no forgot-password).
+  // E-mail transacional via SendPulse (server/src/mail.ts). A confirmação
+  // só é exigida com REQUIRE_EMAIL_CONFIRMATION=true E SMTP configurado;
+  // sem credencial, a conta nasce confirmada (nunca trava sem e-mail sair).
   requireEmailConfirmation: env('REQUIRE_EMAIL_CONFIRMATION') === 'true',
   publicAppUrl: (env('PUBLIC_APP_URL') ?? 'https://godelivery.shardweb.app').replace(/\/$/, ''),
   superadminEmail: env('SUPERADMIN_EMAIL') ?? '',
@@ -146,6 +146,8 @@ export function capabilities(pushPublicKey?: string | null) {
     push: !!vapidPublicKey,
     vapid_public_key: vapidPublicKey,
     identity_verification: verificationConfigured(),
+    // Só o booleano: credencial/remetente nunca vão para a resposta.
+    email: !!(env('SMTP_USER') && (env('SMTP_PASS') ?? env('SMTP_PASSWORD')) && (env('MAIL_FROM') ?? env('SMTP_FROM'))),
   };
 }
 

@@ -83,8 +83,7 @@ export default function MerchantSignup() {
     if (!validate()) return;
     setLoading(true); setSubmitError(null);
     try {
-      // v1 sem confirmação de e-mail: o cadastro já entra logado
-      await signUp(f.email, f.password, {
+      const outcome = await signUp(f.email, f.password, {
         role: 'merchant', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone),
         trade_name: f.trade_name.trim(), legal_name: f.legal_name.trim(), cnpj: onlyDigits(f.cnpj), segment: f.segment, what_sells: f.what_sells.trim(),
         business_phone: onlyDigits(f.business_phone), terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
@@ -93,7 +92,8 @@ export default function MerchantSignup() {
           state: f.state.toUpperCase(), complement: f.complement.trim(), reference: f.reference.trim(), lat: point!.lat, lng: point!.lng,
         },
       });
-      nav('/lojista', { replace: true });
+      if (outcome === 'confirm') nav('/cadastro/concluido', { replace: true, state: { email: f.email, confirm: true } });
+      else nav('/lojista', { replace: true });
     } catch (error) {
       const code = (error as { code?: string }).code ?? '';
       setSubmitError(/registered|exists|duplicate/i.test(code) ? 'Este e-mail já possui cadastro.' : errorMessage(error));

@@ -15,6 +15,7 @@ interface AuthResponse extends TokenPair {
   user?: { id: string; email?: string | null };
   two_factor_required?: boolean;
   challenge_token?: string;
+  email_confirmation_required?: boolean;
 }
 
 interface AuthState {
@@ -24,7 +25,7 @@ interface AuthState {
   /** '2fa' = senha certa, falta o código do autenticador. */
   signIn: (email: string, password: string) => Promise<'ok' | '2fa'>;
   signIn2fa: (code: string) => Promise<void>;
-  signUp: (email: string, password: string, metadata: Record<string, unknown>) => Promise<void>;
+  signUp: (email: string, password: string, metadata: Record<string, unknown>) => Promise<'ok' | 'confirm'>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   /** Adota tokens já emitidos pela API (primeiro acesso / convite da equipe). */
@@ -91,10 +92,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await adoptTokens(res);
   };
 
-  const signUp = async (email: string, password: string, metadata: Record<string, unknown>) => {
-    // v1 sem confirmação de e-mail: o cadastro já retorna logado
+  const signUp = async (email: string, password: string, metadata: Record<string, unknown>): Promise<'ok' | 'confirm'> => {
+    // Com SMTP + confirmação ligada, o cadastro volta sem tokens e o
+    // usuário confirma pelo link do e-mail antes de entrar.
     const res = await apiPost<AuthResponse>('/auth/signup', { email: email.trim().toLowerCase(), password, metadata }, { auth: false });
+    if (res.email_confirmation_required) return 'confirm';
     await adoptTokens(res);
+    return 'ok';
   };
 
   const signOut = async () => {
