@@ -21,12 +21,18 @@ returns boolean language sql stable set search_path = public as $$
       or public.is_test_account(p_courier)
 $$;
 
+-- plpgsql (não sql): document_status nasce em 20261216_documents.sql, que
+-- na ordem alfabética do runner roda DEPOIS desta migration. Corpo sql
+-- valida a coluna já na criação e quebra banco novo (CI/restore); em
+-- produção a coluna já existe quando esta migration roda. O corpo plpgsql
+-- só resolve a coluna na primeira chamada, com todas as migrations aplicadas.
 create or replace function public.merchant_approved_or_test(p_merchant uuid)
-returns boolean language sql stable set search_path = public as $$
-  select coalesce((select document_status in ('approved', 'legacy')
+returns boolean language plpgsql stable set search_path = public as $$
+begin
+  return coalesce((select document_status in ('approved', 'legacy')
                      from public.merchants where id = p_merchant), false)
-      or public.is_test_account(p_merchant)
-$$;
+      or public.is_test_account(p_merchant);
+end $$;
 
 -- Contas de teste atuais do dono (e-mails de teste criados para ele;
 -- a conta motoboy foi editada para o nome/CPF dele, o login continua

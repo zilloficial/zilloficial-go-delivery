@@ -8,7 +8,7 @@ async function post(path,body,token,ip='192.0.2.10',key='',expected=200) {
   assert.equal(response.status,expected,path+' '+(result.message??''));
   return result;
 }
-const password='Teste123456';
+const password='TesteGo!2026x'; // conforme a política de senha (10+, letras+números, sem sequência)
 const admin=(await post('/admin/setup',{email:'admin@example.test',code:'ci-setup-9f27c1a4b8d3e6f05a2c7b91',password,full_name:'Super Admin'},null,undefined,'',201)).access_token;
 assert.ok(admin);
 for (const role of ['merchant','courier']) {
@@ -82,10 +82,10 @@ assert.equal((await store()).document_status,'pending');
 await post('/deliveries/quote',{pickup:{lat:-12,lng:-55},dropoff:{lat:-12.1,lng:-55.1}},shop,undefined,'',403);
 await send('PUT','/merchant/me/address',shop,{cep:'78890000',street:'Rua Teste',number:'1',district:'Centro',city:'Sorriso',state:'MT',lat:-12.5,lng:-55.7});
 const files={};
-for(const k of ['registration','identity','cnpj','address']) files[k]=await upload('merchant-documents',shop);
+for(const k of ['registration','identity','cnpj','address','storefront']) files[k]=await upload('merchant-documents',shop);
 await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',files:{...files,identity:files.cnpj}},400);
 await send('POST','/files/token',courier,{bucket:'merchant-documents',path:files.identity},403);
-await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',files});
+await send('POST','/merchant/me/documents',shop,{cnpj:'11222333000181',what_sells:'Pães e bolos',files});
 const m=await store();
 assert.equal(m.document_status,'in_review');
 await send('POST','/admin/merchants/'+m.id+'/decision',admin,{status:'approved',notes:'',revision:m.document_revision});

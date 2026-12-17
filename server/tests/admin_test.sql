@@ -129,7 +129,8 @@ insert into refresh_tokens(user_id, token_hash, expires_at) values ('00000000-00
 select admin_set_blocked('00000000-0000-0000-0000-0000000000a2', true, 'Fraude em pagamentos');
 select pg_temp.ok((select revoked_at is not null from refresh_tokens where token_hash = 'rt-a2'), 'bloqueio derruba as sessões abertas');
 select pg_temp.expect_error($$select admin_set_blocked(auth_uid(), true, 'x')$$, 'cannot_block_self');
-select pg_temp.ok(admin_broadcast('couriers', 'Chuva forte hoje', 'Pilote com cuidado.') = 2, 'aviso enviado aos 2 motoboys');
+-- 0030: público "couriers" é só motoboy APROVADO (c1 aprovado, c2 reprovado)
+select pg_temp.ok(admin_broadcast('couriers', 'Chuva forte hoje', 'Pilote com cuidado.') = 1, 'aviso enviado só ao motoboy aprovado');
 select pg_temp.ok((admin_dashboard()->>'merchants_total')::int = 2 and jsonb_array_length(admin_dashboard()->'series') = 14, 'indicadores com série de 14 dias');
 select admin_update_pricing(900, 2000, 250, 1500, 'reajuste');
 select pg_temp.ok((select count(*) from pricing_settings where active) = 1 and (select base_fare_cents from pricing_settings where active) = 900, 'nova tarifa ativa, anterior preservada');
