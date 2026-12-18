@@ -61,7 +61,9 @@ export function Mascot({ className, ground = true, art = 'original', eager = fal
   // Classes de layout (margens, mx-auto, shrink) vão para o contêiner do chão;
   // o restante (altura etc.) fica na imagem.
   const parts = (className ?? '').split(/\s+/).filter(Boolean);
-  const layout = parts.filter((c) => /^(mx-auto|m[trblxy]?-|shrink-0)$/.test(c));
+  // Exibição (hidden, lg:block etc.) também vai para o contêiner: na imagem,
+  // "hidden" escondia só o <img> e o chão/alt vazavam na tela.
+  const layout = parts.filter((c) => /^(mx-auto|m[trblxy]?-|shrink-0|self-|justify-self-|(sm:|md:|lg:|xl:|2xl:)?(hidden|block|flex|inline-block|grid))/.test(c));
   const imgClass = parts.filter((c) => !layout.includes(c) && c !== 'relative');
   return (
     <span className={cn('relative block w-fit leading-none', layout)}>
@@ -73,7 +75,7 @@ export function Mascot({ className, ground = true, art = 'original', eager = fal
       )}
       <img
         src={MASCOT_SRC[art]} alt={MASCOT_ALT[art]} draggable={false} width={720} height={900}
-        loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'}
+        loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async"
         className={cn('relative block w-auto max-w-full select-none object-contain', imgClass)}
       />
     </span>

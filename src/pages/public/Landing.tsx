@@ -244,12 +244,12 @@ export default function Landing() {
       </section>
 
       {/* ENTREGADORES */}
-      <section id="entregadores" className="scroll-mt-24 bg-brand-black py-20 text-white md:py-28">
-        <div className="mx-auto grid max-w-6xl xl:max-w-7xl gap-12 px-5 md:grid-cols-2 lg:gap-16">
-          <motion.div {...fade}>
+      <section id="entregadores" className="scroll-mt-24 overflow-x-clip bg-brand-black py-16 text-white sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-6xl items-start gap-10 px-5 sm:px-6 lg:grid-cols-2 lg:gap-12 xl:max-w-7xl xl:gap-16">
+          <motion.div {...fade} className="min-w-0 lg:sticky lg:top-28">
             <p className="text-sm font-bold uppercase tracking-wider text-brand-yellow">Para entregadores</p>
-            <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você entrega. Você ganha. 100% é seu!</h2>
-            <p className="mt-4 text-lg text-white/80">
+            <h2 className="mt-2 text-[2rem] font-extrabold leading-tight sm:text-4xl">Você entrega. Você ganha. 100% é seu!</h2>
+            <p className="mt-4 text-base leading-relaxed text-white/80 sm:text-lg">
               No GOLEVA, você recebe o valor integral de cada entrega. O cadastro é gratuito;
               para receber chamados de corridas, a assinatura é de apenas {monthly} por mês — faça
               quantas entregas quiser, sem pagar comissão por corrida.{trialText}
@@ -257,7 +257,7 @@ export default function Landing() {
             <p className="mt-3 text-white/65">Você vê quanto vai receber antes de aceitar. O ganho fica disponível no seu saldo assim que você finaliza a entrega.</p>
 
             {/* Plano do entregador: mensalidade e dias grátis vêm da API */}
-            <motion.div {...fade} className="mt-8 rounded-4xl border border-white/10 bg-white/[0.04] p-5">
+            <motion.div {...fade} className="mt-7 rounded-4xl border border-white/10 bg-white/[0.04] p-5 sm:mt-8 sm:p-6">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-brand-yellow">Assinatura do entregador</p>
@@ -288,31 +288,31 @@ export default function Landing() {
               {/* Exemplo ilustrativo (sem dados reais): frete integral */}
               <div className="mt-4 rounded-2xl bg-brand-black/60 p-4 text-sm">
                 <p className="text-xs font-semibold uppercase tracking-wide text-white/45">Exemplo ilustrativo</p>
-                <div className="mt-2 flex items-center justify-between">
-                  <span className="text-white/70">Corrida de 5 km (lojista paga)</span>
-                  <b>{brl(fareForDistance(5000, tariff))}</b>
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <span className="min-w-0 text-white/70">Corrida de 5 km (lojista paga)</span>
+                  <b className="shrink-0 whitespace-nowrap">{brl(fareForDistance(5000, tariff))}</b>
                 </div>
-                <div className="mt-1 flex items-center justify-between">
-                  <span className="text-white/70">Você recebe (100% do frete)</span>
-                  <b className="text-emerald-400">{brl(fareForDistance(5000, tariff))}</b>
+                <div className="mt-1 flex items-center justify-between gap-3">
+                  <span className="min-w-0 text-white/70">Você recebe (100% do frete)</span>
+                  <b className="shrink-0 whitespace-nowrap text-emerald-400">{brl(fareForDistance(5000, tariff))}</b>
                 </div>
-                <div className="mt-1 flex items-center justify-between">
-                  <span className="text-white/70">Comissão da GOLEVA por corrida</span>
-                  <b>R$ 0,00</b>
+                <div className="mt-1 flex items-center justify-between gap-3">
+                  <span className="min-w-0 text-white/70">Comissão da GOLEVA por corrida</span>
+                  <b className="shrink-0 whitespace-nowrap">R$ 0,00</b>
                 </div>
               </div>
             </motion.div>
 
-            <Link to="/cadastro/entregador"><Button size="lg" className="mt-8">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
+            <Link to="/cadastro/entregador" className="mt-7 block sm:mt-8 sm:inline-block"><Button size="lg" className="w-full justify-center sm:w-auto">Quero entregar <ArrowRight className="h-5 w-5" /></Button></Link>
           </motion.div>
-          <div className="flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
             <StepItem n={1} title="Cadastre-se e envie seus documentos" text="CNH, documento da moto e uma selfie. Seus dados ficam em ambiente privado." />
             <StepItem n={2} title="Aguarde a verificação" text="Cadastro gratuito. Após a aprovação, com a assinatura ativa (ou no período grátis), você já pode ficar online e receber chamados." />
             <StepItem n={3} title="Aceite entregas perto de você" text="Valor integral do frete, distância e rota aparecem antes do aceite — sem comissão por corrida." />
             <StepItem n={4} title="Ganho no saldo na hora" text="Finalizou, o valor já aparece no seu saldo, com extrato detalhado de cada entrega." />
             <motion.figure {...fade} className="relative mt-4">
               <div aria-hidden className="pointer-events-none absolute bottom-10 left-1/2 h-56 w-56 -translate-x-1/2 rounded-full bg-brand-orange/25 blur-3xl" />
-              <div className="relative flex items-end justify-center gap-4 lg:gap-6">
+              <div className="relative flex items-end justify-center gap-3 sm:gap-6">
                 <img
                   src={printMotoboy}
                   alt="Tela real do motoboy na GOLEVA: nova entrega de R$ 11,00 em 5,0 km, com loja, destino e botões Recusar e Aceitar (dados de exemplo)"
@@ -320,9 +320,9 @@ export default function Landing() {
                   height={706}
                   loading="lazy"
                   decoding="async"
-                  className="h-auto w-52 shrink-0 rounded-3xl border border-white/15 bg-white shadow-soft sm:w-60 lg:w-64"
+                  className="h-auto w-36 shrink-0 rounded-3xl border border-white/15 bg-white shadow-soft min-[400px]:w-44 sm:w-52 lg:w-56 xl:w-64"
                 />
-                <Mascot art="corrida" className="hidden h-56 shrink-0 lg:block xl:h-64" />
+                <Mascot art="corrida" className="w-24 shrink-0 min-[400px]:w-28 sm:w-36 lg:w-40 xl:w-48" />
               </div>
               <figcaption className="relative mt-3 text-center text-sm text-white/60">
                 Tela real do motoboy: valor e destino antes de aceitar. Dados de exemplo.
