@@ -516,6 +516,43 @@ export function adminRoutes(app: FastifyInstance): void {
     const id = uuidParam(req);
     const b = parseBody(z.object({ status: z.enum(['approved', 'rejected', 'in_review']), notes: z.string().max(300).nullable().optional() }), req);
     await adminTx(req, null, async (db) => {
+      if (b.status === 'approved') {
+        // Aprovação direta do Admin: motoboy 'pending' (cadastro incompleto,
+        // ex.: sem veículo ele nunca envia para análise) pode ser aprovado
+        // se documentos e CNH estiverem ok. Transiciona pending ->
+        // in_review -> approved na mesma transação, respeitando o trigger
+        // courier_review_docs, e audita o que faltava.
+        const c = await one<{
+          approval_status: string; pix_key: string | null; avatar_path: string | null;
+          docs: number; cnh_valid: boolean; has_vehicle: boolean;
+        }>(db, `select c.approval_status, c.pix_key, p.avatar_path,
+            (select count(distinct doc_type)::int from public.courier_documents where courier_id = c.id) as docs,
+            exists(select 1 from public.courier_documents
+                    where courier_id = c.id and doc_type = 'cnh'
+                      and cnh_expires_at >= (now() at time zone 'America/Cuiaba')::date) as cnh_valid,
+            exists(select 1 from public.courier_vehicles where courier_id = c.id) as has_vehicle
+          from public.couriers c join public.profiles p on p.id = c.id
+         where c.id = $1 for update of c`, [id]);
+        if (!c) throw new ApiError(404, 'not_found', 'Motoboy não encontrado.');
+        if (c.approval_status !== 'approved') {
+          if (c.docs < 3) throw new ApiError(409, 'missing_documents',
+            `Faltam documentos para aprovar: ${c.docs} de 3 enviados (CNH, CRLV e selfie).`);
+          if (!c.cnh_valid) throw new ApiError(409, 'cnh_expired',
+            'CNH ausente ou vencida: peça uma CNH válida antes de aprovar.');
+          if (c.approval_status !== 'in_review') {
+            const missing = [
+              ...(!c.has_vehicle ? ['veículo (moto/placa)'] : []),
+              ...(!c.pix_key ? ['chave Pix'] : []),
+              ...(!c.avatar_path ? ['foto de perfil'] : []),
+            ];
+            await query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, 'in_review', b.notes ?? null]);
+            await query(db,
+              `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+               values ($1, 'admin.courier_direct_approval', 'couriers', $2, $3::jsonb)`,
+              [req.user!.id, id, JSON.stringify({ from_status: c.approval_status, missing })]);
+          }
+        }
+      }
       await query(db, 'select public.admin_courier_decision($1, $2, $3)', [id, b.status, b.notes ?? null]);
       // Aprovado com Pix já cadastrado: subconta Woovi entra pendente.
       if (b.status === 'approved') await ensureWooviSubaccountRow(db, id);

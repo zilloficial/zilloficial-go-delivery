@@ -265,6 +265,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
   const [notes, setNotes] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmApprove, setConfirmApprove] = useState(false);
   const avatar = useSignedUrl('avatars', c?.profile.avatar_path);
   useEffect(() => {
     if (!c) return;
@@ -280,6 +281,23 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
   };
   const label: Record<string, string> = { cnh: 'CNH', vehicle_document: 'Documento do veículo (CRLV)', selfie: 'Selfie segurando a CNH' };
   const cnh = docs.find((d) => d.doc_type === 'cnh');
+  const docTypes = new Set(docs.map((d) => d.doc_type)).size;
+  const cnhDate = cnh?.cnh_expires_at ? new Date(String(cnh.cnh_expires_at).slice(0, 10) + 'T12:00') : null;
+  const cnhValid = !!cnhDate && Number.isFinite(cnhDate.getTime())
+    && String(cnh?.cnh_expires_at).slice(0, 10) >= new Date().toLocaleDateString('sv-SE');
+  const canApprove = c.approval_status !== 'approved' && docTypes >= 3 && cnhValid;
+  const approveBlock = c.approval_status === 'approved' ? 'Motoboy já aprovado.'
+    : docTypes < 3 ? `Faltam documentos: ${docTypes} de 3 enviados (CNH, CRLV e selfie).`
+    : !cnhValid ? 'CNH ausente ou vencida — peça uma CNH válida antes de aprovar.'
+    : null;
+  const checklist: { label: string; ok: boolean }[] = [
+    { label: `Status: ${APPROVAL[c.approval_status].label}`, ok: c.approval_status === 'in_review' || c.approval_status === 'approved' },
+    { label: `Documentos: ${docTypes} de 3 (CNH, CRLV, selfie)`, ok: docTypes >= 3 },
+    { label: cnhValid ? 'CNH válida' : 'CNH ausente ou vencida', ok: cnhValid },
+    { label: c.vehicle ? `Veículo: ${c.vehicle.brand} ${c.vehicle.model} · ${c.vehicle.plate}` : 'Veículo: moto/placa não cadastradas', ok: !!c.vehicle },
+    { label: c.pix_key ? 'Chave Pix cadastrada' : 'Chave Pix não cadastrada', ok: !!c.pix_key },
+    { label: c.profile.avatar_path ? 'Foto de perfil enviada' : 'Foto de perfil não enviada', ok: !!c.profile.avatar_path },
+  ];
   return (
     <Sheet open={!!c} onClose={onClose} title="Motoboy" full>
       <div className="flex items-center gap-3">
@@ -287,7 +305,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         <div><p className="text-lg font-bold">{c.profile.full_name}</p><span className="flex flex-wrap gap-1"><Badge tone={APPROVAL[c.approval_status].tone}>{APPROVAL[c.approval_status].label}</Badge>{c.profile.is_test_account && <Badge tone="yellow">Conta de teste</Badge>}</span></div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-        <Info k="CPF" v={c.profile.cpf ? maskCPF(c.profile.cpf) : '—'} />
+        <Info k="CPF (mascarado)" v={c.profile.cpf ? (c.profile.cpf.includes('*') ? c.profile.cpf : maskCPF(c.profile.cpf)) : '—'} />
         <Info k="WhatsApp" v={c.profile.phone ? maskPhone(c.profile.phone) : '—'} />
         <Info k="E-mail" v={c.profile.email ?? '—'} />
         <Info k="Cadastro" v={dateTime(c.created_at)} />
@@ -299,7 +317,7 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
           erro: 'Erro — retry em Repasses', revisao: 'Em revisão (chave trocada)',
           desativada: 'Desativada',
         }[c.woovi_subaccount_status ?? ''] ?? 'Ainda não criada'} />
-        <Info k="CNH válida até" v={cnh?.cnh_expires_at ? new Date(cnh.cnh_expires_at + 'T12:00').toLocaleDateString('pt-BR') : '—'} />
+        <Info k="CNH válida até" v={cnhDate && Number.isFinite(cnhDate.getTime()) ? cnhDate.toLocaleDateString('pt-BR') : 'não informada'} />
         <Info k="Saldo disponível" v={brl(c.wallet?.available_cents)} />
       </div>
       <CourierPix key={`pix-${c.id}`} courierId={c.id} cpf={c.profile.cpf} fullName={c.profile.full_name} onDone={onDone} />
@@ -323,13 +341,40 @@ function CourierSheet({ c, onClose, onDone }: { c: CourierRow | null; onClose: (
         ))}
       </div>
       {c.approval_notes && <div className="mt-4"><Alert tone="gray">Observação anterior: {c.approval_notes}</Alert></div>}
+      <div className="mt-5 rounded-2xl border border-black/5 bg-brand-bg p-3">
+        <h3 className="font-bold">Checklist de aprovação</h3>
+        <ul className="mt-2 space-y-1.5 text-sm">
+          {checklist.map((item) => (
+            <li key={item.label} className="flex items-center gap-2">
+              {item.ok
+                ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+                : <XCircle className="h-4 w-4 shrink-0 text-red-500" />}
+              <span className={item.ok ? '' : 'font-medium'}>{item.label}</span>
+            </li>
+          ))}
+        </ul>
+        {c.approval_status === 'pending' && canApprove && (
+          <p className="mt-2 text-sm text-brand-muted">Cadastro incompleto, mas documentos e CNH estão ok: você pode aprovar direto daqui, sem esperar o motoboy completar o cadastro.</p>
+        )}
+        {approveBlock && <p className="mt-2 text-sm font-medium text-red-600">Aprovar bloqueado: {approveBlock}</p>}
+      </div>
       <div className="mt-5 space-y-3">
           <Field label="Observação (obrigatória para reprovar)"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} /></Field>
           {err && <Alert tone="red">{err}</Alert>}
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="danger" loading={busy} onClick={() => decide('rejected')}><XCircle className="h-4 w-4" />Reprovar</Button>
-            <Button loading={busy} disabled={c.approval_status !== 'in_review' || !cnh || docs.length<3} onClick={() => decide('approved')}><CheckCircle2 className="h-4 w-4" />Aprovar</Button>
-          </div>
+          {confirmApprove ? (
+            <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-3">
+              <p className="text-sm font-medium">Aprovar mesmo sem moto/placa cadastradas? O motoboy fica aprovado e pode ficar online; peça para ele cadastrar o veículo no app.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Button variant="outline" disabled={busy} onClick={() => setConfirmApprove(false)}>Voltar</Button>
+                <Button loading={busy} onClick={() => decide('approved')}><CheckCircle2 className="h-4 w-4" />Aprovar mesmo assim</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Button variant="danger" loading={busy} onClick={() => decide('rejected')}><XCircle className="h-4 w-4" />Reprovar</Button>
+              <Button loading={busy} disabled={!canApprove} onClick={() => (c.vehicle ? decide('approved') : setConfirmApprove(true))}><CheckCircle2 className="h-4 w-4" />Aprovar</Button>
+            </div>
+          )}
       </div>
       <TestAccountToggle p={c.profile} onDone={onDone} />
       <div className="mt-4 flex justify-end"><Manage role="courier" p={c.profile} onDone={() => { onDone(); onClose(); }} /></div>
