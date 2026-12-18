@@ -574,6 +574,15 @@ export default function CourierHome() {
               <span className={`h-2.5 w-2.5 rounded-full ${activeId ? 'bg-brand-orange' : online ? 'bg-emerald-500' : 'bg-black/25'}`} />
               {activeDeliveries.length > 1 ? `${activeDeliveries.length} entregas em andamento` : activeId ? 'Entrega em andamento' : online ? 'Você está online · buscando entregas…' : 'Você está offline'}
             </p>
+            {activeId && (
+              <Link to={`/entregador/entrega/${activeId}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="mx-auto mt-2 flex w-fit items-center gap-1 rounded-full bg-brand-black px-4 py-2 text-sm font-bold text-white">
+                <Package className="h-4 w-4 text-brand-yellow" />
+                Abrir entrega em andamento
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            )}
             {msg && (
               <div className="mt-2"><Alert tone="red" icon={<AlertTriangle className="h-4 w-4" />}>{msg}</Alert></div>
             )}
