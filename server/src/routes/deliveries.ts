@@ -19,7 +19,13 @@ import { evaluateSameRoute, insertIntoQueue, SAME_ROUTE_DEFAULTS } from '../same
 async function enqueueWooviAfterFinish(
   db: Parameters<Parameters<typeof tx>[1]>[0], deliveryId: string,
 ): Promise<void> {
-  await maybeEnqueueWooviCredit(db, deliveryId).catch(() => false);
+  // Lote múltiplo: ao acertar na última, enfileira todas as do lote.
+  const rows = await query<{ id: string }>(db,
+    `select o.id from public.deliveries d
+       join public.deliveries o on o.batch_id = d.batch_id
+      where d.id = $1 and d.batch_id is not null and o.batch_settled_at is not null
+     union select $1`, [deliveryId]).catch(() => [{ id: deliveryId }]);
+  for (const r of rows) await maybeEnqueueWooviCredit(db, r.id).catch(() => false);
 }
 function fireWooviCredit(deliveryId: string): void {
   void processWooviCredits({ deliveryId, force: true }).catch(() => undefined);
@@ -677,7 +683,28 @@ export function deliveryRoutes(app: FastifyInstance): void {
       const proof = await one<{ kind: string; storage_path: string | null; created_at: Date }>(
         db, 'select kind, storage_path, created_at from public.delivery_proofs where delivery_id = $1', [id]);
       const terminalCourier = req.user!.role === 'courier' && TERMINAL.has(String(delivery.status));
+      // Lote múltiplo: valores individuais + total (débito único no fim).
+      const batchItems = delivery.batch_id ? await query<{
+        id: string; code: string; status: string; queue_position: number | null;
+        price_total_cents: number; courier_payout_cents: number;
+        batch_deferred_at: string | null; batch_settled_at: string | null;
+      }>(db,
+        `select id, code, status, queue_position, price_total_cents,
+                courier_payout_cents, batch_deferred_at, batch_settled_at
+           from public.deliveries where batch_id = $1
+          order by queue_position asc nulls last, created_at asc`,
+        [delivery.batch_id]) : [];
+      const payable = batchItems.filter((i) =>
+        i.status !== 'cancelled' || i.batch_deferred_at != null);
+      const batch = batchItems.length > 1 ? {
+        id: delivery.batch_id,
+        items: batchItems,
+        total_cents: payable.reduce((s, i) => s + Number(i.price_total_cents), 0),
+        payout_total_cents: payable.reduce((s, i) => s + Number(i.courier_payout_cents), 0),
+        settled: payable.every((i) => i.batch_settled_at != null),
+      } : null;
       return {
+        batch,
         delivery: stripDeliveryForRole(delivery, req.user!.role),
         stops: terminalCourier
           ? stops.map((s: Record<string, unknown>) => ({ ...s, number: null, complement: null, recipient_phone: null }))

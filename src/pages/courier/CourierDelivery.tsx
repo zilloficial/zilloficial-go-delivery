@@ -15,6 +15,7 @@ import { useCourierTracking } from '@/hooks/useCourierTracking';
 import { brl, CATEGORY_LABEL, km, maskPhone, minutes, SIZE_LABEL } from '@/lib/format';
 import { RouteTimeline } from './ui';
 import { DeliveryRatingCard } from '@/pages/shared/Ratings';
+import { BatchSummary, type BatchInfo } from '@/components/BatchSummary';
 import { cn } from '@/lib/cn';
 import { whatsappLink, type LatLng } from '@/lib/geo';
 import { uploadFile } from '@/lib/storage';
@@ -46,6 +47,7 @@ export default function CourierDelivery() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'red' | 'green' | 'gray'; text: string } | null>(null);
   const [stops, setStops] = useState<Stop[]>([]);
+  const [batch, setBatch] = useState<BatchInfo | null>(null);
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [justifyOpen, setJustifyOpen] = useState(false);
   const [stats, setStats] = useState<TodayStats | null>(null);
@@ -58,9 +60,10 @@ export default function CourierDelivery() {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiGet<{ delivery: D; points: unknown; stops?: Stop[] }>(`/deliveries/${id}`);
+      const data = await apiGet<{ delivery: D; points: unknown; stops?: Stop[]; batch?: BatchInfo | null }>(`/deliveries/${id}`);
       setD(data.delivery);
       setStops(data.stops ?? []);
+      setBatch(data.batch ?? null);
       setPts(parsePoints(data.points));
     } catch (e) {
       if ((e as { status?: number }).status === 404) setGone(true);
@@ -108,7 +111,10 @@ export default function CourierDelivery() {
         </motion.div>
         <h1 className="mt-4 text-3xl font-extrabold">{d.status === 'delivered' ? 'Entrega concluída!' : 'Devolução concluída!'}</h1>
         <p className="mt-6 font-display text-5xl font-extrabold text-gradient">{brl(d.courier_payout_cents)}</p>
-        <p className="text-white/60">Você ganhou nesta entrega</p>
+        <p className="text-white/60">{batch && !batch.settled
+          ? 'Entra no total do lote — você recebe tudo de uma vez no fim da última entrega'
+          : 'Você ganhou nesta entrega'}</p>
+        {batch && <div className="mt-6 w-full max-w-sm text-left"><BatchSummary batch={batch} audience="courier" /></div>}
         <div className="mt-8 grid w-full max-w-sm grid-cols-3 gap-3">
           <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Distância</p><p className="font-bold">{km(d.distance_m)}</p></div>
           <div className="rounded-2xl bg-white/5 p-3"><p className="text-xs text-white/50">Tempo</p><p className="font-bold">{minutes(took)}</p></div>
@@ -203,6 +209,7 @@ export default function CourierDelivery() {
             </div>
           </div>
         )}
+        {batch && <BatchSummary batch={batch} audience="courier" />}
         {d.added_to_delivery_id && ['courier_assigned', 'arrived_pickup'].includes(d.status) && (
           <div className="mb-4 rounded-2xl bg-brand-orangeSoft p-4 text-sm">
             <p><strong>Nova entrega adicionada na sua rota</strong> pela loja

@@ -15,6 +15,7 @@ import { haversine, whatsappLink, type LatLng } from '@/lib/geo';
 import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 import AddToRouteSheet from './AddToRouteSheet';
 import { CustomerContact } from '@/components/CustomerContact';
+import { BatchSummary, type BatchInfo } from '@/components/BatchSummary';
 
 interface Delivery {
   id: string; code: string; status: string; courier_id: string | null; created_at: string; pickup_name: string; pickup_address: string;
@@ -78,12 +79,13 @@ export default function DeliveryTracking() {
   const lastLocationLoad = useRef(0);
 
   const [proofPath, setProofPath] = useState<string | null>(null);
+  const [batch, setBatch] = useState<BatchInfo | null>(null);
   const [stops, setStops] = useState<{ seq: number; recipient_name: string; address: string; number: string | null; district: string | null; status: string }[]>([]);
   const load = useCallback(async () => {
     try {
       const data = await apiGet<{
         delivery: Delivery; points: unknown; payment: Payment | null;
-        history: HistoryRow[]; courier_info: CourierInfo | CourierInfo[] | null; proof_path: string | null; stops?: typeof stops;
+        history: HistoryRow[]; courier_info: CourierInfo | CourierInfo[] | null; proof_path: string | null; stops?: typeof stops; batch?: BatchInfo | null;
       }>(`/deliveries/${id}`);
       setD(data.delivery);
       setPayment(data.payment ?? null);
@@ -91,6 +93,7 @@ export default function DeliveryTracking() {
       setPoints(parsePoints(data.points));
       setProofPath(data.proof_path ?? null);
       setStops(data.stops ?? []);
+      setBatch(data.batch ?? null);
       const ci = Array.isArray(data.courier_info) ? data.courier_info[0] ?? null : data.courier_info;
       setCourier(ci);
       if (ci?.lat && ci?.lng) setCourierPos({ lat: ci.lat, lng: ci.lng });
@@ -259,6 +262,7 @@ export default function DeliveryTracking() {
           </Card>
         )}
 
+        {batch && <div className="mt-4"><BatchSummary batch={batch} audience="merchant" /></div>}
         {['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff'].includes(d.status) && d.courier_id && (
           <Card className="mt-4">
             <p className="font-semibold">Saiu outro pedido para a mesma rota?</p>
@@ -379,7 +383,8 @@ export default function DeliveryTracking() {
         <Link to="/lojista/entregas" className="mt-4 block text-center text-sm font-semibold text-brand-muted">Ver todas as entregas</Link>
       </motion.main>
       <AddToRouteSheet open={addRouteOpen} onClose={() => setAddRouteOpen(false)}
-        anchorId={d.id} anchorCode={d.code} storePoint={points.pickup} courierName={courier?.full_name} />
+        anchorId={d.id} anchorCode={d.code} storePoint={points.pickup} courierName={courier?.full_name}
+        batchTotalCents={batch?.total_cents ?? d.price_total_cents} />
       <CancelSheet open={cancelOpen} onClose={() => setCancelOpen(false)} onConfirm={cancel} busy={busy} />
     </div>
   );

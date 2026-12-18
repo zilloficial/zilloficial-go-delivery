@@ -726,10 +726,14 @@ export async function maybeEnqueueWooviCredit(
   if (!await wooviFlowActive(db)) return false;
   const delivery = await one<{
     courier_id: string; status: string; courier_payout_cents: number;
+    batch_id: string | null; batch_settled_at: string | null;
   }>(db,
-    'select courier_id, status, courier_payout_cents from public.deliveries where id = $1',
+    `select courier_id, status, courier_payout_cents, batch_id, batch_settled_at
+       from public.deliveries where id = $1`,
     [deliveryId]);
   if (!delivery || !['delivered', 'returned'].includes(delivery.status)) return false;
+  // Lote de entregas múltiplas: crédito só no acerto único da última.
+  if (delivery.batch_id && !delivery.batch_settled_at) return false;
   const amount = Number(delivery.courier_payout_cents);
   if (!delivery.courier_id || !(amount > 0)) return false;
   await ensureWooviSubaccountRow(db, delivery.courier_id);

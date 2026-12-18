@@ -402,6 +402,11 @@ export default function RequestDeliverySheet({ open, onClose, merchant, address,
                     <div><p className="text-sm text-white/60">Valor da entrega{quote.zone_name ? ` · zona ${quote.zone_name}` : ''}</p><p className="font-display text-3xl font-extrabold">{brl(quote.total_cents)}</p></div>
                     <p className="text-xs text-white/50">{extraStops.length ? `rota completa · ${extraStops.length + 1} paradas` : 'calculado pela rota'}</p>
                   </div>
+                  <p className="text-xs text-brand-muted">
+                    Ao confirmar, {brl(quote.total_cents)} fica <b>reservado</b> dos seus créditos.
+                    Se o mesmo entregador sair com mais entregas suas, os valores somam num lote só
+                    e o débito acontece uma única vez, ao confirmar a última entrega.
+                  </p>
                 </>
               )}
             </>

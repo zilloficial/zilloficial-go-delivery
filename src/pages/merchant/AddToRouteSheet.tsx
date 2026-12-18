@@ -27,9 +27,9 @@ interface SameRouteQuote {
  * Mesma rota: preço pelo trecho adicional, entra na fila dele.
  * Fora da rota: recusa clara e oferece chamar outro motoboy.
  */
-export default function AddToRouteSheet({ open, onClose, anchorId, anchorCode, storePoint, courierName }: {
+export default function AddToRouteSheet({ open, onClose, anchorId, anchorCode, storePoint, courierName, batchTotalCents }: {
   open: boolean; onClose: () => void; anchorId: string; anchorCode: string;
-  storePoint: LatLng; courierName?: string | null;
+  storePoint: LatLng; courierName?: string | null; batchTotalCents?: number | null;
 }) {
   const nav = useNavigate();
   const [dest, setDest] = useState({ name: '', phone: '', street: '', number: '', complement: '', district: '', reference: '' });
@@ -153,12 +153,18 @@ export default function AddToRouteSheet({ open, onClose, anchorId, anchorCode, s
             <p className="mt-2 text-sm text-white/70">
               Trecho adicional de apenas {km(result.extra_m)} — a entrega entra
               {result.insertion === 'before_anchor' ? ' antes da atual' : ' depois da atual'} na fila do entregador.
-              Preço pelo trecho adicional, reservado dos seus créditos e debitado na conclusão.
+              Preço pelo trecho adicional, reservado dos seus créditos. O lote inteiro é debitado uma única vez, ao confirmar a última entrega.
             </p>
             <div className="mt-3 flex items-end justify-between">
               <span className="flex items-center gap-2 text-sm text-white/60"><Wallet className="h-4 w-4" /> Valor desta entrega</span>
               <span className="font-display text-3xl font-extrabold">{brl(result.quote.total_cents)}</span>
             </div>
+            {batchTotalCents != null && (
+              <div className="mt-2 flex items-end justify-between border-t border-white/10 pt-3">
+                <span className="text-sm text-white/60">Novo total do lote ({brl(batchTotalCents)} + {brl(result.quote.total_cents)})</span>
+                <span className="font-display text-2xl font-extrabold text-brand-orange">{brl(batchTotalCents + result.quote.total_cents)}</span>
+              </div>
+            )}
           </div>
         )}
         {err && <Alert tone="red">{err}</Alert>}
