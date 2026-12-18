@@ -364,10 +364,19 @@ function RouteJustificationsCard() {
   const decide = async (id: string, approve: boolean) => {
     setBusy(true); setMsg(null);
     try {
-      await apiPost(`/admin/route-justifications/${id}/decide`, { approve });
-      setMsg({ tone: 'green', text: approve
-        ? 'Justificativa aprovada: valor liberado ao entregador e cobrado do lojista.'
-        : 'Justificativa negada: cancelamento e estorno mantidos.' });
+      const r = await apiPost<{ status: string; missing_cents?: number }>(
+        `/admin/route-justifications/${id}/decide`, { approve });
+      if (r.status === 'pending_negative_cap') {
+        // Teto de -R$ 8,00: não debitou nem pagou; segue pendente até
+        // o lojista recarregar o suficiente.
+        setMsg({ tone: 'red', text:
+          `Aprovação bloqueada pelo teto de saldo negativo (-R$ 8,00): nada foi debitado e o entregador ainda não recebeu. `
+          + `O lojista precisa recarregar pelo menos ${brl(r.missing_cents ?? 0)} em créditos; depois aprove de novo.` });
+      } else {
+        setMsg({ tone: 'green', text: approve
+          ? 'Justificativa aprovada: valor liberado ao entregador e cobrado do lojista.'
+          : 'Justificativa negada: cancelamento e estorno mantidos.' });
+      }
       await load();
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(false);
@@ -381,6 +390,8 @@ function RouteJustificationsCard() {
       <p className="mt-1 text-sm text-brand-muted">
         Blitz, acidente ou rua fechada com foto e depoimento. Aprovar reverte o estorno
         (debita os créditos do lojista) e credita o valor ao entregador; negar mantém o cancelamento.
+        Se o débito passaria do teto de saldo negativo (-R$ 8,00), a aprovação fica pendente
+        até o lojista recarregar o suficiente — nada é debitado nem pago antes disso.
       </p>
       {msg && <div className="mt-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
       {rows.length === 0

@@ -10,6 +10,7 @@ import {
   infinitepayEnabledFor, type MonetizationConfig,
 } from './monetization';
 import { formatBRL } from './subscription';
+import { rechargeOffset } from './negativeCap';
 import { createWooviCharge } from './woovi';
 
 /**
@@ -479,10 +480,19 @@ export async function confirmRecharge(
   await query(db,
     `insert into public.merchant_credit_wallets(merchant_id) values ($1)
      on conflict (merchant_id) do nothing`, [merchantId]);
-  const wallet = await one<{ balance_cents: number }>(db,
-    'select balance_cents from public.merchant_credit_wallets where merchant_id = $1 for update',
+  const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+    'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1 for update',
     [merchantId]);
-  const after = Number(wallet?.balance_cents ?? 0) + credits;
+  // Saldo negativo é descontado automaticamente da recarga: os
+  // créditos abatem o negativo primeiro (ex.: -R$ 8,00 + R$ 45,00 em
+  // créditos = saldo final de R$ 37,00), com o abatimento explícito
+  // na descrição do extrato e na notificação.
+  const offset = rechargeOffset({
+    balanceCents: Number(wallet?.balance_cents ?? 0),
+    reservedCents: Number(wallet?.reserved_cents ?? 0),
+    creditsCents: credits,
+  });
+  const after = offset.balanceAfterCents;
   await query(db,
     'update public.merchant_credit_wallets set balance_cents = $2, updated_at = now() where merchant_id = $1',
     [merchantId, after]);
@@ -491,7 +501,10 @@ export async function confirmRecharge(
        merchant_id, kind, amount_cents, balance_after_cents, description, idempotency_key)
      values ($1, 'recharge', $2, $3, $4, $5) on conflict (idempotency_key) do nothing`,
     [merchantId, credits, after,
-     `Recarga de créditos${rec.package_name ? ` (${rec.package_name})` : ''}`,
+     `Recarga de créditos${rec.package_name ? ` (${rec.package_name})` : ''}`
+       + (offset.offsetCents > 0
+         ? ` — +${formatBRL(credits)} abateu ${formatBRL(offset.offsetCents)} do saldo negativo; saldo final ${formatBRL(offset.availableAfterCents)}`
+         : ''),
      `recharge-credit:${rechargeId}`]);
   await query(db,
     `update public.merchant_recharges set status = 'confirmed', credited_at = now(),
@@ -521,7 +534,9 @@ export async function confirmRecharge(
   await query(db,
     'select public.notify_user_dedup($1, $2, $3, $4, $5::jsonb, $6)',
     [merchantId, 'recharge_confirmed', 'Recarga confirmada',
-     `${formatBRL(credits)} em créditos foram adicionados ao seu saldo.`,
+     offset.offsetCents > 0
+       ? `${formatBRL(credits)} em créditos entraram, abateram ${formatBRL(offset.offsetCents)} do seu saldo negativo e seu saldo final é ${formatBRL(offset.availableAfterCents)}.`
+       : `${formatBRL(credits)} em créditos foram adicionados ao seu saldo.`,
      JSON.stringify({ recharge_id: rechargeId }), `recharge:confirmed:${rechargeId}`]);
   return { duplicate: false, merchant_id: merchantId };
 }

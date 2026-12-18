@@ -15,7 +15,7 @@ import { startOfToday, useMerchant, useMerchantDeliveries } from '@/hooks/useMer
 import { apiGet } from '@/lib/api';
 import { publicUrl } from '@/lib/storage';
 import { ACTIVE_STATUSES, brl, dateTime, km } from '@/lib/format';
-import { balanceWarning, type RechargeOptions } from '@/lib/monetization';
+import { balanceWarning, MERCHANT_NEGATIVE_FLOOR_CENTS, type RechargeOptions } from '@/lib/monetization';
 import RequestDeliverySheet from './RequestDeliverySheet';
 import { MerchantPushRequiredCard, StoreLocationRequiredCard, useMerchantPushGate } from '@/components/ActivationCards';
 import { merchantPushBlocksCall, storeLocationOk } from '@/lib/activations';
@@ -175,7 +175,7 @@ export default function MerchantHome() {
               <b>{walletAvailable != null && walletAvailable < 0 ? 'Seu saldo está negativo.' : 'Saldo insuficiente para chamar entregadores.'}</b>{' '}
               {walletAvailable != null && <>Você tem {brl(walletAvailable)} disponível. </>}
               Recarregue sua carteira para voltar a chamar motoboy.
-              {walletAvailable != null && walletAvailable < 0 && <> A recarga cobre o negativo primeiro.</>}
+              {walletAvailable != null && walletAvailable < 0 && <> A recarga desconta o negativo automaticamente.{walletAvailable <= MERCHANT_NEGATIVE_FLOOR_CENTS ? ' Seu saldo está no limite de -R$ 8,00.' : ''}</>}
               <Link to="/lojista/financeiro#recarregar" className="mt-3 block">
                 <Button block size="lg"><Wallet className="h-5 w-5" /> Recarregar carteira</Button>
               </Link>

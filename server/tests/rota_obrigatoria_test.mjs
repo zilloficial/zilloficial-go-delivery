@@ -181,7 +181,7 @@ test('aprovar debita lojista e paga motoboy uma única vez; negar mantém estorn
   assert.match(adminSupport, /Aprovar e liberar valor/);
 });
 
-test('saldo insuficiente não bloqueia aprovação: fica negativo, recarga cobre, chamada barrada', () => {
+test('saldo insuficiente dentro do teto: fica negativo, recarga desconta, chamada barrada', () => {
   const decide = sql.split('function public.decide_route_justification')[1];
   // Sem bloqueio por saldo: debita mesmo assim (carteira pode ficar
   // negativa — constraint de saldo >= 0 já caiu na 0021) e paga o
@@ -193,12 +193,14 @@ test('saldo insuficiente não bloqueia aprovação: fica negativo, recarga cobre
   assert.match(decide, /balance_cents = balance_cents - d\.price_total_cents/);
   assert.match(decide, /Seu saldo ficou negativo/);
   assert.match(decide, /merchant_balance_cents/);
-  // Recarga soma sobre o saldo atual: o negativo é abatido primeiro.
-  assert.match(rechargeTs, /const after = Number\(wallet\?\.balance_cents \?\? 0\) \+ credits/);
+  // Recarga desconta o negativo automaticamente, com abatimento
+  // explícito (teto de -R$ 8,00 na 20261228; exemplo -8 + 45 = 37).
+  assert.match(rechargeTs, /rechargeOffset\(\{/);
+  assert.match(rechargeTs, /abateu \$\{formatBRL\(offset\.offsetCents\)\} do saldo negativo/);
   // Chamada continua barrada com saldo negativo/zerado, mostrando quanto falta.
   assert.match(deliveriesTs, /if \(available < totalCents\)/);
   assert.match(deliveriesTs, /Faltam \$\{fmt\(totalCents - available\)\}/);
   // Carteira do lojista mostra o negativo sem esconder.
-  assert.match(rechargeSection, /Saldo negativo — recarregue para voltar a chamar motoboy/);
+  assert.match(rechargeSection, /negativeBalanceMessage\(availableCents\)/); // teto de -R$ 8,00 (20261228)
   assert.match(rechargeSection, /availableCents < 0/);
 });

@@ -40,6 +40,7 @@ const MESSAGES: Record<string, string> = {
   justification_window_closed: 'O prazo para justificar esta entrega já passou (até 24h após o cancelamento).',
   merchant_negative_limit: 'O saldo do lojista ficaria abaixo de -R$ 8,00. Peça a recarga dele e aprove de novo — a justificativa continua pendente.',
   justification_already_pending: 'Você já tem uma justificativa em análise para esta entrega.',
+  justification_negative_cap: 'A aprovação está aguardando recarga do lojista: o débito passaria do teto de saldo negativo (-R$ 8,00).',
   proof_not_uploaded: 'A foto ainda não terminou de enviar.',
   missing_vehicle: 'Cadastre os dados da moto.',
   missing_documents: 'Envie CNH, documento do veículo e selfie.',

@@ -305,6 +305,20 @@ export function stripReturnParams(search: string | URLSearchParams): string {
 
 /* ------------------------------------------------------ saldo do lojista */
 
+/**
+ * Teto de saldo negativo do lojista (regra do Zill, 2026-12-17):
+ * o saldo de créditos nunca fica abaixo de -R$ 8,00. Espelha o piso
+ * do servidor (migration 20261230_teto_negativo.sql).
+ */
+export const MERCHANT_NEGATIVE_FLOOR_CENTS = -800;
+
+/** Mensagem do saldo negativo; no piso, explica o limite de -R$ 8,00. */
+export function negativeBalanceMessage(availableCents: number | null | undefined): string {
+  return availableCents != null && availableCents <= MERCHANT_NEGATIVE_FLOOR_CENTS
+    ? 'Saldo negativo no limite de -R$ 8,00 — recarregue para voltar a chamar motoboy. A recarga desconta o negativo automaticamente.'
+    : 'Saldo negativo — recarregue para voltar a chamar motoboy. A recarga desconta o negativo automaticamente.';
+}
+
 export type BalanceWarningLevel = 'none' | 'low' | 'blocked';
 
 export interface BalanceWarning {

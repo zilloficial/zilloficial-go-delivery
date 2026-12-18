@@ -9,7 +9,7 @@ import { apiGet, apiPost, unwrapList } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime } from '@/lib/format';
 import {
-  balanceWarning, effectiveRechargeStatus, isConfirmedStatus, METHOD_LABEL, parseMoneyToCents, paymentErrorMessage,
+  balanceWarning, effectiveRechargeStatus, isConfirmedStatus, METHOD_LABEL, negativeBalanceMessage, parseMoneyToCents, paymentErrorMessage,
   PAYMENT_STATUS_LABEL, pctFromBps, quoteCustomRecharge, ridesForBalance,
   type PayMethod, type PaymentCharge, type RechargeOptions, type RechargePackage,
   type RechargeStatus, type SubscriptionPaymentStatus,
@@ -335,7 +335,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
             <p className={`mt-1 font-display text-lg font-extrabold sm:text-2xl ${availableCents < 0 ? 'text-red-400' : ''}`}>{brl(availableCents)}</p>
             {availableCents < 0 && (
               <p className="mt-1 text-caption font-bold text-red-400">
-                Saldo negativo — recarregue para voltar a chamar motoboy. A recarga cobre o negativo primeiro.
+                {negativeBalanceMessage(availableCents)}
               </p>
             )}
           </div>
@@ -365,7 +365,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
           <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
             <b>{availableCents < 0 ? 'Seu saldo está negativo.' : 'Saldo insuficiente para chamar entregadores.'}</b>{' '}
             Você tem {brl(availableCents)} disponível — recarregue abaixo para voltar a chamar motoboy.
-            {availableCents < 0 && <> A recarga cobre o negativo primeiro.</>}
+            {availableCents < 0 && <> A recarga desconta o negativo automaticamente.</>}
           </Alert>
         </div>
       )}
@@ -551,9 +551,21 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
               <dt className="font-bold">Total a pagar</dt>
               <dd className="font-display font-extrabold">{brl(quote.total_cents)}</dd>
             </div>
-            <div className="flex justify-between text-xs text-brand-muted">
-              <dt>Saldo disponível após a recarga</dt>
-              <dd>{brl((opts.available_cents ?? opts.balance_cents - opts.reserved_cents) + quote.credits_cents)}</dd>
+            {availableCents < 0 && (
+              <>
+                <div className="flex justify-between text-sm">
+                  <dt className="text-brand-muted">Saldo negativo atual</dt>
+                  <dd className="font-bold text-red-600">{brl(availableCents)}</dd>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <dt className="text-brand-muted">Abatimento automático do negativo</dt>
+                  <dd className="font-bold text-red-600">−{brl(Math.min(-availableCents, quote.credits_cents))}</dd>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between border-t border-black/5 pt-2 text-sm">
+              <dt className="font-bold">Saldo final após a recarga</dt>
+              <dd className="font-display font-extrabold">{brl(availableCents + quote.credits_cents)}</dd>
             </div>
           </dl>
           {infinitepayMode ? (

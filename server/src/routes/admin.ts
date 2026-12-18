@@ -14,6 +14,7 @@ import { pagination, parseBody, uuidParam } from './helpers';
 import { BUCKETS, generatedPath, removeFileFromDisk, sniffMime, writeFileToDisk } from '../uploads';
 import { isValidCpf, onlyDigits, sameName } from '../cpf';
 import { getMonetizationConfig, saveMonetizationConfig } from '../monetization';
+import { MERCHANT_NEGATIVE_FLOOR_CENTS } from '../negativeCap';
 import { BROADCAST_TEMPLATES, isInternalAppLink, pixStatus, templateAudienceError } from '../broadcast';
 import { ensureWooviSubaccountRow, processWooviSubaccounts } from '../woovi';
 
@@ -678,7 +679,9 @@ export function adminRoutes(app: FastifyInstance): void {
       const before = Number(wallet?.balance_cents ?? 0);
       const reserved = Number(wallet?.reserved_cents ?? 0);
       const after = before + b.amount_cents;
-      if (after < reserved) {
+      // Teto de negativo: ajuste manual nunca passa do piso de -R$ 8,00
+      // (na prática nem negativa: o saldo não cai abaixo do reservado).
+      if (after < Math.max(reserved, MERCHANT_NEGATIVE_FLOOR_CENTS)) {
         const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         throw new ApiError(422, 'insufficient_credits', `Saldo insuficiente para remover: o lojista tem ${fmt(before)}.`);
       }

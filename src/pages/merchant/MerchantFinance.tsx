@@ -16,7 +16,7 @@ import {
   classifyCreditTx, CREDIT_TX_LABEL, WALLET_FILTERS, type WalletEntryKind,
 } from '@/lib/wallet';
 import { RechargeSection, type MerchantWallet } from './RechargeSection';
-import { effectiveRechargeStatus, PAYMENT_STATUS_LABEL } from '@/lib/monetization';
+import { effectiveRechargeStatus, negativeBalanceMessage, PAYMENT_STATUS_LABEL } from '@/lib/monetization';
 import { Pagination, usePagination } from '@/components/Pagination';
 
 interface PaymentRow {
@@ -135,7 +135,7 @@ export default function MerchantFinance() {
                 <p className={`font-display text-4xl font-extrabold leading-none ${balance != null && balance < 0 ? 'text-red-400' : ''}`}>{balance != null ? <AnimatedMoney cents={balance} hidden={hidden} /> : '—'}</p>
                 {balance != null && balance < 0 && (
                   <p className="mt-2 text-sm font-bold text-red-400">
-                    Saldo negativo — recarregue para voltar a chamar motoboy. A recarga cobre o negativo primeiro.
+                    {negativeBalanceMessage(balance)}
                   </p>
                 )}
                 <p className="mt-2 text-xs leading-relaxed text-white/50">
@@ -200,7 +200,7 @@ export default function MerchantFinance() {
                     <Icon className="h-5 w-5" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">
+                    <p className="break-words font-semibold leading-snug">
                       {t.description || CREDIT_TX_LABEL[t.kind] || t.kind}{t.delivery_code ? ` · ${t.delivery_code}` : ''}
                     </p>
                     <p className="text-xs text-brand-muted">{dateTime(t.created_at)} · saldo após: {money(t.balance_after_cents)}</p>
@@ -244,7 +244,7 @@ export default function MerchantFinance() {
               <div key={r.id} className="flex items-center gap-3 p-3">
                 <div className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-bg"><Receipt className="h-5 w-5 text-brand-muted" /></div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{r.deliveries?.code} · {r.deliveries?.recipient_name}</p>
+                  <p className="break-words font-semibold leading-snug">{r.deliveries?.code} · {r.deliveries?.recipient_name}</p>
                   <p className="text-xs text-brand-muted">{dateTime(r.created_at)} · {r.method === 'pix' ? 'Pix' : r.method === 'app_credits' ? 'Créditos do app' : 'Cartão'}</p>
                   <div className="mt-1 flex items-center gap-2">
                     <Badge tone={STATUS[r.status]?.tone ?? 'gray'}>{STATUS[r.status]?.label ?? r.status}</Badge>
