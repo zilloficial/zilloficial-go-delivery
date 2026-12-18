@@ -25,13 +25,16 @@ export function LocationPicker({ value, onChange, onPlace, kind = 'store', bias 
       <div className="relative">
         <MapView key={value ? 'has' : 'none'} center={value ?? bias ?? { lat: -15.78, lng: -47.93 }} zoom={value ? 17 : 4}
           className="h-64 shrink-0 touch-none rounded-3xl md:h-80" fit={false}
+          onMapClick={onChange}
           markers={value ? [{ id: 'p', position: value, kind, draggable: true, onDragEnd: onChange }] : []} />
         <button type="button" onClick={useMyLocation} disabled={locating}
           className="glass absolute bottom-12 right-3 z-10 flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-soft">
           <Crosshair className="h-4 w-4 text-brand-orange" />{locating ? 'Localizando…' : 'Usar minha localização'}
         </button>
       </div>
-      <p className="text-xs text-brand-muted">{geoError ?? 'Arraste o marcador para ajustar o ponto exato.'}</p>
+      <p className="text-xs text-brand-muted">{geoError ?? (value
+        ? 'Toque no mapa ou arraste o marcador para ajustar o ponto exato.'
+        : 'Busque o endereço, use sua localização ou toque no mapa para marcar o ponto.')}</p>
     </div>
   );
 }

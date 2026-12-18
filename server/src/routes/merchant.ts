@@ -4,7 +4,7 @@ import { requireAuth } from '../auth';
 import { hitRateLimit, one, query, tx, type Db } from '../db';
 import { ApiError } from '../errors';
 import { sanitizePath } from '../uploads';
-import { digits, pagination, parseBody } from './helpers';
+import { digits, optionalDigits, pagination, parseBody } from './helpers';
 import { checkCnpjCnae, CNAE_BLOCK_MESSAGE, type CnaeCheck } from '../cnae';
 
 export function isValidCNPJ(v: string): boolean {
@@ -107,11 +107,11 @@ export function merchantRoutes(app: FastifyInstance): void {
     const b = parseBody(z.object({
       trade_name: z.string().trim().min(2).max(120).optional(),
       legal_name: z.string().trim().max(200).nullable().optional(),
-      cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/).refine(isValidCNPJ)).nullable().optional(),
+      cnpj: optionalDigits(/^\d{14}$/, isValidCNPJ),
       segment: z.string().trim().max(120).nullable().optional(),
       what_sells: z.string().trim().min(3).max(300).nullable().optional(),
       logo_path: z.string().max(300).nullable().optional(),
-      business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).nullable().optional(),
+      business_phone: optionalDigits(/^\d{10,13}$/),
     }), req);
     if (b.logo_path) {
       let clean: string;

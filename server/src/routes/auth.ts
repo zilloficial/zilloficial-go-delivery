@@ -16,7 +16,7 @@ import { config } from '../config';
 import { confirmEmailMail, passwordResetMail, sendMail, smtpConfigured } from '../mail';
 import { hitRateLimit, one, query, tx } from '../db';
 import { ApiError } from '../errors';
-import { digits, parseBody } from './helpers';
+import { digits, optionalDigits, parseBody } from './helpers';
 import { isValidCpf } from '../cpf';
 import { assertStoreCnae, isValidCNPJ, saveCnaeCheck } from './merchant';
 
@@ -26,15 +26,15 @@ const SignupBody = z.object({
   metadata: z.object({
     role: z.enum(['merchant', 'courier']),
     full_name: z.string().trim().min(3).max(120),
-    cpf: z.string().transform(digits).pipe(z.string().regex(/^\d{11}$/).refine(isValidCpf)).optional(),
-    phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
+    cpf: optionalDigits(/^\d{11}$/, isValidCpf),
+    phone: optionalDigits(/^\d{10,13}$/),
     birth_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     trade_name: z.string().trim().min(2).max(120).optional(),
     legal_name: z.string().trim().max(200).optional(),
-    cnpj: z.string().transform(digits).pipe(z.string().regex(/^\d{14}$/).refine(isValidCNPJ)).optional(),
+    cnpj: optionalDigits(/^\d{14}$/, isValidCNPJ),
     segment: z.string().trim().max(120).optional(),
     what_sells: z.string().trim().min(3).max(300).optional(),
-    business_phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)).optional(),
+    business_phone: optionalDigits(/^\d{10,13}$/),
     terms_version: z.string().max(40).optional(),
     user_agent: z.string().max(300).optional(),
     address: z.object({

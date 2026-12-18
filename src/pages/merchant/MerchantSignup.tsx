@@ -111,8 +111,13 @@ export default function MerchantSignup() {
     try {
       const outcome = await signUp(f.email, f.password, {
         role: 'merchant', full_name: f.full_name.trim(), cpf: onlyDigits(f.cpf), phone: onlyDigits(f.phone),
-        trade_name: f.trade_name.trim(), legal_name: f.legal_name.trim(), cnpj: onlyDigits(f.cnpj), segment: f.segment, what_sells: f.what_sells.trim(),
-        business_phone: onlyDigits(f.business_phone), terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
+        trade_name: f.trade_name.trim(), segment: f.segment, what_sells: f.what_sells.trim(),
+        // Opcionais vazios vão omitidos: mandar '' fazia o servidor recusar
+        // o cadastro inteiro (telefone comercial/CNPJ não preenchidos).
+        ...(f.legal_name.trim() ? { legal_name: f.legal_name.trim() } : {}),
+        ...(onlyDigits(f.cnpj) ? { cnpj: onlyDigits(f.cnpj) } : {}),
+        ...(onlyDigits(f.business_phone) ? { business_phone: onlyDigits(f.business_phone) } : {}),
+        terms_version: TERMS_VERSION, user_agent: navigator.userAgent.slice(0, 200),
         address: {
           cep: onlyDigits(f.cep), street: f.street.trim(), number: f.number.trim(), district: f.district.trim(), city: f.city.trim(),
           state: f.state.toUpperCase(), complement: f.complement.trim(), reference: f.reference.trim(), lat: point!.lat, lng: point!.lng,
