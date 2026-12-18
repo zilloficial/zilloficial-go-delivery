@@ -79,6 +79,8 @@ export function AppRatingCard() {
 /**
  * Avaliação mútua pós-entrega: lojista avalia motoboy, motoboy avalia lojista.
  * Só a equipe GO vê quem avaliou e o comentário; o avaliado vê só a média dele.
+ * Definitiva (pedido do dono 2026-12-17): enviou, o formulário some e não
+ * dá para apagar nem mudar — reabrir a entrega não traz a avaliação de volta.
  */
 export function DeliveryRatingCard({ deliveryId, targetLabel, dark }: {
   deliveryId: string; targetLabel: string; dark?: boolean;
@@ -86,30 +88,41 @@ export function DeliveryRatingCard({ deliveryId, targetLabel, dark }: {
   const [canRate, setCanRate] = useState<boolean | null>(null);
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [justSent, setJustSent] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    apiGet<{ can_rate: boolean; rating: SavedRating | null }>(`/deliveries/${deliveryId}/rating`)
+    apiGet<{ can_rate: boolean; already_rated?: boolean; rating: SavedRating | null }>(
+      `/deliveries/${deliveryId}/rating`)
       .then((r) => {
-        setCanRate(r.can_rate);
-        if (r.rating) { setStars(r.rating.stars); setComment(r.rating.comment ?? ''); setSaved(true); }
+        // Já avaliou: nada de formulário de volta, nem a nota enviada.
+        setCanRate(r.can_rate && !r.already_rated && !r.rating);
       })
       .catch(() => setCanRate(false));
   }, [deliveryId]);
-
-  if (!canRate) return null;
 
   const save = async () => {
     setBusy(true); setMsg(null);
     try {
       await apiPut(`/deliveries/${deliveryId}/rating`, { stars, comment: comment.trim() || undefined });
-      setSaved(true);
-      setMsg({ tone: 'green', text: 'Avaliação registrada. Obrigado!' });
+      setJustSent(true);
+      setCanRate(false);
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(false);
   };
+
+  if (justSent) {
+    const thanks = (
+      <p className={cn('text-sm font-semibold', dark ? 'text-white/80' : 'text-brand-muted')}>
+        Obrigado pela avaliação!
+      </p>
+    );
+    return dark
+      ? <div className="mt-6 w-full max-w-sm rounded-3xl bg-white/5 p-4">{thanks}</div>
+      : <Card className="mt-4">{thanks}</Card>;
+  }
+  if (!canRate) return null;
 
   const inner = (
     <div className="space-y-3 text-left">
@@ -118,7 +131,7 @@ export function DeliveryRatingCard({ deliveryId, targetLabel, dark }: {
           Avaliar {targetLabel}
         </h2>
         <p className={cn('text-sm', dark ? 'text-white/60' : 'text-brand-muted')}>
-          Só a equipe GO vê sua avaliação e comentário.
+          Só a equipe GO vê sua avaliação e comentário. Depois de enviar, não dá para apagar ou mudar.
         </p>
       </div>
       <Stars value={stars} onChange={setStars} />
@@ -126,7 +139,7 @@ export function DeliveryRatingCard({ deliveryId, targetLabel, dark }: {
         placeholder="Comentário (opcional)" aria-label="Comentário da avaliação" />
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       <Button block loading={busy} disabled={stars === 0} onClick={save}>
-        {saved ? 'Atualizar avaliação' : 'Enviar avaliação'}
+        Enviar avaliação
       </Button>
     </div>
   );

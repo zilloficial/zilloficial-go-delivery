@@ -179,10 +179,13 @@ export function communityRoutes(app: FastifyInstance): void {
       if (!delivery) throw new ApiError(404, 'delivery_not_found', 'Entrega não encontrada.');
       const target = deliveryRatingTarget(delivery, req.user!.id);
       if ('error' in target) return { can_rate: false, reason: target.error, rating: null };
+      // Avaliação definitiva: já enviou, o formulário não volta e a nota
+      // enviada não é devolvida para apagar/editar.
       const rating = await one(db,
-        `select stars, comment, updated_at from public.delivery_ratings
+        `select id from public.delivery_ratings
           where delivery_id = $1 and rater_id = $2`, [id, req.user!.id]);
-      return { can_rate: true, rating };
+      if (rating) return { can_rate: false, already_rated: true, rating: null };
+      return { can_rate: true, already_rated: false, rating: null };
     });
   });
 
@@ -195,15 +198,31 @@ export function communityRoutes(app: FastifyInstance): void {
       if (!delivery) throw new ApiError(404, 'delivery_not_found', 'Entrega não encontrada.');
       const target = deliveryRatingTarget(delivery, req.user!.id);
       if ('error' in target) throw new ApiError(403, 'rating_forbidden', target.error);
-      const rating = await one(db,
+      // Definitiva: o primeiro envio vale. Reenvio igual é idempotente
+      // (retry de rede); reenvio diferente é recusado, nunca sobrescreve.
+      const rating = await one<{ stars: number; comment: string | null; updated_at: string }>(db,
         `insert into public.delivery_ratings(delivery_id, rater_id, ratee_id, rater_role, stars, comment)
          values ($1, $2, $3, $4, $5, $6)
-         on conflict (delivery_id, rater_id) do update
-           set stars = excluded.stars, comment = excluded.comment, updated_at = now()
+         on conflict (delivery_id, rater_id) do nothing
          returning stars, comment, updated_at`,
         [id, req.user!.id, target.rateeId, target.raterRole, b.stars, b.comment || null]);
-      return { rating };
+      if (rating) return { rating };
+      const existing = await one<{ stars: number; comment: string | null; updated_at: string }>(db,
+        `select stars, comment, updated_at from public.delivery_ratings
+          where delivery_id = $1 and rater_id = $2`, [id, req.user!.id]);
+      if (existing && existing.stars === b.stars
+        && (existing.comment ?? null) === (b.comment || null)) {
+        return { rating: existing };
+      }
+      throw new ApiError(409, 'rating_already_sent',
+        'Avaliação já enviada. Ela é definitiva e não pode ser apagada ou alterada.');
     });
+  });
+
+  // Avaliação enviada não se apaga — nem pelo autor.
+  app.delete('/deliveries/:id/rating', auth, async () => {
+    throw new ApiError(403, 'rating_definitive',
+      'Avaliação já enviada é definitiva e não pode ser apagada ou alterada.');
   });
 
   // Própria média recebida: sem quem avaliou, sem comentários (anti-retaliação).

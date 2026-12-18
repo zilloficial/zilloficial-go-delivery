@@ -53,6 +53,22 @@ test('avaliação mútua só entre as partes da entrega concluída/devolvida', (
   assert.match(migration, /unique \(delivery_id, rater_id\)/);
 });
 
+test('avaliação da entrega é definitiva: não sobrescreve, não apaga, não volta', () => {
+  // Primeiro envio vale; conflito não atualiza (sem upsert na entrega).
+  assert.match(routes, /on conflict \(delivery_id, rater_id\) do nothing/);
+  assert.doesNotMatch(routes, /on conflict \(delivery_id, rater_id\) do update/);
+  // Reenvio diferente recusado; igual é idempotente.
+  assert.match(routes, /409, 'rating_already_sent'/);
+  assert.match(routes, /existing\.stars === b\.stars/);
+  // Apagar recusado até para o autor.
+  assert.match(routes, /app\.delete\('\/deliveries\/:id\/rating'/);
+  assert.match(routes, /403, 'rating_definitive'/);
+  // Já avaliou: servidor não devolve a nota e o formulário não reaparece.
+  assert.match(routes, /already_rated: true, rating: null/);
+  // Admin continua vendo as avaliações como antes.
+  assert.match(routes, /app\.get\('\/admin\/delivery-ratings'/);
+});
+
 test('avaliado só vê a própria média; Admin modera e responde como GO', () => {
   assert.match(routes, /app\.get\('\/me\/rating-summary'/);
   assert.match(routes, /app\.get\('\/admin\/community\/posts'/);

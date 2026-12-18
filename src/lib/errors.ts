@@ -62,6 +62,8 @@ const MESSAGES: Record<string, string> = {
   version_not_newer: 'A versão precisa ser maior que a publicada.',
   no_preview_version: 'Não há versão em preparação para publicar. Salve a preparação primeiro.',
   no_update_available: 'Nenhuma atualização disponível no momento.',
+  rating_already_sent: 'Avaliação já enviada. Ela é definitiva e não pode ser apagada ou alterada.',
+  rating_definitive: 'Avaliação já enviada é definitiva e não pode ser apagada ou alterada.',
   internal_error: 'Algo deu errado. Tente novamente.',
   withdraw_register_failed: 'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GO confere o motivo no painel.',
   network_error: 'Não foi possível falar com o servidor agora. Confira a conexão e tente de novo.',
