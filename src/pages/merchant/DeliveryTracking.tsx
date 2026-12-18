@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Check, Copy, ExternalLink, MessageCircle, Phone, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, ExternalLink, MessageCircle, Navigation, Phone, RefreshCw, X } from 'lucide-react';
 import { Mascot } from '@/components/brand';
 import { Avatar, ErrorScreen, FullScreenLoader } from '@/components/layout';
 import { MapView, type MapMarker } from '@/components/map/MapView';
@@ -73,6 +73,9 @@ export default function DeliveryTracking() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Mapa segue o entregador em tempo real; arrastar pausa e o botão retoma.
+  const [following, setFollowing] = useState(true);
+  const lastLocationLoad = useRef(0);
 
   const [proofPath, setProofPath] = useState<string | null>(null);
   const [stops, setStops] = useState<{ seq: number; recipient_name: string; address: string; number: string | null; district: string | null; status: string }[]>([]);
@@ -107,7 +110,16 @@ export default function DeliveryTracking() {
       if (eventId && eventId !== id) return;
       if (event.type === 'delivery.location.updated') {
         const pos = eventLatLng(event.data);
-        if (pos) setCourierPos(pos);
+        if (pos) { setCourierPos(pos); return; }
+        // O evento de localização não traz coordenadas (payload mínimo do
+        // servidor): relê a entrega para pegar a posição nova na hora, sem
+        // esperar o polling de 15 s — era isso que deixava o entregador
+        // sair do quadro com o mapa parado.
+        const now = Date.now();
+        if (now - lastLocationLoad.current >= 3000) {
+          lastLocationLoad.current = now;
+          load();
+        }
         return;
       }
       if (event.type === 'delivery.updated' || event.type === 'payment.updated') load();
@@ -158,7 +170,22 @@ export default function DeliveryTracking() {
           routePoints={active && courierPos && target
             ? [{ lat: Math.round(courierPos.lat * 1000) / 1000, lng: Math.round(courierPos.lng * 1000) / 1000 }, target]
             : [points.pickup, points.dropoff]}
+          follow={following && active && courierPos && target ? { position: courierPos, include: [target] } : null}
+          onUserPan={() => setFollowing(false)}
           className="h-[52dvh] md:h-[58dvh] lg:h-[62dvh]" padding={70} />
+        {active && courierPos && (
+          following ? (
+            <button onClick={() => setFollowing(true)} aria-label="Seguindo o entregador"
+              className="glass absolute bottom-12 right-4 grid h-12 min-h-[44px] w-12 min-w-[44px] place-items-center rounded-2xl shadow-soft">
+              <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" />
+            </button>
+          ) : (
+            <button onClick={() => setFollowing(true)}
+              className="absolute bottom-12 right-4 flex min-h-[44px] items-center gap-2 rounded-2xl bg-brand-black px-4 py-2.5 text-sm font-bold text-white shadow-lift">
+              <Navigation className="h-4 w-4 text-brand-orange" /> Seguir entregador
+            </button>
+          )
+        )}
         <button onClick={() => nav(-1)} className="glass absolute left-4 top-[calc(var(--go-top-banner,0px)+env(safe-area-inset-top,0px)+1rem)] grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-[calc(var(--go-top-banner,0px)+env(safe-area-inset-top,0px)+1rem)]">{d.code}</Badge>
       </div>

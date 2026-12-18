@@ -10,6 +10,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { MapPinOff, Navigation, Store, MapPin, Plus, Minus } from 'lucide-react';
 import { decodePolyline, haversine, type LatLng } from '@/lib/geo';
+import { followCamera, interpolatePosition, shouldAnimateMarker } from '@/lib/mapFollow';
 import { cn } from '@/lib/cn';
 import { resolveMapStyle } from './basemapStyle';
 import { isFinePointer, wheelAction } from './mapGestures';
@@ -244,14 +245,16 @@ export function MapView({
   /** Pontos coleta→entrega: desenha a rota real pelas ruas (OSRM via maplibre-gl-directions). */
   routePoints?: LatLng[]; onRouteInfo?: (info: RouteInfo) => void;
   className?: string; zoom?: number; fit?: boolean; padding?: number; /** Teto do zoom ao enquadrar: marcadores próximos não fecham demais (cidade/bairro visível). */ maxFitZoom?: number; children?: ReactNode; onCenterChanged?: (p: LatLng) => void; onMapClick?: (p: LatLng) => void;
-  /** Navegação: mapa segue a posição (com rumo, quando houver). Null = livre. */
-  follow?: { position: LatLng; heading?: number | null } | null;
+  /** Seguir em tempo real: câmera acompanha a posição (com rumo, quando
+   *  houver). `include` = coleta/destino para enquadrar junto quando perto.
+   *  Null = mapa livre (arrastar pausa; quem chama mostra "Seguir entregador"). */
+  follow?: { position: LatLng; heading?: number | null; include?: LatLng[] } | null;
   /** Usuário arrastou o mapa: quem chama pode pausar o seguir. */
   onUserPan?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<Map<string, { marker: maplibregl.Marker; root: Root }>>(new Map());
+  const markersRef = useRef<Map<string, { marker: maplibregl.Marker; root: Root; anim?: number }>>(new Map());
   const directionsRef = useRef<MapLibreGlDirections | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [failed, setFailed] = useState(false);
@@ -356,7 +359,7 @@ export function MapView({
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       resizeObserver?.disconnect();
       containerRef.current?.removeEventListener('wheel', onWheel);
-      markersMap.forEach(({ marker, root }) => { marker.remove(); root.unmount(); });
+      markersMap.forEach(({ marker, root, anim }) => { if (anim) cancelAnimationFrame(anim); marker.remove(); root.unmount(); });
       markersMap.clear();
       directionsRef.current?.destroy();
       directionsRef.current = null;
@@ -376,7 +379,23 @@ export function MapView({
       seen.add(mk.id);
       const existing = current.get(mk.id);
       if (existing) {
-        existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
+        // Entregador desliza da posição antiga à nova (GPS chega a cada
+        // poucos segundos) em vez de pular; salto grande vai direto.
+        const ll = existing.marker.getLngLat();
+        const from = { lat: ll.lat, lng: ll.lng };
+        if (existing.anim) cancelAnimationFrame(existing.anim);
+        if ((mk.kind.startsWith('courier') || mk.kind.startsWith('me-')) && shouldAnimateMarker(from, mk.position)) {
+          const start = performance.now();
+          const step = (now: number) => {
+            const t = Math.min(1, (now - start) / 900);
+            const p = interpolatePosition(from, mk.position, t);
+            existing.marker.setLngLat([p.lng, p.lat]);
+            if (t < 1) existing.anim = requestAnimationFrame(step);
+          };
+          existing.anim = requestAnimationFrame(step);
+        } else {
+          existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
+        }
         existing.root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} />);
         const el = existing.marker.getElement();
         if (mk.title) {
@@ -413,7 +432,7 @@ export function MapView({
       }
     }
     for (const [id, entry] of current) {
-      if (!seen.has(id)) { entry.marker.remove(); entry.root.unmount(); current.delete(id); }
+      if (!seen.has(id)) { if (entry.anim) cancelAnimationFrame(entry.anim); entry.marker.remove(); entry.root.unmount(); current.delete(id); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, markersKey]);
@@ -490,8 +509,10 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, routeKey, fallbackKey]);
 
-  // enquadramento
-  const fitPoints = fit
+  // enquadramento (só sem seguir: com o seguir ligado, quem manda na
+  // câmera é o efeito abaixo — os dois brigando faziam o mapa não
+  // acompanhar o entregador)
+  const fitPoints = fit && !follow
     ? [...markers.map((m) => m.position), ...(routePoints ?? []), ...(fallbackPath.length ? [fallbackPath[0], fallbackPath[fallbackPath.length - 1]] : [])]
     : [];
   const fitKey = fitPoints.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|');
@@ -504,18 +525,27 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, fitKey]);
 
-  // navegação: segue a posição do motoboy, girando com o rumo do GPS
+  // seguir em tempo real: câmera acompanha o entregador a cada posição
+  // nova, com movimento suave. Destino perto enquadra junto; longe,
+  // centra nele. Com rumo (navegação), gira o mapa na direção dele.
   const followKey = follow
-    ? `${follow.position.lat.toFixed(5)},${follow.position.lng.toFixed(5)}:${follow.heading == null ? '' : Math.round(follow.heading / 10)}`
+    ? `${follow.position.lat.toFixed(5)},${follow.position.lng.toFixed(5)}:${follow.heading == null ? '' : Math.round(follow.heading / 10)}:${(follow.include ?? []).map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|')}`
     : '';
   useEffect(() => {
     if (!map || !follow) return;
-    map.easeTo({
-      center: [follow.position.lng, follow.position.lat],
-      zoom: Math.max(map.getZoom(), 16),
-      ...(follow.heading != null && Number.isFinite(follow.heading) ? { bearing: follow.heading } : {}),
-      duration: 600,
-    });
+    const cam = followCamera(follow.position, follow.include ?? [], map.getZoom(), { heading: follow.heading });
+    if (cam.mode === 'fit') {
+      const b = new maplibregl.LngLatBounds();
+      cam.points.forEach((p) => b.extend([p.lng, p.lat]));
+      map.fitBounds(b, { padding, maxZoom: 16, duration: 900 });
+    } else {
+      map.easeTo({
+        center: [cam.center.lng, cam.center.lat],
+        zoom: cam.zoom,
+        ...(follow.heading != null && Number.isFinite(follow.heading) ? { bearing: follow.heading } : {}),
+        duration: 900,
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, followKey]);
 

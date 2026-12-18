@@ -186,6 +186,9 @@ export default function CourierHome() {
   // usa os dois canais: SSE fora com a API respondendo é conectado.
   const [apiOk, setApiOk] = useState(true);
   const [recenter, setRecenter] = useState(0);
+  // Mapa segue o motoboy em tempo real; arrastar pausa, botão de
+  // localização retoma. Com oferta na tela, o enquadramento da rota manda.
+  const [following, setFollowing] = useState(true);
   const [locating, setLocating] = useState(false);
   // GPS obrigatório para ficar online: estado da permissão sem pedir nada
   // sozinho — o pedido só acontece no toque dele (ficar online/ativar GPS).
@@ -498,6 +501,7 @@ export default function CourierHome() {
       const target = await resolveLocateTarget(me);
       if (!me) setFallbackPos(target);
       centeredOnce.current = true;
+      setFollowing(true);
       setMsg(null);
       setRecenter((n) => n + 1);
     } catch (e) {
@@ -511,7 +515,9 @@ export default function CourierHome() {
   return (
     <div className="fixed inset-0 overflow-hidden overscroll-none bg-white [--go-map-attrib-bottom:calc(env(safe-area-inset-bottom,0px)+10.75rem)]">
         <MapView center={me ?? { lat: -15.78, lng: -47.93 }} zoom={me ? 15 : 4} markers={markers} polyline={offer?.route_polyline} routePoints={offer ? [{ lat: offer.pickup_lat, lng: offer.pickup_lng }, { lat: offer.dropoff_lat, lng: offer.dropoff_lng }] : undefined}
-          fit={!!offer} padding={80} zones={zones} className="absolute inset-0 h-full">
+          fit={!!offer} padding={80} zones={zones} className="absolute inset-0 h-full"
+          follow={following && !offer && me ? { position: me } : null}
+          onUserPan={() => setFollowing(false)}>
           <PanTo target={me} nonce={recenter} />
         </MapView>
 

@@ -50,6 +50,8 @@ export default function CourierDelivery() {
   const [justifyOpen, setJustifyOpen] = useState(false);
   const [stats, setStats] = useState<TodayStats | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  // Mapa segue o motoboy em tempo real; arrastar pausa e o botão retoma.
+  const [following, setFollowing] = useState(true);
   const active = !!d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
   const { activeDeliveries } = useCourier();
   const tracking = useCourierTracking(active, true);
@@ -162,7 +164,23 @@ export default function CourierDelivery() {
   return (
     <div className="min-h-dvh bg-white">
       <div className="relative [--go-map-attrib-bottom:2rem]">
-        <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, ...(stops.length ? stops.map((x) => ({ lat: x.lat, lng: x.lng })) : [pts.dropoff])]} className="h-[48dvh] md:h-[56dvh]" padding={60} />
+        <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, ...(stops.length ? stops.map((x) => ({ lat: x.lat, lng: x.lng })) : [pts.dropoff])]}
+          follow={following && active && tracking.position ? { position: tracking.position, include: [target] } : null}
+          onUserPan={() => setFollowing(false)}
+          className="h-[48dvh] md:h-[56dvh]" padding={60} />
+        {active && tracking.position && (
+          following ? (
+            <button onClick={() => setFollowing(true)} aria-label="Seguindo você"
+              className="glass absolute bottom-10 right-4 grid h-12 min-h-[44px] w-12 min-w-[44px] place-items-center rounded-2xl shadow-soft">
+              <Navigation className="h-5 w-5 fill-brand-orange text-brand-orange" />
+            </button>
+          ) : (
+            <button onClick={() => setFollowing(true)}
+              className="absolute bottom-10 right-4 flex min-h-[44px] items-center gap-2 rounded-2xl bg-brand-black px-4 py-2.5 text-sm font-bold text-white shadow-lift">
+              <Navigation className="h-4 w-4 text-brand-orange" /> Seguir você
+            </button>
+          )
+        )}
         <button onClick={() => nav('/entregador')} className="glass absolute left-4 top-4 grid h-11 w-11 place-items-center rounded-2xl shadow-soft" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></button>
         <Badge tone="dark" className="absolute right-4 top-4">{d.code} · etapa {stepIdx}/4</Badge>
       </div>
