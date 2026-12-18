@@ -408,10 +408,10 @@ export function AdminCouriers() {
           { value: 'rejected', label: 'Reprovados' }, { value: 'pending', label: 'Incompletos' }, { value: 'all', label: 'Todos' },
         ]} /></div>
       </div>
-      <div className="card mt-4 divide-y divide-black/5 p-2 xl:grid xl:grid-cols-2 xl:gap-x-4">
+      <div className="card mt-4 divide-y divide-black/5 p-2">
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum motoboy neste filtro.</p> : list.map((r) => (
-          <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
-            <div className="min-w-0 flex-1">
+          <button key={r.id} onClick={() => setSel(r)} className="flex w-full flex-wrap items-center gap-3 p-3 text-left hover:bg-brand-bg">
+            <div className="min-w-0 flex-1 basis-56">
               <p className="truncate font-semibold">{r.profile.full_name} {r.profile.is_test_account && <Badge tone="yellow">Conta de teste</Badge>} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.email} · {r.vehicle?.plate ?? 'sem moto'} · desde {dateTime(r.created_at)}</p>
             </div>
@@ -578,10 +578,10 @@ export function AdminMerchants() {
   return (
     <AdminPage actions={<Manage role="merchant" onDone={load} />} title="Lojistas" subtitle={`${rows?.length ?? 0} cadastrados`}>
       <Input placeholder="Buscar por estabelecimento, responsável, e-mail ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} className="md:max-w-md" />
-      <div className="card mt-4 divide-y divide-black/5 p-2 xl:grid xl:grid-cols-2 xl:gap-x-4">
+      <div className="card mt-4 divide-y divide-black/5 p-2">
         {!rows ? <Skeleton className="h-40" /> : list.length === 0 ? <p className="p-6 text-center text-sm text-brand-muted">Nenhum lojista encontrado.</p> : list.map((r) => (
-          <button key={r.id} onClick={() => setSel(r)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brand-bg">
-            <div className="min-w-0 flex-1">
+          <button key={r.id} onClick={() => setSel(r)} className="flex w-full flex-wrap items-center gap-3 p-3 text-left hover:bg-brand-bg">
+            <div className="min-w-0 flex-1 basis-56">
               <p className="truncate font-semibold">{r.trade_name} {r.profile.is_test_account && <Badge tone="yellow">Conta de teste</Badge>} {reviewStatus[r.document_status] && <Badge tone="gray">{reviewStatus[r.document_status]}</Badge>} {r.profile.blocked_at && <Badge tone="red">{statusLabel(r.profile)}</Badge>}</p>
               <p className="truncate text-xs text-brand-muted">{r.profile.full_name} · {r.segment ?? 'sem segmento'} · {r.address?.city ?? 'sem endereço'}</p>
             </div>
