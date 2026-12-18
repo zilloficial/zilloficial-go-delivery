@@ -105,6 +105,9 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
   const ready = useFeatureReleased('1.2.0');
   const path = useLocation().pathname.replace(/\/+$/, '');
   const welcome = path === '/boas-vindas' || path === '/entrar' || path.startsWith('/cadastro');
+  // Chat de suporte tem barra de digitar fixa embaixo: o flutuante legado
+  // ficaria por cima dela.
+  const supportChat = path.endsWith('/suporte');
   // O manifesto é fixo no index.html: injetar via JS só em algumas telas
   // fazia o atalho instalado de outra tela abrir no Safari, sem standalone.
   const [evt, setEvt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -128,7 +131,7 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
   }, [welcome]);
   // Legado flutuante nunca sobre as telas de entrada: lá o botão já é
   // inline, e o flutuante sobrepunha Entrar/campos em celular pequeno.
-  if (legacy === ready || (!legacy && !welcome) || (legacy && welcome) || standalone) return null;
+  if (legacy === ready || (!legacy && !welcome) || (legacy && (welcome || supportChat)) || standalone) return null;
   const dismiss = () => { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* sem storage */ } setOpen(false); };
   return (
     <>

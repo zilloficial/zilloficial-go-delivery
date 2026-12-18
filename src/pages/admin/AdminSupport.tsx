@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCheck, Clock3, Hand, Headset } from 'lucide-react';
+import { ArrowLeft, CheckCheck, Clock3, Hand, Headset, Search } from 'lucide-react';
 import { Alert, Badge, Button, Card, Chips, Field, Input } from '@/components/ui';
 import { useAdmin } from '@/hooks/useAdmin';
 import { apiGet, apiPost, apiPut, subscribeEvents } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/errors';
-import { dateTime } from '@/lib/format';
+import { dateTime, time } from '@/lib/format';
 import {
   SUPPORT_DAY_LABEL, SUPPORT_STATUS_LABEL, supportWho,
   type SupportConversation, type SupportHours, type SupportMessage, type SupportStatus,
@@ -41,6 +41,7 @@ export function AdminSupport() {
   const [detail, setDetail] = useState<{ conversation: SupportConversation; messages: SupportMessage[] } | null>(null);
   const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
 
   const loadQueue = useCallback(async () => {
     try {
@@ -80,6 +81,11 @@ export function AdminSupport() {
 
   const counts = queue?.counts;
   const conversation = detail?.conversation ?? null;
+  const term = search.trim().toLowerCase();
+  const conversations = (queue?.conversations ?? []).filter((c) => !term
+    || supportWho(c).toLowerCase().includes(term)
+    || (c.last_body ?? '').toLowerCase().includes(term));
+  const backToList = () => { setSelectedId(null); setDetail(null); };
 
   return (
     <AdminPage
@@ -107,54 +113,112 @@ export function AdminSupport() {
         {!!counts?.unread && <Badge tone="orange">{counts.unread} não lida(s)</Badge>}
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[380px_1fr]">
-        <Card className="p-2">
-          {!queue ? (
-            <p className="p-4 text-sm text-brand-muted">Carregando fila…</p>
-          ) : queue.conversations.length === 0 ? (
-            <p className="flex items-center gap-2 p-4 text-sm text-brand-muted">
-              <Headset className="h-5 w-5 text-brand-orange" />
-              Nenhuma conversa {tab === 'waiting' ? 'aguardando. Fila zerada 🎉' : 'nesta aba.'}
-            </p>
-          ) : (
-            <ul className="divide-y divide-black/5">
-              {queue.conversations.map((c) => (
-                <li key={c.id}>
-                  <button type="button" onClick={() => open(c.id)}
-                    className={cn('w-full rounded-2xl p-3 text-left transition hover:bg-brand-bg',
-                      selectedId === c.id && 'bg-brand-orangeSoft')}>
-                    <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-semibold">{supportWho(c)}</span>
-                      {c.support_unread > 0 && (
-                        <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">
-                          {c.support_unread > 9 ? '9+' : c.support_unread}
+      {/* Painel estilo WhatsApp: lateral com as conversas + conversa aberta,
+          altura fixa e rolagem interna nas duas colunas. No celular, lista e
+          conversa são telas alternadas, com voltar. */}
+      <div className={cn(
+        'flex h-[calc(100dvh-22rem)] min-h-[20rem] overflow-hidden rounded-4xl bg-white shadow-soft ring-1 ring-black/5 lg:h-[calc(100dvh-15rem)] lg:min-h-[26rem]',
+        // Celular com conversa aberta: tela cheia, igual ao WhatsApp —
+        // cabeçalho e barra de digitar sempre visíveis, mensagens rolam.
+        selectedId && 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[var(--go-top-banner,0px)] max-lg:z-40 max-lg:h-auto max-lg:min-h-0 max-lg:rounded-none',
+      )}>
+        <aside className={cn(
+          'min-h-0 w-full shrink-0 flex-col border-r border-black/5 lg:flex lg:w-[380px]',
+          selectedId ? 'hidden lg:flex' : 'flex',
+        )}>
+          <div className="shrink-0 border-b border-black/5 p-3">
+            <label className="flex items-center gap-2 rounded-2xl bg-brand-bg px-3 py-2.5">
+              <Search className="h-4 w-4 shrink-0 text-brand-muted" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar pessoa ou loja…"
+                aria-label="Buscar conversa"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-brand-muted" />
+            </label>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {!queue ? (
+              <p className="p-4 text-sm text-brand-muted">Carregando fila…</p>
+            ) : conversations.length === 0 ? (
+              <p className="flex items-center gap-2 p-4 text-sm text-brand-muted">
+                <Headset className="h-5 w-5 shrink-0 text-brand-orange" />
+                {term ? 'Ninguém encontrado nessa busca.'
+                  : `Nenhuma conversa ${tab === 'waiting' ? 'aguardando. Fila zerada 🎉' : 'nesta aba.'}`}
+              </p>
+            ) : (
+              <ul className="divide-y divide-black/5">
+                {conversations.map((c) => (
+                  <li key={c.id}>
+                    <button type="button" onClick={() => open(c.id)}
+                      aria-current={selectedId === c.id || undefined}
+                      className={cn('flex w-full items-start gap-3 p-3 text-left transition hover:bg-brand-bg',
+                        selectedId === c.id && 'bg-brand-orangeSoft')}>
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-go-gradient font-display font-bold text-white">
+                        {(c.store_name ?? c.user_name).trim().charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-2">
+                          <span className="min-w-0 flex-1 truncate font-semibold">
+                            {c.user_role === 'merchant' ? (c.store_name ?? c.user_name) : c.user_name}
+                          </span>
+                          <span className={cn('shrink-0 text-xs', c.support_unread > 0 ? 'font-bold text-brand-orange' : 'text-brand-muted')}>
+                            {time(c.last_message_at)}
+                          </span>
                         </span>
-                      )}
-                    </span>
-                    <span className="mt-0.5 block truncate text-sm text-brand-muted">{c.last_body ?? '—'}</span>
-                    <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <Badge tone={STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Badge>
-                      {c.assigned_name && <Badge>{c.assigned_name}</Badge>}
-                      <span className="text-xs text-brand-muted">{dateTime(c.last_message_at)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+                        <span className="mt-0.5 flex items-center gap-2">
+                          <span className={cn('min-w-0 flex-1 truncate text-sm',
+                            c.support_unread > 0 ? 'font-semibold text-brand-black' : 'text-brand-muted')}>
+                            {c.last_body ?? '—'}
+                          </span>
+                          {c.support_unread > 0 && (
+                            <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">
+                              {c.support_unread > 9 ? '9+' : c.support_unread}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <Badge tone={c.user_role === 'merchant' ? 'orange' : 'gray'}>
+                            {c.user_role === 'merchant' ? `Lojista · ${c.user_name}` : 'Entregador'}
+                          </Badge>
+                          <Badge tone={STATUS_TONE[c.status]}>{SUPPORT_STATUS_LABEL[c.status]}</Badge>
+                          {c.assigned_name && <Badge>{c.assigned_name}</Badge>}
+                          <span className="text-xs text-brand-muted">{dateTime(c.last_message_at)}</span>
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
 
-        <Card>
+        <section className={cn(
+          'min-h-0 min-w-0 flex-1 flex-col bg-brand-bg/60',
+          selectedId ? 'flex' : 'hidden lg:flex',
+        )}>
           {!conversation ? (
-            <p className="py-10 text-center text-sm text-brand-muted">
-              Toque numa conversa da fila para atender.
-            </p>
+            <div className="grid flex-1 place-items-center p-8 text-center">
+              <div>
+                <Headset className="mx-auto h-10 w-10 text-brand-orange" />
+                <p className="mt-3 font-display font-extrabold">Selecione uma conversa</p>
+                <p className="mt-1 text-sm text-brand-muted">
+                  Toque numa pessoa da lista ao lado para atender.
+                </p>
+              </div>
+            </div>
           ) : (
             <>
-              <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-black/5 pb-3">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-black/5 bg-white px-3 py-2.5 sm:px-4">
+                <button type="button" onClick={backToList} aria-label="Voltar para a lista de conversas"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl hover:bg-brand-bg lg:hidden">
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+                <span className="hidden h-11 w-11 shrink-0 place-items-center rounded-full bg-go-gradient font-display font-bold text-white min-[420px]:grid">
+                  {(conversation.store_name ?? conversation.user_name).trim().charAt(0).toUpperCase()}
+                </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-display font-extrabold">{supportWho(conversation)}</p>
-                  <p className="text-xs text-brand-muted">
+                  <p className="truncate text-xs text-brand-muted">
                     {SUPPORT_STATUS_LABEL[conversation.status]}
                     {conversation.assigned_name ? ` · plantonista: ${conversation.assigned_name}` : ' · ninguém assumiu ainda'}
                   </p>
@@ -165,26 +229,24 @@ export function AdminSupport() {
                       onClick={() => act(
                         () => apiPost(`/admin/support/conversations/${conversation.id}/assign`),
                         'Conversa assumida por você.')}>
-                      <Hand className="h-4 w-4" /> Assumir
+                      <Hand className="h-4 w-4" /><span className="hidden sm:inline">Assumir</span>
                     </Button>
                     <Button size="sm" variant="dark" loading={busy}
                       onClick={() => act(
                         () => apiPost(`/admin/support/conversations/${conversation.id}/close`),
                         'Conversa encerrada.')}>
-                      <CheckCheck className="h-4 w-4" /> Encerrar
+                      <CheckCheck className="h-4 w-4" /><span className="hidden sm:inline">Encerrar</span>
                     </Button>
                   </>
                 )}
               </div>
-              <div className="max-h-[52dvh] overflow-y-auto pr-1">
-                <SupportBubbles messages={detail?.messages ?? []} mineKind="support" />
-              </div>
+              <SupportBubbles messages={detail?.messages ?? []} mineKind="support" className="px-3 py-3 sm:px-4" />
               {conversation.status === 'closed' ? (
-                <p className="mt-3 rounded-2xl bg-brand-bg px-3 py-2 text-center text-xs text-brand-muted">
+                <p className="shrink-0 bg-white px-3 py-3 text-center text-xs text-brand-muted">
                   Conversa encerrada. Se a pessoa mandar outra mensagem, abre uma nova na fila.
                 </p>
               ) : (
-                <div className="mt-3">
+                <div className="shrink-0 border-t border-black/5 bg-white px-3 py-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.625rem)] sm:px-4">
                   <SupportComposer
                     placeholder="Responder como suporte GO…"
                     onSend={async (body) => {
@@ -197,7 +259,7 @@ export function AdminSupport() {
               )}
             </>
           )}
-        </Card>
+        </section>
       </div>
 
       {info?.is_superadmin && queue && (

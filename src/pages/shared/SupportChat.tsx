@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Clock3, Headset, Send } from 'lucide-react';
-import { BottomNav, courierAction, courierNav, merchantNav, Page } from '@/components/layout';
+import { BottomNav, courierAction, courierNav, merchantNav } from '@/components/layout';
 import { Alert, Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthProvider';
 import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
@@ -21,45 +21,94 @@ interface SupportPayload {
   within_hours: boolean;
 }
 
-/** Bolhas do chat (reaproveitadas na fila do plantão). */
-export function SupportBubbles({ messages, mineKind }: {
+/**
+ * Área de mensagens do chat: altura fixa de quem a contém e rolagem
+ * interna só aqui — a página nunca cresce nem rola por fora (o antigo
+ * scrollIntoView arrastava a página inteira a cada mensagem).
+ * Ao abrir, enviar ou receber, desce para a última mensagem; se a pessoa
+ * rolou para cima para reler, mensagem nova não a arrasta de volta.
+ */
+export function SupportBubbles({ messages, mineKind, className }: {
   messages: SupportMessage[];
   mineKind: 'user' | 'support';
+  className?: string;
 }) {
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length]);
-  if (!messages.length) {
-    return <p className="py-8 text-center text-sm text-brand-muted">Nenhuma mensagem ainda. Conte o que aconteceu.</p>;
-  }
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nearBottomRef = useRef(true);
+  const firstRef = useRef(true);
+  const lastId = messages[messages.length - 1]?.id;
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (firstRef.current || nearBottomRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: firstRef.current ? 'auto' : 'smooth' });
+    }
+    firstRef.current = false;
+  }, [lastId, messages.length]);
+
   return (
-    <div className="space-y-2">
-      {messages.map((m) => m.sender_kind === 'system' ? (
-        <p key={m.id} className="mx-auto max-w-[92%] rounded-2xl bg-brand-bg px-3 py-2 text-center text-xs text-brand-muted">
-          {m.body}
-        </p>
+    <div
+      ref={scrollRef}
+      data-support-messages
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+      }}
+      className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]', className)}
+    >
+      {!messages.length ? (
+        <p className="py-8 text-center text-sm text-brand-muted">Nenhuma mensagem ainda. Conte o que aconteceu.</p>
       ) : (
-        <div key={m.id} className={cn('flex', m.sender_kind === mineKind ? 'justify-end' : 'justify-start')}>
-          <div className={cn('max-w-[85%] rounded-3xl px-4 py-2.5 text-sm shadow-sm',
-            m.sender_kind === mineKind
-              ? 'rounded-br-md bg-go-gradient text-white'
-              : 'rounded-bl-md bg-white text-brand-black')}>
-            {m.sender_kind !== mineKind && m.sender_name && (
-              <p className="mb-0.5 text-xs font-bold text-brand-orange">
-                {m.sender_kind === 'support' ? `${m.sender_name} · suporte GO` : m.sender_name}
-              </p>
-            )}
-            <p className="whitespace-pre-wrap break-words">{m.body}</p>
-            <p className={cn('mt-1 text-right text-caption', m.sender_kind === mineKind ? 'text-white/70' : 'text-brand-muted')}>
-              {time(m.created_at)}
+        <div className="space-y-2">
+          {messages.map((m) => m.sender_kind === 'system' ? (
+            <p key={m.id} className="mx-auto max-w-[92%] rounded-2xl bg-brand-bg px-3 py-2 text-center text-xs text-brand-muted">
+              {m.body}
             </p>
-          </div>
+          ) : (
+            <div key={m.id} className={cn('flex', m.sender_kind === mineKind ? 'justify-end' : 'justify-start')}>
+              <div className={cn('max-w-[85%] rounded-3xl px-4 py-2.5 text-sm shadow-sm',
+                m.sender_kind === mineKind
+                  ? 'rounded-br-md bg-go-gradient text-white'
+                  : 'rounded-bl-md bg-white text-brand-black')}>
+                {m.sender_kind !== mineKind && m.sender_name && (
+                  <p className="mb-0.5 text-xs font-bold text-brand-orange">
+                    {m.sender_kind === 'support' ? `${m.sender_name} · suporte GO` : m.sender_name}
+                  </p>
+                )}
+                <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                <p className={cn('mt-1 text-right text-caption', m.sender_kind === mineKind ? 'text-white/70' : 'text-brand-muted')}>
+                  {time(m.created_at)}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
-      <div ref={endRef} />
+      )}
     </div>
   );
+}
+
+/**
+ * Altura visível real (visualViewport): com o teclado do celular aberto a
+ * barra de digitar acompanha e continua visível, sem quebrar o layout fixo.
+ */
+export function useVisibleHeight() {
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const banner = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--go-top-banner'),
+      ) || 0;
+      setHeight(Math.max(320, vv.height - banner));
+    };
+    update();
+    vv.addEventListener('resize', update);
+    return () => vv.removeEventListener('resize', update);
+  }, []);
+  return height;
 }
 
 /** Caixa de escrever do chat (Enter envia, Shift+Enter quebra linha). */
@@ -91,7 +140,7 @@ export function SupportComposer({ onSend, disabled, placeholder }: {
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
           }}
-          rows={2}
+          rows={1}
           maxLength={2000}
           disabled={disabled}
           placeholder={placeholder}
@@ -138,10 +187,15 @@ export default function SupportChat() {
   const conversation = data?.conversation ?? null;
   const closed = conversation?.status === 'closed';
 
+  const visibleHeight = useVisibleHeight();
+
   return (
-    <div className="min-h-dvh bg-brand-bg">
-      <header className="bg-brand-black text-white">
-        <div className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-5 safe-top [--safe-top-pad:1.25rem] md:max-w-3xl md:px-8">
+    <div
+      className="flex h-[calc(100vh-var(--go-top-banner,0px))] h-[calc(100dvh-var(--go-top-banner,0px))] flex-col overflow-hidden bg-brand-bg"
+      style={visibleHeight ? { height: visibleHeight } : undefined}
+    >
+      <header className="shrink-0 bg-brand-black text-white">
+        <div className="mx-auto flex w-full max-w-xl items-center gap-3 px-5 pb-4 safe-top [--safe-top-pad:1rem] md:max-w-3xl md:px-8">
           <Link to={isCourier ? '/entregador/perfil' : '/lojista/perfil'} aria-label="Voltar ao perfil"
             className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10">
             <ArrowLeft className="h-5 w-5" />
@@ -160,9 +214,15 @@ export default function SupportChat() {
         </div>
       </header>
 
-      <Page className="pt-4">
+      <main className={cn(
+        'mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-5 pt-3 md:max-w-3xl md:px-8',
+        // Espaço da barra de navegação fixa de baixo (lojista some no md+).
+        isCourier
+          ? 'pb-[calc(env(safe-area-inset-bottom,0px)+5.25rem)]'
+          : 'pb-[calc(env(safe-area-inset-bottom,0px)+5.25rem)] md:pb-4',
+      )}>
         {data && (
-          <p className={cn('mb-3 flex items-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold',
+          <p className={cn('mb-3 flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold',
             data.within_hours ? 'bg-emerald-50 text-emerald-700' : 'bg-brand-orangeSoft text-orange-800')}>
             <Clock3 className="h-4 w-4 shrink-0" />
             {data.within_hours
@@ -170,13 +230,13 @@ export default function SupportChat() {
               : `Fora do horário de suporte (${data.label}). Deixe sua mensagem: responderemos assim que possível.`}
           </p>
         )}
-        {err && <div className="mb-3"><Alert tone="red">{err}</Alert></div>}
-        <Card className="min-h-[46dvh]">
+        {err && <div className="mb-3 shrink-0"><Alert tone="red">{err}</Alert></div>}
+        <Card className="flex min-h-0 flex-1 flex-col p-3 sm:p-4">
           {loading
             ? <p className="py-8 text-center text-sm text-brand-muted">Carregando conversa…</p>
-            : <SupportBubbles messages={data?.messages ?? []} mineKind="user" />}
+            : <SupportBubbles messages={data?.messages ?? []} mineKind="user" className="pr-1" />}
         </Card>
-        <div className="sticky bottom-24 mt-3 rounded-3xl bg-brand-bg/95 p-1 backdrop-blur md:bottom-4">
+        <div className="shrink-0 pb-1 pt-3">
           <SupportComposer
             placeholder={closed ? 'Conversa encerrada — mande uma mensagem para abrir outra' : 'Escreva para o suporte…'}
             onSend={async (body) => {
@@ -185,7 +245,7 @@ export default function SupportChat() {
             }}
           />
         </div>
-      </Page>
+      </main>
       {isCourier
         ? <BottomNav items={courierNav} action={courierAction} />
         : <BottomNav items={merchantNav} action={{ to: '/lojista?nova=1', label: 'Chamar motoboy' }} />}
