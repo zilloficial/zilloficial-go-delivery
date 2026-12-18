@@ -9,6 +9,8 @@ import { LocationPicker } from '@/components/map/LocationPicker';
 import { useAuth } from '@/context/AuthProvider';
 import { errorMessage } from '@/lib/errors';
 import { lookupCep } from '@/lib/cep';
+import { CnpjLookup } from '@/components/CnpjLookup';
+import type { CnpjStore } from '@/lib/cnpj';
 import { useGeocoder } from '@/hooks/useGeocode';
 import type { LatLng } from '@/lib/geo';
 import {
@@ -77,6 +79,30 @@ export default function MerchantSignup() {
     }
   };
 
+  // Loja identificada pelo CNPJ: preenche negócio + endereço (editável)
+  // e já marca o ponto de coleta no mapa.
+  const onCnpjFound = (store: CnpjStore) => {
+    const a = store.address;
+    setF((s) => ({
+      ...s,
+      trade_name: store.tradeName || s.trade_name,
+      legal_name: store.legalName || s.legal_name,
+      segment: store.segment ?? s.segment,
+      business_phone: store.phone ? maskPhone(store.phone) : s.business_phone,
+      cep: a.cep ? maskCEP(a.cep) : s.cep,
+      street: a.street || s.street,
+      number: a.number || s.number,
+      district: a.district || s.district,
+      city: a.city || s.city,
+      state: a.state || s.state,
+      complement: a.complement || s.complement,
+    }));
+    setErrors((e) => ({ ...e, cnpj: '', trade_name: '' }));
+    const query = [[a.street, a.number].filter(Boolean).join(', '), a.district,
+      [a.city, a.state].filter(Boolean).join(' - '), a.cep].filter(Boolean).join(', ');
+    if (query) void geocode(query).then((p) => { if (p) setPoint(p); }).catch(() => null);
+  };
+
   const next = () => { if (validate()) setStep((s) => s + 1); };
 
   const submit = async () => {
@@ -124,12 +150,17 @@ export default function MerchantSignup() {
           )}
           {step === 1 && (
             <>
+              <Field label={requireDocs?'CNPJ da loja':'CNPJ da loja (opcional)'} error={errors.cnpj}
+                hint="Digite o CNPJ e busque: preenchemos nome, razão social, telefone e endereço da loja.">
+                <Input inputMode="numeric" placeholder="00.000.000/0000-00" value={f.cnpj}
+                  onChange={(e) => setF((s) => ({ ...s, cnpj: maskCNPJ(e.target.value) }))} />
+              </Field>
+              <CnpjLookup cnpj={f.cnpj} onFound={onCnpjFound} />
               <Field label="Nome do estabelecimento" error={errors.trade_name}><Input value={f.trade_name} onChange={set('trade_name')} /></Field>
               <Field label="Segmento" error={errors.segment}>
                 <Select value={f.segment} onChange={set('segment')}><option value="">Selecione</option>{SEGMENTS.map((s) => <option key={s}>{s}</option>)}</Select>
               </Field>
               <Field label="O que a loja vende" error={errors.what_sells} hint="Ex.: lanches, pizzas e bebidas; roupas femininas; ração e acessórios pet"><Textarea value={f.what_sells} maxLength={300} rows={2} onChange={set('what_sells')} /></Field>
-              <Field label={requireDocs?'CNPJ':'CNPJ (opcional)'} error={errors.cnpj}><Input inputMode="numeric" value={f.cnpj} onChange={(e) => setF((s) => ({ ...s, cnpj: maskCNPJ(e.target.value) }))} /></Field>
               <Field label="Razão social (opcional)"><Input value={f.legal_name} onChange={set('legal_name')} /></Field>
               <Field label="Telefone comercial (opcional)" error={errors.business_phone}><Input inputMode="tel" value={f.business_phone} onChange={(e) => setF((s) => ({ ...s, business_phone: maskPhone(e.target.value) }))} /></Field>
               <p className="text-xs text-brand-muted">A logo do estabelecimento pode ser enviada no seu perfil após o primeiro acesso.</p>

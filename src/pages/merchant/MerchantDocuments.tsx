@@ -4,6 +4,7 @@ import {Alert, Button, Field, Input, Textarea} from '@/components/ui';
 import {uploadFile} from '@/lib/storage';
 import {apiPost} from '@/lib/api';
 import {isValidCNPJ,maskCNPJ,onlyDigits} from '@/lib/format';
+import {CnpjLookup} from '@/components/CnpjLookup';
 import type {Merchant} from '@/hooks/useMerchant';
 
 const labels={registration:'Certificado CCMEI ou contrato social',cnpj:'Cartão CNPJ',address:'Comprovante de endereço da loja',identity:'RG ou CNH do responsável',storefront:'Foto da fachada da loja'};
@@ -36,7 +37,8 @@ export function MerchantDocuments({shop,hasAddress,reload}:{shop:Merchant;hasAdd
       {shop.document_notes && <Alert tone="red">Reenvie os documentos. {shop.document_notes}</Alert>}
       <p className="text-sm text-brand-muted">Envie uma imagem legível ou um PDF de até 10 MB por documento e uma foto da fachada da loja. Apenas você e a equipe autorizada têm acesso.</p>
       {!hasAddress && <Link className="block font-bold text-brand-orange" to="/lojista/perfil">Cadastrar endereço de coleta</Link>}
-      <Field label="CNPJ" error={cnpj&&!isValidCNPJ(cnpj)?'CNPJ inválido':undefined}><Input inputMode="numeric" value={cnpj} onChange={e=>setCnpj(maskCNPJ(e.target.value))}/></Field>
+      <Field label="CNPJ" error={cnpj&&!isValidCNPJ(cnpj)?'CNPJ inválido':undefined}><Input inputMode="numeric" placeholder="00.000.000/0000-00" value={cnpj} onChange={e=>setCnpj(maskCNPJ(e.target.value))}/></Field>
+      <CnpjLookup cnpj={cnpj} onFound={()=>undefined}/>
       <Field label="O que a loja vende" hint="Ex.: lanches, pizzas e bebidas; roupas femininas; ração e acessórios pet"><Textarea value={whatSells} maxLength={300} rows={2} onChange={e=>setWhatSells(e.target.value)}/></Field>
       {Object.entries(labels).map(([key,label])=><label key={key} className="block rounded-xl border p-3 text-sm font-semibold">
         {label}<span className="mt-1 block text-brand-orange">{busy===key?'Enviando…':files[key]?'Enviado · substituir':'Selecionar arquivo'}</span>
