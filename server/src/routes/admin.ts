@@ -987,6 +987,8 @@ export function adminRoutes(app: FastifyInstance): void {
     route_deviation_max_accuracy_m: { min: 10, max: 500, def: 50 },
     route_deviation_min_points: { min: 2, max: 20, def: 3 },
     delivery_deadline_minutes: { min: 5, max: 240, def: 30 },
+    same_route_max_extra_m: { min: 0, max: 10000, def: 1000 },
+    same_route_max_extra_pct: { min: 0, max: 200, def: 20 },
     dispatch_radius_initial_m: { min: 100, max: 50000, def: 2000 },
     dispatch_radius_max_m: { min: 100, max: 100000, def: 10000 },
     preferred_courier_window_s: { min: 0, max: 600, def: 60 },

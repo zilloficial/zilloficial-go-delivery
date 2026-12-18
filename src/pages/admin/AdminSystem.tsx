@@ -419,6 +419,8 @@ const DYNAMICS_FIELDS: { key: string; label: string; unit: string; hint: string 
   { key: 'route_deviation_cancel_after_s', label: 'Rota obrigatória: cancela após o aviso', unit: 'segundos', hint: 'Persistindo fora da rota depois do aviso, cancela e estorna o lojista.' },
   { key: 'route_deviation_max_accuracy_m', label: 'Rota obrigatória: precisão máxima do GPS', unit: 'metros', hint: 'GPS pior que isso não conta para desvio.' },
   { key: 'route_deviation_min_points', label: 'Rota obrigatória: pontos mínimos', unit: 'pontos', hint: 'Pontos de GPS consistentes fora da rota para avisar/cancelar.' },
+  { key: 'same_route_max_extra_m', label: 'Mesma rota: trecho adicional tolerado', unit: 'metros', hint: 'Quanto a rota pode crescer para o lojista adicionar outra entrega ao entregador que já aceitou.' },
+  { key: 'same_route_max_extra_pct', label: 'Mesma rota: tolerância percentual', unit: '% da rota', hint: 'Vale o maior entre os metros acima e esse percentual da rota original.' },
   { key: 'delivery_deadline_minutes', label: 'Prazo por entrega', unit: 'minutos', hint: 'Tempo da coleta (ou da entrega anterior, na fila) para concluir. Estourou: cancela, estorna o lojista e o entregador não recebe.' },
 ];
 export function AdminDynamics() {

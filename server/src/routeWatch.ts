@@ -48,10 +48,29 @@ export async function watchCourierRoute(
             dropoff_lat, dropoff_lng
        from public.deliveries
       where courier_id = $1 and status = 'picked_up'
-      order by queue_position asc nulls last, picked_up_at asc
+      order by (leg_started_at is null), queue_position asc nulls last, picked_up_at asc
       limit 1 for update`,
     [courierId]);
   if (!rows.length) return [];
+  // Coleta autorizada da entrega adicionada na mesma rota: ir até a loja
+  // buscar a adicionada não é desvio. Enquanto ela aguarda coleta, o
+  // episódio de desvio da entrega da vez fica pausado/zerado (o relógio
+  // de 30 min dela continua correndo normalmente).
+  const pendingPickup = await one<{ id: string }>(db,
+    `select id from public.deliveries
+      where courier_id = $1 and added_to_delivery_id = $2
+        and status in ('courier_assigned', 'arrived_pickup')
+      limit 1`, [courierId, rows[0].id]);
+  if (pendingPickup) {
+    await query(db,
+      `update public.deliveries
+          set route_deviation_since = null, route_deviation_warned_at = null,
+              route_deviation_points = 0, route_deviation_max_m = 0,
+              route_last_lat = $2, route_last_lng = $3
+        where id = $1`,
+      [rows[0].id, point.lat, point.lng]);
+    return [];
+  }
   const cfg = await loadConfig(db);
   const actions: Array<{ deliveryId: string; action: 'warn' | 'cancel' }> = [];
 

@@ -33,6 +33,7 @@ interface D {
   route_deviation_warned_at: string | null; queue_position: number | null;
   leg_started_at: string | null; picked_up_at: string | null;
   cancel_kind: string | null; physically_delivered_at: string | null;
+  added_to_delivery_id: string | null;
 }
 
 export default function CourierDelivery() {
@@ -181,6 +182,20 @@ export default function CourierDelivery() {
                 </button>
               ))}
             </div>
+          </div>
+        )}
+        {d.added_to_delivery_id && ['courier_assigned', 'arrived_pickup'].includes(d.status) && (
+          <div className="mb-4 rounded-2xl bg-brand-orangeSoft p-4 text-sm">
+            <p><strong>Nova entrega adicionada na sua rota</strong> pela loja
+              {d.queue_position ? <> — posição <strong>{d.queue_position}ª</strong> na sua fila</> : null}.
+              Colete na loja e siga a ordem; ela tem os 30 minutos dela quando virar a da vez.</p>
+            <Button variant="outline" block className="mt-3" loading={busy}
+              onClick={() => run(async () => {
+                await apiPost(`/deliveries/${d.id}/release`, { reason: 'Entregador recusou a entrega adicionada na rota' });
+                nav('/entregador', { replace: true });
+              }, 'Entrega adicionada recusada, sem penalidade. Ela voltou para a busca.')}>
+              Recusar só esta entrega adicionada (sem penalidade)
+            </Button>
           </div>
         )}
         {(tracking.error || tracking.stale) && (

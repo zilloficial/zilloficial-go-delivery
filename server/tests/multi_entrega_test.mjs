@@ -51,5 +51,5 @@ test('cobrança separada por lojista/corrida e ganho soma cada entrega', () => {
 test('/courier/me devolve todas as ativas e o limite', () => {
   assert.match(courierRoutes, /active_deliveries: activeDeliveries/);
   assert.match(courierRoutes, /max_active_deliveries: maxRow\?\.max \?\? 3/);
-  assert.match(courierRoutes, /is_active_status\(status\)\s+order by created_at asc/);
+  assert.match(courierRoutes, /is_active_status\(status\)\s+order by queue_position asc nulls last, created_at asc/);
 });

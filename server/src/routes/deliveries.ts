@@ -12,6 +12,7 @@ import { processRefunds } from '../refunds';
 import { fileUrl } from '../uploads';
 import { digits, pagination, parseBody, uuidParam } from './helpers';
 import { ensureWooviSubaccountRow, maybeEnqueueWooviCredit, processWooviCredits, wooviFlowActive } from '../woovi';
+import { evaluateSameRoute, insertIntoQueue, SAME_ROUTE_DEFAULTS } from '../sameRoute';
 
 /** Crédito Woovi pós-entrega: enfileira na transação, processa depois
  *  sem travar a finalização (falha fica pendente com retry). */
@@ -344,6 +345,298 @@ export function deliveryRoutes(app: FastifyInstance): void {
       available_cents: d.creditBalanceAfter,
       reserved_cents: d.creditReserved,
       total_balance_cents: d.creditTotal,
+    });
+  });
+
+  // -------------------------------------------------------------------
+  // Adicionar entrega na mesma rota (regra do Zill, 2026-12-17): com uma
+  // entrega aceita/carregando, o lojista acrescenta outra para o MESMO
+  // entregador se o destino novo ficar na mesma rota (trecho adicional
+  // até 1 km ou 20% da rota, configurável). Preço pelo trecho adicional
+  // com o mínimo da tabela; entra na fila ordenada sem quebrar o relógio
+  // da entrega da vez; o entregador pode recusar só a adicionada antes
+  // da coleta (release → busca normal, sem nova cobrança).
+  const ANCHOR_STATUSES = ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff'];
+
+  async function loadAnchor(db: Parameters<Parameters<typeof tx>[1]>[0], anchorId: string, uid: string) {
+    const anchor = await one<Record<string, unknown> & {
+      id: string; code: string; status: string; courier_id: string | null;
+      pickup_name: string; pickup_phone: string | null; pickup_address: string;
+      pickup_lat: number; pickup_lng: number; pickup_notes: string | null;
+      dropoff_lat: number; dropoff_lng: number; distance_m: number;
+    }>(db, 'select * from public.deliveries where id = $1 and merchant_id = $2 for update', [anchorId, uid]);
+    if (!anchor) throw new ApiError(404, 'delivery_not_found', 'Entrega não encontrada.');
+    if (!anchor.courier_id || !ANCHOR_STATUSES.includes(anchor.status)) {
+      throw new ApiError(409, 'invalid_status',
+        'Só dá para adicionar na mesma rota com o entregador já aceito e a entrega em andamento.');
+    }
+    const active = await query<{ id: string; queue_position: number | null }>(db,
+      `select id, queue_position from public.deliveries
+        where courier_id = $1 and public.is_active_status(status)
+        order by queue_position asc nulls last, created_at asc`, [anchor.courier_id]);
+    const maxRow = await one<{ max: number }>(db, 'select public.max_active_deliveries() as max');
+    if (active.length >= (maxRow?.max ?? 3)) {
+      throw new ApiError(409, 'courier_busy',
+        'O entregador já está com o limite de entregas em andamento. Chame outro motoboy para esta.');
+    }
+    // Destino final da rota atual (última parada, se for rota com paradas).
+    const lastStop = await one<{ lat: number; lng: number }>(db,
+      'select lat, lng from public.delivery_stops where delivery_id = $1 order by seq desc limit 1',
+      [anchorId]);
+    return {
+      anchor, active,
+      pickup: { lat: Number(anchor.pickup_lat), lng: Number(anchor.pickup_lng) },
+      finalDest: lastStop
+        ? { lat: Number(lastStop.lat), lng: Number(lastStop.lng) }
+        : { lat: Number(anchor.dropoff_lat), lng: Number(anchor.dropoff_lng) },
+    };
+  }
+
+  app.post('/deliveries/:id/add-to-route/quote', { preHandler: requireAuth('merchant') }, async (req) => {
+    const anchorId = uuidParam(req);
+    const uid = req.user!.id;
+    const b = parseBody(z.object({
+      dropoff: z.object({ lat: z.number(), lng: z.number() }),
+    }), req);
+    if (!validLatLng(b.dropoff)) throw new ApiError(400, 'invalid_points', 'Destino inválido.');
+    const prepared = await tx(uid, async (db) => {
+      await query(db, `select public.require_role('merchant')`);
+      if (!await one(db, "select 1 from public.merchants where id=$1 and public.merchant_approved_or_test(id)", [uid]))
+        throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
+      if (!(await hitRateLimit(db, `add-route-quote:${uid}`, 30))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const ctx = await loadAnchor(db, anchorId, uid);
+      const s = await one<PricingSettings & { id: string }>(
+        db, 'select * from public.pricing_settings where active');
+      if (!s) throw new ApiError(503, 'integration_not_configured', 'Tarifa não configurada.');
+      const tol = await one<{ max_extra_m: number; max_extra_pct: number }>(db,
+        `select public.setting_int('same_route_max_extra_m', ${SAME_ROUTE_DEFAULTS.maxExtraM}) as max_extra_m,
+                public.setting_int('same_route_max_extra_pct', ${SAME_ROUTE_DEFAULTS.maxExtraPct}) as max_extra_pct`);
+      const zones = await query<DynamicsZone>(db,
+        `select id, name, kind, center_lat, center_lng, radius_m, polygon,
+                multiplier_bps, base_fare_cents, per_km_cents,
+                dispatch_radius_initial_m, color, active
+         from public.dynamics_zones where active`);
+      const cfg = await getMonetizationConfig(db);
+      const settings = { ...s, platform_fee_bps: effectiveCommissionBps(cfg) };
+      return { ...ctx, settings, zones, cfg, tol };
+    });
+    const { anchor, pickup, finalDest, settings, zones, cfg, tol } = prepared;
+    const [own, viaNewFirst, viaAnchorFirst] = await Promise.all([
+      computeRouteMulti([pickup, b.dropoff]),
+      computeRouteMulti([pickup, b.dropoff, finalDest]),
+      computeRouteMulti([pickup, finalDest, b.dropoff]),
+    ]);
+    if ([own, viaNewFirst, viaAnchorFirst].some((r) => r.source === 'estimate')) {
+      throw new ApiError(503, 'route_unavailable',
+        'Não foi possível calcular a rota real agora. Tente novamente em instantes.');
+    }
+    const result = evaluateSameRoute({
+      baseDistanceM: Number(anchor.distance_m),
+      viaNewFirstM: viaNewFirst.distance_m,
+      viaAnchorFirstM: viaAnchorFirst.distance_m,
+      maxExtraM: tol?.max_extra_m ?? SAME_ROUTE_DEFAULTS.maxExtraM,
+      maxExtraPct: tol?.max_extra_pct ?? SAME_ROUTE_DEFAULTS.maxExtraPct,
+    });
+    if (!result.sameRoute) {
+      return {
+        same_route: false,
+        extra_m: result.extraM,
+        allowed_extra_m: result.allowedExtraM,
+        combined_distance_m: result.combinedDistanceM,
+        message: 'Este destino sai da rota atual do entregador. Chame outro motoboy para esta entrega.',
+      };
+    }
+    // Preço pelo trecho adicional (mínimo da tabela): não cobra duas
+    // vezes o trecho já pago e o entregador recebe pelo desvio real.
+    const zone = pickZone(pickup, zones);
+    const price = priceWithZone(result.extraM, settings, zone);
+    const inserted = await tx(uid, (db) =>
+      one<{ id: string }>(db,
+        `insert into public.delivery_quotes(
+           merchant_id, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, distance_m, duration_s,
+           route_polyline, pricing_settings_id, pricing_snapshot, total_cents, platform_fee_cents, courier_payout_cents, stops)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14::jsonb)
+         returning id`,
+        [uid, pickup.lat, pickup.lng, b.dropoff.lat, b.dropoff.lng, own.distance_m, own.duration_s,
+         own.polyline, settings.id,
+         JSON.stringify({ ...settings, breakdown: price, monetization_model: modelName(cfg.model),
+           route_source: own.source, stops_count: 1,
+           same_route: { anchor_delivery_id: anchor.id, anchor_code: anchor.code,
+             extra_m: result.extraM, allowed_extra_m: result.allowedExtraM,
+             combined_distance_m: result.combinedDistanceM, insertion: result.insertion,
+             base_distance_m: Number(anchor.distance_m), own_distance_m: own.distance_m,
+             fare_basis: 'extra_distance' },
+           zone: zone ? { id: zone.id, name: zone.name, multiplier_bps: zone.multiplier_bps,
+             dispatch_radius_initial_m: zone.dispatch_radius_initial_m } : null }),
+         price.total_cents, price.platform_fee_cents, price.courier_payout_cents,
+         JSON.stringify([b.dropoff])]));
+    const quote = await tx(uid, (db) =>
+      one(db,
+        `select id, distance_m, duration_s, route_polyline, total_cents, expires_at
+         from public.delivery_quotes where id = $1`, [inserted!.id]));
+    return {
+      same_route: true,
+      extra_m: result.extraM,
+      allowed_extra_m: result.allowedExtraM,
+      combined_distance_m: result.combinedDistanceM,
+      insertion: result.insertion,
+      quote: { ...quote, platform_fee_cents: price.platform_fee_cents,
+        courier_payout_cents: price.courier_payout_cents, zone_name: zone?.name ?? null },
+    };
+  });
+
+  const AddToRouteBody = z.object({
+    quote_id: z.string().uuid(),
+    recipient: z.object({
+      name: z.string().min(2).max(120),
+      phone: z.string().transform(digits).pipe(z.string().regex(/^\d{10,13}$/)),
+    }),
+    dropoff: z.object({
+      address: z.string().min(3).max(300),
+      number: z.string().min(1).max(20),
+      complement: z.string().max(120).optional(),
+      district: z.string().min(2).max(120),
+      city: z.string().max(120).optional(),
+      state: z.string().max(2).optional(),
+      reference: z.string().max(200).optional(),
+      lat: z.number(), lng: z.number(),
+    }),
+    package: z.object({
+      category: z.enum(['food', 'documents', 'medicine', 'small_parcel', 'other']),
+      size: z.enum(['small', 'medium', 'large']),
+      notes: z.string().max(500).optional(),
+      order_number: z.string().max(60).optional(),
+    }),
+  });
+
+  app.post('/deliveries/:id/add-to-route', { preHandler: requireAuth('merchant') }, async (req, reply) => {
+    const anchorId = uuidParam(req);
+    const uid = req.user!.id;
+    const b = parseBody(AddToRouteBody, req);
+    const created = await tx(uid, async (db) => {
+      await query(db, `select public.require_role('merchant')`);
+      if (!await one(db, "select 1 from public.merchants where id=$1 and public.merchant_approved_or_test(id) for update", [uid]))
+        throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
+      if (!(await hitRateLimit(db, `add-route:${uid}`, 10))) {
+        throw new ApiError(429, 'too_many_requests', 'Muitas tentativas. Aguarde um minuto e tente de novo.');
+      }
+      const existing = await one<{ id: string; code: string; queue_position: number | null }>(db,
+        'select id, code, queue_position from public.deliveries where quote_id = $1 and merchant_id = $2',
+        [b.quote_id, uid]);
+      if (existing) return { ...existing, duplicate: true };
+      const { anchor, active } = await loadAnchor(db, anchorId, uid);
+      const quote = await one<Record<string, unknown> & { expires_at: Date; total_cents: number }>(
+        db, 'select * from public.delivery_quotes where id = $1 and merchant_id = $2 for update',
+        [b.quote_id, uid]);
+      if (!quote) throw new ApiError(404, 'quote_not_found', 'Cotação não encontrada.');
+      if (new Date(quote.expires_at).getTime() < Date.now() || quote.used_at) {
+        throw new ApiError(410, 'quote_expired', 'A cotação expirou. Calcule novamente.');
+      }
+      const snap = (quote.pricing_snapshot ?? {}) as Record<string, unknown>;
+      const sameRoute = (snap.same_route ?? {}) as Record<string, unknown>;
+      if (sameRoute.anchor_delivery_id !== anchorId) {
+        throw new ApiError(422, 'stops_mismatch', 'Esta cotação não é desta rota. Calcule novamente.');
+      }
+      if (!validLatLng(b.dropoff)
+        || Math.abs(b.dropoff.lat - Number(quote.dropoff_lat)) > 1e-5
+        || Math.abs(b.dropoff.lng - Number(quote.dropoff_lng)) > 1e-5) {
+        throw new ApiError(422, 'stops_mismatch', 'O destino não bate com a cotação. Calcule novamente.');
+      }
+      const totalCents = Number(quote.total_cents);
+      const platformFeeCents = Math.min(totalCents, Number(quote.platform_fee_cents ?? 0));
+      const courierPayoutCents = totalCents - platformFeeCents;
+      const d = await one<{ id: string; code: string }>(db,
+        `insert into public.deliveries(
+           merchant_id, courier_id, quote_id, status, assigned_at, added_to_delivery_id,
+           pickup_name, pickup_phone, pickup_address, pickup_lat, pickup_lng, pickup_notes,
+           recipient_name, recipient_phone, dropoff_address, dropoff_number, dropoff_complement, dropoff_district,
+           dropoff_city, dropoff_state, dropoff_reference, dropoff_lat, dropoff_lng,
+           package_category, package_size, package_notes, merchant_order_number, proof_method,
+           distance_m, duration_s, route_polyline, price_total_cents, platform_fee_cents, courier_payout_cents,
+           pricing_snapshot, payment_method, promotion_id, discount_cents)
+         values ($1,$2,$3,'courier_assigned',now(),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,'none',$26,$27,$28,$29,$30,$31,$32::jsonb,'app_credits',null,0)
+         returning id, code`,
+        [uid, anchor.courier_id, quote.id, anchor.id,
+         anchor.pickup_name, anchor.pickup_phone, anchor.pickup_address,
+         quote.pickup_lat, quote.pickup_lng, anchor.pickup_notes,
+         b.recipient.name, b.recipient.phone, b.dropoff.address, b.dropoff.number,
+         b.dropoff.complement ?? null, b.dropoff.district, b.dropoff.city ?? null,
+         b.dropoff.state?.toUpperCase() ?? null, b.dropoff.reference ?? null,
+         quote.dropoff_lat, quote.dropoff_lng,
+         b.package.category, b.package.size, b.package.notes ?? null,
+         b.package.order_number ?? null,
+         quote.distance_m, quote.duration_s, quote.route_polyline, totalCents,
+         platformFeeCents, courierPayoutCents, JSON.stringify(quote.pricing_snapshot)]);
+      await query(db, 'update public.delivery_quotes set used_at = now() where id = $1', [quote.id]);
+      // Fila ordenada: renumera as ativas do entregador com a adicionada na
+      // posição geográfica (antes/depois da âncora). leg_started_at de quem
+      // está carregando não é tocado: relógio e rota da vez intactos.
+      const ordered = insertIntoQueue(
+        active.map((x) => x.id), anchor.id, d!.id,
+        sameRoute.insertion === 'before_anchor' ? 'before_anchor' : 'after_anchor');
+      for (const [i, deliveryId] of ordered.entries()) {
+        await query(db, 'update public.deliveries set queue_position = $2 where id = $1',
+          [deliveryId, i + 1]);
+      }
+      const queuePosition = ordered.indexOf(d!.id) + 1;
+      await query(db,
+        `insert into public.delivery_status_history(delivery_id, event, actor_id, actor_role, reason, metadata)
+         values ($1, 'created', $2, 'merchant', $3, $4::jsonb)`,
+        [d!.id, uid, `Adicionada na mesma rota da entrega ${anchor.code}`,
+         JSON.stringify({ added_to_delivery_id: anchor.id, anchor_code: anchor.code,
+           extra_m: sameRoute.extra_m, insertion: sameRoute.insertion, queue_position: queuePosition })]);
+      // Reserva de créditos igual à chamada normal (débito na conclusão).
+      await query(db,
+        `insert into public.merchant_credit_wallets(merchant_id) values ($1) on conflict (merchant_id) do nothing`, [uid]);
+      const wallet = await one<{ balance_cents: number; reserved_cents: number }>(db,
+        'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1 for update', [uid]);
+      const balance = Number(wallet?.balance_cents ?? 0);
+      const reservedBefore = Number(wallet?.reserved_cents ?? 0);
+      const available = balance - reservedBefore;
+      if (available < totalCents) {
+        const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        throw new ApiError(422, 'insufficient_credits',
+          `Saldo insuficiente: você tem ${fmt(Math.max(available, 0))} em créditos disponíveis e esta entrega custa ${fmt(totalCents)}.`);
+      }
+      const reservedAfter = reservedBefore + totalCents;
+      await query(db,
+        'update public.merchant_credit_wallets set reserved_cents = $2, updated_at = now() where merchant_id = $1',
+        [uid, reservedAfter]);
+      await query(db,
+        `insert into public.delivery_credit_reservations(delivery_id, merchant_id, amount_cents)
+         values ($1, $2, $3)`, [d!.id, uid, totalCents]);
+      const pay = await one<PaymentRow>(db,
+        `insert into public.payments(delivery_id, merchant_id, provider, environment, method, amount_cents, status, confirmed_at, idempotency_key)
+         values ($1, $2, 'app_credits', 'app_credits', 'app_credits', $3, 'confirmed', now(), $4) returning *`,
+        [d!.id, uid, totalCents, `create:${d!.id}`]);
+      await query(db,
+        `insert into public.merchant_credit_transactions(merchant_id, delivery_id, kind, amount_cents, balance_after_cents, description, created_by, idempotency_key)
+         values ($1, $2, 'delivery_reserve', 0, $3, $4, $1, $5)`,
+        [uid, d!.id, balance, `Reserva da corrida ${d!.code} (débito na conclusão)`, `credit-reserve:${d!.id}`]);
+      await query(db,
+        `insert into public.financial_transactions(merchant_id, delivery_id, payment_id, kind, amount_cents, idempotency_key, description)
+         values ($1, $2, $3, 'merchant_charge', $4, $5, $6) on conflict (idempotency_key) do nothing`,
+        [uid, d!.id, pay!.id, totalCents, `charge:${pay!.id}`, `Pagamento entrega ${d!.code} (créditos)`]);
+      await query(db,
+        `insert into public.audit_logs(actor_id, action, entity, entity_id, data)
+         values ($1, 'delivery.add_to_route', 'deliveries', $2, $3::jsonb)`,
+        [uid, d!.id, JSON.stringify({ anchor_delivery_id: anchor.id, anchor_code: anchor.code,
+          courier_id: anchor.courier_id, total_cents: totalCents, extra_m: sameRoute.extra_m,
+          insertion: sameRoute.insertion, queue_position: queuePosition })]);
+      await query(db, 'select public.notify_user($1, $2, $3, $4, $5::jsonb)',
+        [anchor.courier_id, 'delivery_added_to_route', 'Nova entrega adicionada na sua rota',
+         `A loja adicionou a entrega ${d!.code} na mesma rota da ${anchor.code}, na posição ${queuePosition}ª da fila. Colete na loja e siga a ordem. Se não puder fazer esta, recuse só ela no app, sem penalidade.`,
+         JSON.stringify({ delivery_id: d!.id, anchor_delivery_id: anchor.id })]);
+      return { id: d!.id, code: d!.code, queue_position: queuePosition, duplicate: false,
+        payment: publicPayment(pay), available_cents: balance - reservedAfter };
+    });
+    return reply.code(created.duplicate ? 200 : 201).send({
+      delivery_id: created.id, code: created.code,
+      queue_position: created.queue_position,
+      payment: 'payment' in created ? created.payment : null,
+      available_cents: 'available_cents' in created ? created.available_cents : null,
     });
   });
 

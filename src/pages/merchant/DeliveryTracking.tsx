@@ -13,12 +13,14 @@ import { useSignedUrl } from '@/lib/storage';
 import { brl, CATEGORY_LABEL, dateTime, km, maskPhone, minutes, STATUS_LABEL, time } from '@/lib/format';
 import { haversine, whatsappLink, type LatLng } from '@/lib/geo';
 import { DeliveryRatingCard } from '@/pages/shared/Ratings';
+import AddToRouteSheet from './AddToRouteSheet';
 
 interface Delivery {
   id: string; code: string; status: string; courier_id: string | null; created_at: string; pickup_name: string; pickup_address: string;
   recipient_name: string; recipient_phone: string; dropoff_address: string; dropoff_number: string; dropoff_district: string;
   package_category: string; distance_m: number; duration_s: number; route_polyline: string | null; price_total_cents: number;
   payment_method: string; search_started_at: string | null; proof_method: string; cancel_reason: string | null; merchant_order_number: string | null;
+  added_to_delivery_id?: string | null; queue_position?: number | null;
 }
 interface Payment { id: string; status: string; method: string; pix_qr_code_base64: string | null; pix_copy_paste: string | null; invoice_url: string | null; receipt_url: string | null }
 interface HistoryRow { id: number; event: string; created_at: string; reason: string | null }
@@ -66,6 +68,7 @@ export default function DeliveryTracking() {
   const [points, setPoints] = useState<{ pickup: LatLng; dropoff: LatLng } | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [addRouteOpen, setAddRouteOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -228,6 +231,25 @@ export default function DeliveryTracking() {
           </Card>
         )}
 
+        {['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff'].includes(d.status) && d.courier_id && (
+          <Card className="mt-4">
+            <p className="font-semibold">Saiu outro pedido para a mesma rota?</p>
+            <p className="text-sm text-brand-muted">
+              Adicione a entrega para este mesmo entregador: se o destino ficar na rota dele,
+              você paga só pelo trecho adicional e ela entra na fila dele.
+            </p>
+            <Button block size="lg" className="mt-4" onClick={() => setAddRouteOpen(true)}>
+              Adicionar entrega nesta rota
+            </Button>
+          </Card>
+        )}
+        {d.added_to_delivery_id && (
+          <div className="mt-4"><Alert>
+            Esta entrega foi <b>adicionada na mesma rota</b> de outra corrida
+            {d.queue_position ? <> — posição <b>{d.queue_position}ª</b> na fila do entregador</> : null}.
+            Ela tem os 30 minutos dela quando virar a da vez.
+          </Alert></div>
+        )}
         {d.status === 'returning' && (
           <Card className="mt-4">
             <p className="font-semibold">O entregador está devolvendo o pedido.</p>
@@ -319,6 +341,8 @@ export default function DeliveryTracking() {
         )}
         <Link to="/lojista/entregas" className="mt-4 block text-center text-sm font-semibold text-brand-muted">Ver todas as entregas</Link>
       </motion.main>
+      <AddToRouteSheet open={addRouteOpen} onClose={() => setAddRouteOpen(false)}
+        anchorId={d.id} anchorCode={d.code} storePoint={points.pickup} courierName={courier?.full_name} />
       <CancelSheet open={cancelOpen} onClose={() => setCancelOpen(false)} onConfirm={cancel} busy={busy} />
     </div>
   );
