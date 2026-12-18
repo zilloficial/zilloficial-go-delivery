@@ -177,25 +177,37 @@ export async function closeDueCycles(db: Db, now: Date = new Date()): Promise<Cl
     const walletCents = num(wallet?.available_cents);
 
     const agg = await one<{
-      unpaid_cents: number; frozen_cents: number; last_cycle_end: string | null;
+      unpaid_cents: number; frozen_cents: number; held_cents: number;
+      last_cycle_end: string | null;
     }>(db, `
       select
         (select ${LEDGER_SUM_SQL} from public.financial_transactions
           where courier_id = $1 and created_at < $2) as unpaid_cents,
+        -- Congelado ainda dentro da carteira: ciclo agendado e saque
+        -- manual antigo aguardando (sem débito na solicitação).
         ((select coalesce(sum(amount_cents), 0)::bigint from public.payouts
           where courier_id = $1 and status in ('scheduled', 'processing'))
          + (select coalesce(sum(amount_cents), 0)::bigint
               from public.manual_withdraw_requests
-             where courier_id = $1 and status = 'aguardando')) as frozen_cents,
+             where courier_id = $1 and status = 'aguardando'
+               and wallet_debited_at is null)) as frozen_cents,
+        -- Saque solicitado já debitado da carteira (2026-12-18): sai
+        -- do devido do ciclo, mas não desconta da carteira de novo.
+        (select coalesce(sum(amount_cents), 0)::bigint
+           from public.manual_withdraw_requests
+          where courier_id = $1 and status = 'aguardando'
+            and wallet_debited_at is not null) as held_cents,
         (select max(cycle_end_at) from public.payouts
           where courier_id = $1 and status <> 'failed') as last_cycle_end`,
       [courier_id, lastClose.toISOString()]);
 
     const frozen = num(agg?.frozen_cents);
-    // Devido do ciclo = não pago até o fechamento, menos o já congelado,
-    // sem passar do saldo real da carteira (ex.: mensalidade debitada do
-    // saldo depois do fechamento reduz o que ainda dá pra repassar).
-    const due = Math.min(num(agg?.unpaid_cents) - frozen, walletCents - frozen);
+    const held = num(agg?.held_cents);
+    // Devido do ciclo = não pago até o fechamento, menos o já congelado
+    // e o saque aguardando, sem passar do saldo real da carteira (ex.:
+    // mensalidade debitada do saldo depois do fechamento reduz o que
+    // ainda dá pra repassar).
+    const due = Math.min(num(agg?.unpaid_cents) - frozen - held, walletCents - frozen);
     if (due <= 0) continue;
 
     const lastEnd = agg?.last_cycle_end ? new Date(agg.last_cycle_end) : null;

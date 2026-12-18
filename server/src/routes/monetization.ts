@@ -1336,6 +1336,20 @@ export function monetizationRoutes(app: FastifyInstance): void {
 
   // Saque manual solicitado pelo motoboy (InfinitePay): aprovar =
   // Pix manual já enviado pelo Admin. Recusar devolve o valor.
+  // Fila também em Admin › Solicitações Pix (onde o dono procura):
+  // antes só existia enterrada em Configurações Financeiras ›
+  // Repasses, sem aviso — bug relatado em 2026-12-18.
+  app.get('/admin/manual-withdraw-requests', admin, async (req) => {
+    await requireSuperadmin(req);
+    return tx(req.user!.id, async (db) => {
+      const requests = await adminManualWithdrawView(db);
+      return {
+        requests,
+        pending_count: requests.filter((r) => r.status === 'aguardando').length,
+      };
+    });
+  });
+
   app.post('/admin/monetization/manual-withdraw/:id/approve', admin, async (req) => {
     await requireSuperadmin(req);
     const id = uuidParam(req);

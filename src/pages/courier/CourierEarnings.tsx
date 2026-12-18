@@ -172,8 +172,11 @@ export default function CourierEarnings() {
         Number.isFinite(typed) && typed > 0 ? { amount_cents: typed } : {});
       setManual(res.manual_withdraw); setManualReais('');
       setManualMsg({ tone: 'green',
-        text: 'Saque solicitado! A equipe GO confere e manda o Pix na sua chave. Você é avisado quando cair.' });
+        text: 'Saque solicitado! Sua carteira zerou e o valor ficou aguardando: '
+          + 'a equipe GO Delivery faz a transferência em até 3 horas. '
+          + 'Você é avisado quando cair.' });
       void loadEarnings();
+      void reloadCourier();
     } catch (e) { setManualMsg({ tone: 'red', text: errorMessage(e) }); }
     setManualBusy(false);
   };
@@ -185,6 +188,7 @@ export default function CourierEarnings() {
       setManual(res.manual_withdraw);
       setManualMsg({ tone: 'green', text: 'Solicitação cancelada. O valor voltou ao seu saldo disponível.' });
       void loadEarnings();
+      void reloadCourier();
     } catch (e) { setManualMsg({ tone: 'red', text: errorMessage(e) }); }
     setManualBusy(false);
   };
@@ -379,11 +383,13 @@ export default function CourierEarnings() {
                     O GO Delivery não cobra comissão por corrida. Sua mensalidade é fixa.
                     O desconto de {brl(manual.fee_cents)} por saque é a taxa de
                     operação do gateway de pagamento e só é cobrado no momento do saque.
-                    Você solicita aqui e a equipe GO manda o Pix na sua chave.
+                    Ao solicitar, sua carteira zera e o valor fica aguardando:
+                    a equipe GO Delivery faz a transferência em até 3 horas.
                   </p>
                   {manual.pending_cents > 0 && (
                     <p className="mt-1 text-sm text-brand-yellow">
-                      Aguardando aprovação: <b>{money(manual.pending_cents)}</b>
+                      Saque aguardando transferência (até 3 horas):{' '}
+                      <b>{money(manual.pending_cents)}</b>
                     </p>
                   )}
                   {manual.requestable_cents < manual.min_cents ? (

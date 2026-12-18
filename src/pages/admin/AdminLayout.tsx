@@ -86,21 +86,28 @@ export default function AdminLayout() {
     const t = setInterval(load, 60_000);
     return () => { alive = false; off(); clearInterval(t); };
   }, [canSupport]);
-  // Badge de Solicitações Pix aguardando análise.
+  // Badge de Solicitações Pix: alterações de chave aguardando +
+  // saques solicitados aguardando transferência (superadmin).
   const [pixBadge, setPixBadge] = useState(0);
   const canCouriers = can('couriers');
   useEffect(() => {
     if (!canCouriers) { setPixBadge(0); return; }
     let alive = true;
     const load = () => {
-      apiGet<{ pending_count: number }>('/admin/pix-requests?status=pending')
-        .then((r) => { if (alive) setPixBadge(r.pending_count ?? 0); })
-        .catch(() => undefined);
+      const keys = apiGet<{ pending_count: number }>('/admin/pix-requests?status=pending')
+        .then((r) => r.pending_count ?? 0).catch(() => 0);
+      const withdraws = isSuperadmin
+        ? apiGet<{ pending_count: number }>('/admin/manual-withdraw-requests')
+          .then((r) => r.pending_count ?? 0).catch(() => 0)
+        : Promise.resolve(0);
+      void Promise.all([keys, withdraws]).then(([a, b]) => {
+        if (alive) setPixBadge(a + b);
+      });
     };
     load();
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
-  }, [canCouriers]);
+  }, [canCouriers, isSuperadmin]);
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\)\s*/, '');
     document.title = pendingUpdates > 0 ? `(${pendingUpdates}) ${base}` : base;

@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, KeyRound, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, Copy, KeyRound, Wallet, XCircle } from 'lucide-react';
 import { AdminPage } from './AdminLayout';
 import { Alert, Badge, Button, Card, Field, Input, Skeleton, Textarea } from '@/components/ui';
 import { EmptyState } from '@/components/brand';
 import { apiGet, apiPost } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { dateTime } from '@/lib/format';
+import { brl, dateTime, maskCPF, onlyDigits } from '@/lib/format';
 import { useAdmin } from '@/hooks/useAdmin';
+
+type WithdrawRequest = {
+  id: string; courier_id: string; courier_name: string;
+  amount_cents: number; fee_cents: number; net_cents: number; status: string;
+  requested_at: string | null; decided_at: string | null;
+  decision_note: string | null;
+  pix_key: string | null; pix_key_type: string | null;
+  pix_holder_name: string | null;
+};
 
 type PixRequest = {
   id: string; courier_id: string; full_name: string; phone: string | null;
@@ -31,6 +40,9 @@ export default function AdminPixRequests() {
   const [busyId, setBusyId] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [keys, setKeys] = useState<Record<string, string>>({});
+  const [withdraws, setWithdraws] = useState<WithdrawRequest[] | null>(null);
+  const [withdrawMsg, setWithdrawMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const [copiedId, setCopiedId] = useState('');
 
   const load = useCallback(() => {
     apiGet<{ requests: PixRequest[] }>(`/admin/pix-requests?status=${filter}`)
@@ -38,6 +50,28 @@ export default function AdminPixRequests() {
       .catch((e) => { setRows([]); setError(errorMessage(e)); });
   }, [filter]);
   useEffect(load, [load]);
+
+  // Saques solicitados (Pix manual): a fila que o dono procura aqui.
+  // Antes só existia em Configurações Financeiras › Repasses.
+  const loadWithdraws = useCallback(() => {
+    if (!info?.is_superadmin) { setWithdraws([]); return; }
+    apiGet<{ requests: WithdrawRequest[] }>('/admin/manual-withdraw-requests')
+      .then((r) => setWithdraws(r.requests ?? []))
+      .catch(() => setWithdraws([]));
+  }, [info?.is_superadmin]);
+  useEffect(loadWithdraws, [loadWithdraws]);
+
+  const decideWithdraw = async (r: WithdrawRequest, approve: boolean) => {
+    setBusyId(r.id); setWithdrawMsg(null);
+    try {
+      await apiPost(`/admin/monetization/manual-withdraw/${r.id}/${approve ? 'approve' : 'reject'}`, {});
+      setWithdrawMsg({ tone: 'green', text: approve
+        ? `Saque de ${brl(r.net_cents)} de ${r.courier_name} aprovado e baixado.`
+        : `Saque de ${r.courier_name} recusado; o valor voltou à carteira dele.` });
+      loadWithdraws();
+    } catch (e) { setWithdrawMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusyId('');
+  };
 
   const decide = async (r: PixRequest, action: 'approve' | 'reject') => {
     setBusyId(r.id); setError('');
@@ -53,7 +87,67 @@ export default function AdminPixRequests() {
 
   return (
     <AdminPage title="Solicitações Pix"
-      subtitle="Alterações de chave Pix pedidas pelos motoboys. Chaves sempre mascaradas aqui.">
+      subtitle="Saques solicitados pelos motoboys e alterações de chave Pix.">
+      {info?.is_superadmin && (
+        <Card className="mb-5 p-5">
+          <h3 className="flex flex-wrap items-center gap-2 font-display text-lg font-extrabold">
+            <Wallet className="h-5 w-5 text-brand-orange" /> Saques solicitados
+            <Badge tone={(withdraws ?? []).some((r) => r.status === 'aguardando') ? 'orange' : 'green'}>
+              {(withdraws ?? []).filter((r) => r.status === 'aguardando').length} aguardando
+            </Badge>
+          </h3>
+          <p className="mt-1 text-sm text-brand-muted">
+            O motoboy solicitou e a carteira dele já zerou. Mande o Pix líquido
+            (bruto − R$ 1,00 da taxa do gateway) em até 3 horas e aprove aqui —
+            aprovar significa que o Pix já foi enviado. Recusar devolve o valor
+            à carteira dele.
+          </p>
+          {withdrawMsg && <div className="mt-3"><Alert tone={withdrawMsg.tone}>{withdrawMsg.text}</Alert></div>}
+          {withdraws === null ? (
+            <div className="mt-3"><Skeleton className="h-24" /></div>
+          ) : (withdraws ?? []).filter((r) => r.status === 'aguardando').length === 0 ? (
+            <p className="mt-3 text-sm text-brand-muted">
+              Nenhum saque aguardando. Quando um motoboy solicitar, ele aparece
+              aqui na hora e você é avisado.
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-black/5">
+              {(withdraws ?? []).filter((r) => r.status === 'aguardando').map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">{r.courier_name} · mandar Pix de {brl(r.net_cents)}</p>
+                    <p className="text-sm text-brand-muted">
+                      Bruto {brl(r.amount_cents)} − {brl(r.fee_cents)} taxa do gateway
+                      = líquido {brl(r.net_cents)}
+                    </p>
+                    <p className="text-sm text-brand-muted">
+                      Pix {r.pix_key_type === 'cpf' && r.pix_key ? maskCPF(r.pix_key) : r.pix_key ?? '—'}
+                      {r.pix_holder_name ? ` · ${r.pix_holder_name}` : ''}
+                      {r.requested_at ? ` · solicitado ${dateTime(r.requested_at)}` : ''}
+                    </p>
+                  </div>
+                  {r.pix_key && (
+                    <Button size="sm" variant="outline" onClick={() => {
+                      void navigator.clipboard.writeText(onlyDigits(r.pix_key!) || r.pix_key!)
+                        .then(() => setCopiedId(r.id)).catch(() => undefined);
+                    }}>
+                      <Copy className="h-4 w-4" /> {copiedId === r.id ? 'Copiado' : 'Copiar Pix'}
+                    </Button>
+                  )}
+                  <Button size="sm" loading={busyId === r.id} onClick={() => decideWithdraw(r, true)}>
+                    <Check className="h-4 w-4" /> Aprovar — Pix já enviado
+                  </Button>
+                  <Button size="sm" variant="outline" loading={busyId === r.id}
+                    onClick={() => decideWithdraw(r, false)}>Recusar</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+      <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold">
+        <KeyRound className="h-5 w-5 text-brand-orange" /> Alterações de chave Pix
+      </h3>
       <div className="mb-4 flex gap-2">
         <Button variant={filter === 'pending' ? 'primary' : 'outline'} onClick={() => setFilter('pending')}>
           Aguardando
