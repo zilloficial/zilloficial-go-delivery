@@ -311,7 +311,9 @@ export function adminRoutes(app: FastifyInstance): void {
   // OFFLINE aprovado na última localização conhecida, aproximada
   // (~100 m), com status e horário — marcador vermelho no painel.
   app.get('/admin/online-couriers', admin, async (req) => {
-    const couriers = await adminTx(req, 'couriers', (db) => query<Record<string, unknown>>(db,
+    const couriers = await adminTx(req, 'couriers', async (db) => {
+      await query(db, 'select public.expire_stale_courier_presence()');
+      return query<Record<string, unknown>>(db,
       `select c.id as courier_id, c.id, p.full_name,
          split_part(p.full_name, ' ', 1) as first_name, p.avatar_path,
          case when c.is_online then l.lat else round(l.lat::numeric, 3)::float8 end as lat,
@@ -327,7 +329,8 @@ export function adminRoutes(app: FastifyInstance): void {
        join public.courier_locations l on l.courier_id = c.id
        where p.deleted_at is null
          and (c.is_online or c.approval_status = 'approved')
-       order by c.is_online desc, l.recorded_at desc limit 500`));
+       order by c.is_online desc, l.recorded_at desc limit 500`);
+    });
     const offline = couriers.filter((c) => c.status === 'offline');
     return { couriers, offline_couriers: offline, offline_count: offline.length };
   });
@@ -977,6 +980,7 @@ export function adminRoutes(app: FastifyInstance): void {
     max_offers_per_round: { min: 1, max: 50, def: 8 },
     max_active_deliveries: { min: 1, max: 10, def: 3 },
     courier_location_max_age_s: { min: 30, max: 1800, def: 120 },
+    courier_online_max_age_s: { min: 3600, max: 86400, def: 43200 },
     dispatch_radius_initial_m: { min: 100, max: 50000, def: 2000 },
     dispatch_radius_max_m: { min: 100, max: 100000, def: 10000 },
     preferred_courier_window_s: { min: 0, max: 600, def: 60 },

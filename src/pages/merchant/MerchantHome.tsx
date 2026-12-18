@@ -6,7 +6,7 @@ import { Bike, CheckCircle2, CircleDollarSign, Clock, Package, TriangleAlert, Us
 import { Logo } from '@/components/brand';
 import { Avatar, BottomNav, merchantNav, NotificationBell } from '@/components/layout';
 import { CourierLegend, MapView, type MapMarker } from '@/components/map/MapView';
-import { homeAvailableCount, normalizeCourierMap, type CourierMapPoint } from '@/lib/courierMap';
+import { homeAvailableCount, isBackgroundPresence, normalizeCourierMap, seenAgoLabel, type CourierMapPoint } from '@/lib/courierMap';
 import { Alert, Button, Skeleton, Stat } from '@/components/ui';
 import { DeliveryItem } from '@/components/DeliveryItem';
 import { EmptyState } from '@/components/brand';
@@ -101,7 +101,7 @@ export default function MerchantHome() {
       position: { lat: c.lat, lng: c.lng },
       title: c.status === 'offline'
         ? `${c.name} · Offline · última posição conhecida${c.lastSeenAt ? ` · atualizado ${dateTime(c.lastSeenAt)}` : ''}`
-        : `${c.name} · ${c.status === 'busy' ? 'Ocupado' : 'Disponível'}${c.distanceM != null ? ` · a ${km(c.distanceM)} da loja` : ''}`,
+        : `${c.name} · ${c.status === 'busy' ? 'Ocupado' : 'Disponível'}${isBackgroundPresence(c) ? ` · online em segundo plano · visto ${seenAgoLabel(c.lastSeenAt)}` : ''}${c.distanceM != null ? ` · a ${km(c.distanceM)} da loja` : ''}`,
     })),
   ] : [];
   const legendCounts = {

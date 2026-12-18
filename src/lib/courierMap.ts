@@ -114,3 +114,31 @@ export function ownCourierStatus(online: boolean, hasActiveDelivery: boolean): C
   if (hasActiveDelivery) return 'busy';
   return online ? 'available' : 'offline';
 }
+
+/**
+ * Presença em segundo plano: online é a intenção do motoboy (ligou e não
+ * desligou). Sem GPS novo há mais de 2 min ele provavelmente está fora do
+ * app — continua online/disponível no painel do lojista, com a última
+ * posição conhecida e o "visto há X"; a chamada acorda pelo push.
+ */
+export const BACKGROUND_AFTER_MS = 2 * 60 * 1000;
+
+export function isBackgroundPresence(p: CourierMapPoint, now = Date.now()): boolean {
+  if (p.status === 'offline' || !p.lastSeenAt) return false;
+  const t = Date.parse(p.lastSeenAt);
+  return Number.isFinite(t) && now - t > BACKGROUND_AFTER_MS;
+}
+
+/** "agora", "há 5 min", "há 2 h", "há 1 dia" — idade do último sinal. */
+export function seenAgoLabel(lastSeenAt: string | null, now = Date.now()): string | null {
+  if (!lastSeenAt) return null;
+  const t = Date.parse(lastSeenAt);
+  if (!Number.isFinite(t)) return null;
+  const mins = Math.max(0, Math.floor((now - t) / 60000));
+  if (mins < 1) return 'agora';
+  if (mins < 60) return `há ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `há ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `há ${days} dia${days > 1 ? 's' : ''}`;
+}

@@ -10,7 +10,7 @@ import { useMerchant, useMerchantDeliveries } from '@/hooks/useMerchant';
 import { apiGet } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { brl, dateTime, km } from '@/lib/format';
-import { normalizeCourierMap, type CourierMapPoint } from '@/lib/courierMap';
+import { isBackgroundPresence, normalizeCourierMap, seenAgoLabel, type CourierMapPoint } from '@/lib/courierMap';
 import { useSignedUrl } from '@/lib/storage';
 import RequestDeliverySheet from './RequestDeliverySheet';
 
@@ -78,7 +78,7 @@ export default function MerchantCouriers() {
       position: { lat: c.lat, lng: c.lng },
       title: c.status === 'offline'
         ? `${c.name} · Offline · última posição conhecida${c.lastSeenAt ? ` · atualizado ${dateTime(c.lastSeenAt)}` : ''}`
-        : `${c.name} · ${c.status === 'busy' ? 'Ocupado' : 'Disponível'}${c.distanceM != null ? ` · a ${km(c.distanceM)} da loja` : ''}`,
+        : `${c.name} · ${c.status === 'busy' ? 'Ocupado' : 'Disponível'}${isBackgroundPresence(c) ? ` · online em segundo plano · visto ${seenAgoLabel(c.lastSeenAt)}` : ''}${c.distanceM != null ? ` · a ${km(c.distanceM)} da loja` : ''}`,
     })),
   ] : [];
 
@@ -180,9 +180,9 @@ export default function MerchantCouriers() {
                     <CourierAvatar c={c} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{c.name}</span>
-                      <span className="flex items-center gap-1 text-xs text-brand-muted"><MapPin className="h-3 w-3" /> a {km(c.distanceM)} da loja</span>
+                      <span className="flex items-center gap-1 text-xs text-brand-muted"><MapPin className="h-3 w-3" /> a {km(c.distanceM)} da loja{isBackgroundPresence(c) ? ` · visto ${seenAgoLabel(c.lastSeenAt)}` : ''}</span>
                     </span>
-                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700">Disponível</span>
+                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700">{isBackgroundPresence(c) ? 'Online' : 'Disponível'}</span>
                   </button>
                 </li>
               ))}

@@ -194,11 +194,12 @@ export function merchantRoutes(app: FastifyInstance): void {
     return { count: row?.count ?? 0 };
   });
 
-  // Entregadores próximos para a tela do lojista: online com localização
-  // recente e OFFLINE na última localização conhecida (marcador vermelho),
-  // sempre posição APROXIMADA (grade de ~100 m), primeiro nome, status e
-  // horário da última posição. Offline não recebe chamados (dispatch exige
-  // is_online + localização recente + assinatura elegível).
+  // Entregadores próximos para a tela do lojista: online (inclusive em
+  // segundo plano, pela última localização conhecida dentro da janela de
+  // presença) e OFFLINE na última localização conhecida (marcador
+  // vermelho), sempre posição APROXIMADA (grade de ~100 m), primeiro nome,
+  // status e horário da última posição ("visto há X" no front). Offline
+  // não recebe chamados; online em segundo plano recebe e acorda pelo push.
   app.get('/merchant/couriers-near', { preHandler: requireAuth('merchant') }, async (req) => {
     const q = req.query as Record<string, string | undefined>;
     const lat = Number(q.lat);
@@ -217,6 +218,7 @@ export function merchantRoutes(app: FastifyInstance): void {
           where id = $1 and public.merchant_approved_or_test(id)`, [req.user!.id])) {
         throw new ApiError(403, 'merchant_documents', 'Aguarde a aprovação dos documentos da loja.');
       }
+      await query(db, 'select public.expire_stale_courier_presence()');
       const couriers = await query(db,
         // Online ~100 m; offline bem mais grosso (~1 km) — última posição
         // de quem está em casa não é dado do lojista.
@@ -240,7 +242,7 @@ export function merchantRoutes(app: FastifyInstance): void {
            and p.blocked_at is null and p.banned_at is null and p.suspended_until is null
            and public.haversine_m(l.lat, l.lng, $1, $2) <= 10000
            and (not c.is_online
-             or l.recorded_at > now() - make_interval(secs => public.setting_int('courier_location_max_age_s', 120)))
+             or l.recorded_at > now() - make_interval(secs => public.courier_presence_window_s()))
          order by c.is_online desc, distance_m limit 100`, [lat, lng]);
       const off = await one<{ count: number }>(db,
         `select count(*)::int as count from public.couriers c

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeAvailableCount, normalizeCourierMap, ownCourierStatus } from './courierMap';
+import { homeAvailableCount, isBackgroundPresence, normalizeCourierMap, ownCourierStatus, seenAgoLabel } from './courierMap';
 
 describe('mapa de entregadores com offline', () => {
   it('separa disponível/ocupado/offline da lista única com status', () => {
@@ -68,5 +68,32 @@ describe('marcador da própria posição do motoboy', () => {
   });
   it('offline sem entrega = moto vermelha (offline)', () => {
     expect(ownCourierStatus(false, false)).toBe('offline');
+  });
+});
+
+describe('presença em segundo plano', () => {
+  const now = Date.parse('2026-12-17T23:00:00Z');
+  const point = (status: 'available' | 'busy' | 'offline', lastSeenAt: string | null) => ({
+    id: '1', name: 'Ana', lat: -12.5, lng: -55.7, status, lastSeenAt, distanceM: 800, avatarPath: null, eligible: true,
+  });
+
+  it('online sem GPS novo há mais de 2 min é segundo plano, mas continua disponível', () => {
+    const bg = point('available', '2026-12-17T22:25:00Z'); // visto há 35 min
+    expect(isBackgroundPresence(bg, now)).toBe(true);
+    expect(homeAvailableCount([bg])).toBe(1); // não some da contagem do lojista
+  });
+
+  it('GPS fresco ou offline não é segundo plano', () => {
+    expect(isBackgroundPresence(point('available', '2026-12-17T22:59:30Z'), now)).toBe(false);
+    expect(isBackgroundPresence(point('offline', '2026-12-17T20:00:00Z'), now)).toBe(false);
+    expect(isBackgroundPresence(point('available', null), now)).toBe(false);
+  });
+
+  it('rótulo visto há X', () => {
+    expect(seenAgoLabel('2026-12-17T22:59:40Z', now)).toBe('agora');
+    expect(seenAgoLabel('2026-12-17T22:25:00Z', now)).toBe('há 35 min');
+    expect(seenAgoLabel('2026-12-17T20:30:00Z', now)).toBe('há 2 h');
+    expect(seenAgoLabel('2026-12-15T23:00:00Z', now)).toBe('há 2 dias');
+    expect(seenAgoLabel(null, now)).toBeNull();
   });
 });
