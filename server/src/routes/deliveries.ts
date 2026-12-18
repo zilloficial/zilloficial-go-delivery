@@ -11,7 +11,7 @@ import { pickZone, priceWithZone, type DynamicsZone } from '../zones';
 import { processRefunds } from '../refunds';
 import { fileUrl } from '../uploads';
 import { digits, pagination, parseBody, uuidParam } from './helpers';
-import { maybeEnqueueWooviCredit, processWooviCredits } from '../woovi';
+import { ensureWooviSubaccountRow, maybeEnqueueWooviCredit, processWooviCredits, wooviFlowActive } from '../woovi';
 
 /** Crédito Woovi pós-entrega: enfileira na transação, processa depois
  *  sem travar a finalização (falha fica pendente com retry). */
@@ -305,7 +305,7 @@ export function deliveryRoutes(app: FastifyInstance): void {
         if (available < totalCents) {
           const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
           throw new ApiError(422, 'insufficient_credits',
-            `Saldo insuficiente: você tem ${fmt(Math.max(available, 0))} em créditos disponíveis e a corrida custa ${fmt(totalCents)}.`);
+            `Saldo insuficiente: você tem ${fmt(available)} em créditos disponíveis e a corrida custa ${fmt(totalCents)}. Faltam ${fmt(totalCents - available)} — recarregue sua carteira para voltar a chamar motoboy.`);
         }
         const reservedAfter = reservedBefore + totalCents;
         await query(db,
@@ -483,6 +483,90 @@ export function deliveryRoutes(app: FastifyInstance): void {
       return r;
     });
     if (row?.result?.finished) fireWooviCredit(id);
+    return row?.result;
+  });
+
+  // Conclusão física após cancelamento por prazo/desvio: sem pagamento,
+  // sem desfazer o estorno — só fecha o ciclo e avisa o lojista.
+  app.post('/deliveries/:id/confirm-physical', { preHandler: requireAuth('courier') }, async (req) => {
+    const id = uuidParam(req);
+    const row = await tx(req.user!.id, (db) =>
+      one<{ ok: boolean }>(db, 'select public.courier_confirm_physical_delivery($1) as ok', [id]));
+    return { ok: row?.ok === true };
+  });
+
+  // Justificativa de desvio (blitz/acidente/rua fechada): foto obrigatória
+  // já enviada ao bucket delivery-proofs; vira chamado ao suporte.
+  app.post('/deliveries/:id/route-justification', { preHandler: requireAuth('courier') }, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      reason: z.enum(['blitz', 'acidente', 'rua_fechada', 'outro']),
+      statement: z.string().trim().min(10).max(1000),
+      photo_path: z.string().min(1).max(300),
+    }), req);
+    const row = await tx(req.user!.id, async (db) => {
+      const r = await one<{ id: string }>(db,
+        'select public.courier_open_route_justification($1, $2, $3, $4) as id',
+        [id, b.reason, b.statement, b.photo_path]);
+      const admins = await query<{ user_id: string }>(db,
+        'select user_id from public.admin_members where active');
+      for (const a of admins) {
+        await query(db, 'select public.notify_user($1, $2, $3, $4, $5::jsonb)',
+          [a.user_id, 'route_justification', 'Justificativa de desvio para analisar',
+           'Um entregador justificou desvio de rota com foto. Analise em Suporte.',
+           JSON.stringify({ delivery_id: id, justification_id: r?.id })]);
+      }
+      return r;
+    });
+    return { id: row?.id, status: 'pending' };
+  });
+
+  // Fila do suporte: justificativas de desvio com trilha da entrega.
+  app.get('/admin/route-justifications', { preHandler: requireAuth('admin') }, async (req) => {
+    const rows = await tx(req.user!.id, (db) => query(db,
+      `select j.*, d.code as delivery_code, d.status as delivery_status,
+              d.cancel_kind, d.cancel_reason, d.distance_m, d.route_ridden_m,
+              d.route_deviation_max_m, d.price_total_cents, d.courier_payout_cents,
+              d.picked_up_at, d.leg_started_at, d.cancelled_at,
+              pm.full_name as merchant_name, pc.full_name as courier_name
+         from public.route_justifications j
+         join public.deliveries d on d.id = j.delivery_id
+         left join public.profiles pm on pm.id = d.merchant_id
+         left join public.profiles pc on pc.id = j.courier_id
+        order by (j.status = 'pending') desc, j.created_at desc
+        limit 100`));
+    return { justifications: rows };
+  });
+
+  app.post('/admin/route-justifications/:id/decide', { preHandler: requireAuth('admin') }, async (req) => {
+    const id = uuidParam(req);
+    const b = parseBody(z.object({
+      approve: z.boolean(),
+      note: z.string().max(500).optional(),
+    }), req);
+    const row = await tx(req.user!.id, async (db) => {
+      const r = await one<{ result: { status: string; paid: boolean } }>(db,
+        'select public.decide_route_justification($1, $2, $3) as result',
+        [id, b.approve, b.note ?? null]);
+      if (r?.result?.paid) {
+        // Entrega cancelada aprovada depois: o crédito Woovi entra na
+        // mesma fila (o enqueue normal só aceita delivered/returned).
+        const j = await one<{ delivery_id: string; courier_id: string; courier_payout_cents: number }>(db,
+          `select j.delivery_id, d.courier_id, d.courier_payout_cents
+             from public.route_justifications j
+             join public.deliveries d on d.id = j.delivery_id where j.id = $1`, [id]);
+        if (j && await wooviFlowActive(db)) {
+          await ensureWooviSubaccountRow(db, j.courier_id);
+          await query(db,
+            `insert into public.woovi_delivery_credits
+               (delivery_id, courier_id, amount_cents, gross_amount_cents, status, description)
+             values ($1, $2, $3, $3, 'pendente', 'Desvio justificado aprovado')
+             on conflict (delivery_id) do nothing`,
+            [j.delivery_id, j.courier_id, j.courier_payout_cents]);
+        }
+      }
+      return r;
+    });
     return row?.result;
   });
 

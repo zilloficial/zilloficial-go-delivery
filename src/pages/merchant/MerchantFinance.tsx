@@ -132,7 +132,12 @@ export default function MerchantFinance() {
               <div className="grid h-12 w-12 place-items-center rounded-2xl bg-go-gradient"><Wallet className="h-6 w-6" /></div>
               <div>
                 <p className="flex items-center gap-1 text-sm text-white/60">Saldo disponível<EyeToggle hidden={hidden} onToggle={toggleHidden} className="-my-2 bg-white/10 text-white" /></p>
-                <p className="font-display text-4xl font-extrabold leading-none">{balance != null ? <AnimatedMoney cents={balance} hidden={hidden} /> : '—'}</p>
+                <p className={`font-display text-4xl font-extrabold leading-none ${balance != null && balance < 0 ? 'text-red-400' : ''}`}>{balance != null ? <AnimatedMoney cents={balance} hidden={hidden} /> : '—'}</p>
+                {balance != null && balance < 0 && (
+                  <p className="mt-2 text-sm font-bold text-red-400">
+                    Saldo negativo — recarregue para voltar a chamar motoboy. A recarga cobre o negativo primeiro.
+                  </p>
+                )}
                 <p className="mt-2 text-xs leading-relaxed text-white/50">
                   Use o saldo para chamar entregadores sem Pix ou cartão.
                   {totalBalance != null && reserved ? <> Saldo total: {money(totalBalance)}.</> : null}

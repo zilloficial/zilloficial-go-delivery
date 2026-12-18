@@ -13,6 +13,7 @@ export interface TodayStats { earnings_cents: number; deliveries: number; online
 export interface ActiveDelivery {
   id: string; code?: string; status?: string; pickup_name?: string;
   dropoff_district?: string; courier_payout_cents?: number; created_at?: string;
+  queue_position?: number | null; leg_started_at?: string | null; picked_up_at?: string | null;
 }
 
 interface CourierMe {

@@ -17,6 +17,7 @@ import { RouteTimeline } from './ui';
 import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 import { cn } from '@/lib/cn';
 import { whatsappLink, type LatLng } from '@/lib/geo';
+import { uploadFile } from '@/lib/storage';
 
 interface Stop {
   seq: number; recipient_name: string; recipient_phone: string | null; address: string; number: string | null;
@@ -29,6 +30,9 @@ interface D {
   dropoff_district: string; dropoff_reference: string | null; package_category: string; package_size: string; package_notes: string | null;
   merchant_order_number: string | null; proof_method: string; distance_m: number; duration_s: number; route_polyline: string | null;
   courier_payout_cents: number; assigned_at: string | null; delivered_at: string | null; cancel_reason: string | null;
+  route_deviation_warned_at: string | null; queue_position: number | null;
+  leg_started_at: string | null; picked_up_at: string | null;
+  cancel_kind: string | null; physically_delivered_at: string | null;
 }
 
 export default function CourierDelivery() {
@@ -41,6 +45,7 @@ export default function CourierDelivery() {
   const [msg, setMsg] = useState<{ tone: 'red' | 'green' | 'gray'; text: string } | null>(null);
   const [stops, setStops] = useState<Stop[]>([]);
   const [incidentOpen, setIncidentOpen] = useState(false);
+  const [justifyOpen, setJustifyOpen] = useState(false);
   const [stats, setStats] = useState<TodayStats | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const active = !!d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
@@ -110,6 +115,35 @@ export default function CourierDelivery() {
       </div>
     );
   }
+  if (d.status === 'cancelled' && (d.cancel_kind === 'deadline' || d.cancel_kind === 'route_deviation')) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-white px-6 py-10 text-center">
+        <Mascot art="bracos-cruzados" className="h-48" />
+        <h1 className="mt-4 text-2xl font-extrabold">
+          {d.cancel_kind === 'deadline' ? 'Passou de 30 minutos' : 'Cancelada por desvio de rota'}
+        </h1>
+        <p className="mt-3 max-w-sm text-sm text-brand-muted">
+          Esta corrida foi cancelada, o valor foi estornado ao lojista e você <strong>não recebe por esta entrega</strong>, mesmo concluindo.
+          {d.physically_delivered_at
+            ? ' Você já registrou a entrega física. Obrigado por fechar o ciclo.'
+            : ' Se o pedido chegou ao cliente, registre a entrega física para o lojista saber.'}
+        </p>
+        {msg && <div className="mt-4 w-full max-w-sm"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+        {!d.physically_delivered_at && (
+          <Button size="lg" className="mt-6 w-full max-w-sm" loading={busy}
+            onClick={() => run(async () => { await apiPost(`/deliveries/${d.id}/confirm-physical`); }, 'Entrega física registrada. Sem pagamento nesta corrida.')}>
+            Entreguei fisicamente (sem pagamento)
+          </Button>
+        )}
+        <Button variant="outline" size="lg" className="mt-3 w-full max-w-sm" onClick={() => setJustifyOpen(true)}>
+          Justificar desvio com foto (blitz/acidente)
+        </Button>
+        <Button variant="outline" size="lg" className="mt-3 w-full max-w-sm" onClick={() => nav('/entregador', { replace: true })}>Voltar</Button>
+        <JustifySheet open={justifyOpen} onClose={() => setJustifyOpen(false)} deliveryId={d.id}
+          onDone={() => { setJustifyOpen(false); setMsg({ tone: 'green', text: 'Justificativa enviada ao suporte com a foto. Você será avisado da decisão.' }); }} />
+      </div>
+    );
+  }
   if (d.status === 'cancelled' || d.status === 'searching') {
     return <ErrorScreen title="Solicitação cancelada" text={d.cancel_reason ?? 'Esta entrega não está mais com você.'} onRetry={() => nav('/entregador', { replace: true })} />;
   }
@@ -142,7 +176,7 @@ export default function CourierDelivery() {
                   aria-current={x.id === d.id ? 'true' : undefined}
                   className={cn('min-h-[44px] shrink-0 rounded-2xl px-3 py-2 text-left text-sm font-semibold',
                     x.id === d.id ? 'bg-brand-black text-white' : 'bg-brand-bg text-brand-black')}>
-                  {i + 1}. {x.pickup_name ?? x.code ?? 'Entrega'}
+                  {x.queue_position ?? i + 1}ª · {x.pickup_name ?? x.code ?? 'Entrega'}
                   {x.courier_payout_cents != null ? ` · ${brl(x.courier_payout_cents)}` : ''}
                 </button>
               ))}
@@ -218,7 +252,12 @@ export default function CourierDelivery() {
               {d.pickup_notes && <Row k="Retirada" v={d.pickup_notes} />}
               {d.package_notes && <Row k="Observações" v={d.package_notes} />}
             </Card>
-            <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('picked_up')}>Confirmar retirada</Button>
+            <div className="mt-4"><Alert tone="orange">
+              <strong>Rota obrigatória e prazo de 30 minutos:</strong> ao confirmar, siga direto para o cliente pela rota de {km(d.distance_m)} que foi cobrada do lojista.
+              Você tem <strong>30 minutos</strong> para entregar esta (se tiver outras na fila, cada uma tem seus 30 minutos, na ordem).
+              Desviar do caminho ou passar do prazo cancela esta corrida, estorna o lojista e você não recebe nada por ela, mesmo concluindo depois.
+            </Alert></div>
+            <Button size="lg" block className="mt-5" loading={busy} onClick={() => advance('picked_up')}>Confirmar retirada e seguir direto</Button>
           </>
         )}
 
@@ -228,6 +267,11 @@ export default function CourierDelivery() {
             <h1 className="mt-1 text-2xl font-bold">{nextStop?.recipient_name ?? d.recipient_name}</h1>
             <p className="text-sm text-brand-muted">{nextStop ? `${nextStop.address}${nextStop.number ? `, ${nextStop.number}` : ''}${nextStop.district ? ` · ${nextStop.district}` : ''}` : `${d.dropoff_address}, ${d.dropoff_number} · ${d.dropoff_district}`}</p>
             {(nextStop?.reference ?? d.dropoff_reference) && <p className="mt-1 text-sm">Referência: {nextStop?.reference ?? d.dropoff_reference}</p>}
+            {d.route_deviation_warned_at
+              ? <div className="mt-3"><Alert tone="red"><strong>Você saiu da rota da entrega.</strong> Volte para a rota e siga direto ao cliente — se continuar fora, a corrida será cancelada, o lojista estornado e você não recebe por ela.</Alert></div>
+              : <div className="mt-3"><Alert tone="orange">Siga direto ao cliente pela rota de {km(d.distance_m)}.
+                  {d.leg_started_at && <> Prazo desta entrega: até <strong>{new Date(new Date(d.leg_started_at).getTime() + 30 * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</strong> (30 min).</>}
+                  {' '}Desviar ou passar do prazo cancela a corrida e você não recebe por ela.</Alert></div>}
             <NavButtons onOpen={() => setNavOpen(true)} />
             {(nextStop?.recipient_phone ?? d.recipient_phone) && <ContactButtons phone={(nextStop?.recipient_phone ?? d.recipient_phone)!} label="Ligar para destinatário" />}
             <Button size="lg" block className="mt-5" loading={busy} onClick={confirmDelivered}>
@@ -247,6 +291,14 @@ export default function CourierDelivery() {
           </>
         )}
 
+        {['picked_up', 'arrived_dropoff'].includes(d.status) && (
+          <div className="mt-4 rounded-2xl bg-brand-bg p-4 text-sm">
+            <p><strong>Precisou desviar da rota</strong> (blitz, acidente, rua fechada)? Tire uma foto de onde você está e justifique para o suporte liberar o valor da sua entrega.</p>
+            <Button variant="outline" block className="mt-3" onClick={() => setJustifyOpen(true)}>
+              Justificar desvio com foto
+            </Button>
+          </div>
+        )}
         {msg && <div className="mt-4"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
         <div className="mt-6 flex items-center justify-between rounded-2xl bg-brand-bg p-4 text-sm">
           <span className="text-brand-muted">Você recebe</span><span className="font-display text-lg font-bold">{brl(d.courier_payout_cents)}</span>
@@ -265,6 +317,8 @@ export default function CourierDelivery() {
           onClose={() => setNavOpen(false)}
         />
       )}
+      <JustifySheet open={justifyOpen} onClose={() => setJustifyOpen(false)} deliveryId={d.id}
+        onDone={() => { setJustifyOpen(false); setMsg({ tone: 'green', text: 'Justificativa enviada ao suporte com a foto. Você será avisado da decisão.' }); }} />
       <IncidentSheet open={incidentOpen} onClose={() => setIncidentOpen(false)} status={d.status}
         onSubmit={(type, notes) => run(async () => {
           if (type === 'release') await apiPost(`/deliveries/${d.id}/release`, { reason: notes || 'Desistência do entregador' });
@@ -317,6 +371,59 @@ function IncidentSheet({ open, onClose, status, onSubmit, busy }: { open: boolea
         <Field label="Detalhes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} /></Field>
         {beforePickup && <p className="text-xs text-brand-muted">Antes da coleta, a entrega volta automaticamente para a busca, sem nova cobrança ao lojista.</p>}
         <Button block size="lg" loading={busy} onClick={() => onSubmit(type, notes.trim())}><CheckCircle2 className="h-4 w-4" />Enviar</Button>
+      </div>
+    </Sheet>
+  );
+}
+
+function JustifySheet({ open, onClose, deliveryId, onDone }: {
+  open: boolean; onClose: () => void; deliveryId: string; onDone: () => void;
+}) {
+  const [reason, setReason] = useState('blitz');
+  const [statement, setStatement] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async () => {
+    if (!photo) { setErr('A foto do local é obrigatória para comprovar o desvio.'); return; }
+    if (statement.trim().length < 10) { setErr('Conte o que aconteceu (pelo menos uma frase).'); return; }
+    setBusy(true); setErr(null);
+    try {
+      // compressImage redesenha no canvas: metadados da foto não sobem.
+      const path = await uploadFile('delivery-proofs', `${deliveryId}/justificativa.jpg`, photo);
+      await apiPost(`/deliveries/${deliveryId}/route-justification`,
+        { reason, statement: statement.trim(), photo_path: path });
+      onDone();
+    } catch (e) { setErr(errorMessage(e)); }
+    setBusy(false);
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Justificar desvio de rota">
+      <div className="space-y-3">
+        <p className="text-sm text-brand-muted">
+          Blitz, acidente ou rua fechada? Envie a foto de onde você está e o seu depoimento.
+          Confirmando, o suporte libera o valor da entrega para você.
+        </p>
+        <div className="space-y-2">
+          {[['blitz', 'Blitz / fiscalização'], ['acidente', 'Acidente na via'],
+            ['rua_fechada', 'Rua fechada / obra'], ['outro', 'Outro motivo']].map(([v, l]) => (
+            <label key={v} className="flex items-center gap-3 rounded-2xl border border-black/10 p-3.5 text-sm">
+              <input type="radio" checked={reason === v} onChange={() => setReason(v)} className="h-5 w-5 accent-brand-orange" />{l}
+            </label>
+          ))}
+        </div>
+        <Field label="Seu depoimento">
+          <Textarea value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={1000}
+            placeholder="Ex.: blitz na Av. Porto Alegre, precisei contornar pelo bairro…" />
+        </Field>
+        <Field label="Foto do local (obrigatória)">
+          <input type="file" accept="image/*" capture="environment"
+            onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+            className="w-full rounded-2xl border border-black/10 p-3 text-sm" />
+        </Field>
+        {photo && <p className="text-xs text-brand-muted">Foto selecionada: {photo.name}</p>}
+        {err && <Alert tone="red">{err}</Alert>}
+        <Button block size="lg" loading={busy} onClick={submit}>Enviar justificativa ao suporte</Button>
       </div>
     </Sheet>
   );

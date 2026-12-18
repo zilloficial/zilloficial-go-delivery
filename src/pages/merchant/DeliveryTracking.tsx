@@ -249,7 +249,15 @@ export default function DeliveryTracking() {
             }}>Contestar devolução</Button>
           </Card>
         )}
-        {d.status === 'cancelled' && <div className="mt-4"><Alert tone="gray">Cancelada: {d.cancel_reason}</Alert></div>}
+        {d.status === 'cancelled' && (
+          <div className="mt-4"><Alert tone={d.cancel_reason?.includes('desvio de rota') || d.cancel_reason?.includes('Cancelada por prazo') ? 'red' : 'gray'}>
+            {d.cancel_reason?.includes('desvio de rota')
+              ? <><strong>Cancelada por desvio de rota.</strong> O entregador saiu da rota após a coleta e o valor foi estornado para os seus créditos.</>
+              : d.cancel_reason?.includes('Cancelada por prazo')
+                ? <><strong>Cancelada por prazo.</strong> Passou do prazo de entrega e o valor foi estornado para os seus créditos.</>
+                : <>Cancelada: {d.cancel_reason}</>}
+          </Alert></div>
+        )}
         {['delivered', 'returned'].includes(d.status) && (
           <DeliveryRatingCard deliveryId={d.id} targetLabel="o motoboy" />
         )}

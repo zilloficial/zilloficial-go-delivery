@@ -414,6 +414,12 @@ const DYNAMICS_FIELDS: { key: string; label: string; unit: string; hint: string 
   { key: 'max_stops_per_route', label: 'Paradas por rota', unit: 'paradas', hint: 'Máximo de entregas numa saída só.' },
   { key: 'courier_location_max_age_s', label: 'Localização considerada recente', unit: 'segundos', hint: 'GPS mais novo que isso é posição ao vivo; mais velho, motoboy online em segundo plano (última posição conhecida).' },
   { key: 'courier_online_max_age_s', label: 'Online em segundo plano sem sinal', unit: 'segundos', hint: 'Quanto tempo o online vale com o app fechado antes de desligar sozinho. 43200 = 12 horas.' },
+  { key: 'route_deviation_tolerance_m', label: 'Rota obrigatória: tolerância de desvio', unit: 'metros', hint: 'Afastamento da rota após a coleta que ainda é tolerado.' },
+  { key: 'route_deviation_warn_after_s', label: 'Rota obrigatória: aviso após', unit: 'segundos', hint: 'Fora da rota por esse tempo, o entregador é avisado.' },
+  { key: 'route_deviation_cancel_after_s', label: 'Rota obrigatória: cancela após o aviso', unit: 'segundos', hint: 'Persistindo fora da rota depois do aviso, cancela e estorna o lojista.' },
+  { key: 'route_deviation_max_accuracy_m', label: 'Rota obrigatória: precisão máxima do GPS', unit: 'metros', hint: 'GPS pior que isso não conta para desvio.' },
+  { key: 'route_deviation_min_points', label: 'Rota obrigatória: pontos mínimos', unit: 'pontos', hint: 'Pontos de GPS consistentes fora da rota para avisar/cancelar.' },
+  { key: 'delivery_deadline_minutes', label: 'Prazo por entrega', unit: 'minutos', hint: 'Tempo da coleta (ou da entrega anterior, na fila) para concluir. Estourou: cancela, estorna o lojista e o entregador não recebe.' },
 ];
 export function AdminDynamics() {
   const [vals, setVals] = useState<Record<string, string>>({});

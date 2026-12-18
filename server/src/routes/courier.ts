@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { config, env, verificationConfigured } from '../config';
 import { hitRateLimit, one, query, tx } from '../db';
+import { watchCourierRoute } from '../routeWatch';
 import { ApiError } from '../errors';
 import { fileUrl } from '../uploads';
 import { pagination, parseBody, uuidParam } from './helpers';
@@ -40,9 +41,9 @@ export function courierRoutes(app: FastifyInstance): void {
       // Mais de uma entrega ativa (limite do Admin > Dinâmica, padrão 3):
       // lista completa + limite para a tela saber se pode aceitar outra.
       const activeDeliveries = await query(db,
-        `select id, code, status, pickup_name, dropoff_district, courier_payout_cents, created_at
+        `select id, code, status, pickup_name, dropoff_district, courier_payout_cents, created_at, queue_position, leg_started_at, picked_up_at
            from public.deliveries where courier_id = $1 and public.is_active_status(status)
-          order by created_at asc`, [uid]);
+          order by queue_position asc nulls last, created_at asc`, [uid]);
       const maxRow = await one<{ max: number }>(db, 'select public.max_active_deliveries() as max');
       const subscription = await subscriptionView(db, uid);
       return {
@@ -493,8 +494,12 @@ export function courierRoutes(app: FastifyInstance): void {
     const row = await tx(req.user!.id, async (db) => {
       if (!(await hitRateLimit(db, `courier-location:${req.user!.id}`, 120)))
         throw new ApiError(429, 'too_many_requests', 'Muitas atualizações de localização.');
-      return one<{ result: unknown }>(db, 'select public.courier_update_location($1, $2, $3, $4, $5) as result',
+      const row = await one<{ result: unknown }>(db, 'select public.courier_update_location($1, $2, $3, $4, $5) as result',
         [b.lat, b.lng, b.accuracy ?? null, b.heading ?? null, b.speed ?? null]);
+      // Rota obrigatória: desvio após a coleta avisa e, persistindo, cancela.
+      await watchCourierRoute(db, req.user!.id,
+        { lat: b.lat, lng: b.lng, accuracyM: b.accuracy ?? null });
+      return row;
     });
     return row?.result ?? {};
   });

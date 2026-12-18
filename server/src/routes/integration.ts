@@ -172,7 +172,7 @@ export async function callIntegratedOrder(
     if (balance - reservedBefore < price.total_cents) {
       const fmt = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
       throw new ApiError(422, 'insufficient_credits',
-        `Saldo insuficiente: você tem ${fmt(Math.max(balance - reservedBefore, 0))} em créditos disponíveis e a corrida custa ${fmt(price.total_cents)}.`);
+        `Saldo insuficiente: você tem ${fmt(balance - reservedBefore)} em créditos disponíveis e a corrida custa ${fmt(price.total_cents)}. Faltam ${fmt(price.total_cents - (balance - reservedBefore))} — recarregue sua carteira para voltar a chamar motoboy.`);
     }
     await query(db,
       'update public.merchant_credit_wallets set reserved_cents = $2, updated_at = now() where merchant_id = $1',

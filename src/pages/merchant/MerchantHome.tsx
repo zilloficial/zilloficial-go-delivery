@@ -172,9 +172,10 @@ export default function MerchantHome() {
         {balanceBlocked && (
           <div className="mt-4 md:mx-auto md:max-w-xl">
             <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
-              <b>Saldo insuficiente para chamar entregadores.</b>{' '}
+              <b>{walletAvailable != null && walletAvailable < 0 ? 'Seu saldo está negativo.' : 'Saldo insuficiente para chamar entregadores.'}</b>{' '}
               {walletAvailable != null && <>Você tem {brl(walletAvailable)} disponível. </>}
               Recarregue sua carteira para voltar a chamar motoboy.
+              {walletAvailable != null && walletAvailable < 0 && <> A recarga cobre o negativo primeiro.</>}
               <Link to="/lojista/financeiro#recarregar" className="mt-3 block">
                 <Button block size="lg"><Wallet className="h-5 w-5" /> Recarregar carteira</Button>
               </Link>

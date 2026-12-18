@@ -332,7 +332,12 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
         <div className="mt-5 grid grid-cols-3 gap-3">
           <div className="rounded-2xl bg-white/[0.06] p-3.5">
             <p className="flex items-center gap-1 text-xs text-white/55"><Wallet className="h-3.5 w-3.5" /> Saldo disponível</p>
-            <p className="mt-1 font-display text-lg font-extrabold sm:text-2xl">{brl(opts.available_cents ?? opts.balance_cents - opts.reserved_cents)}</p>
+            <p className={`mt-1 font-display text-lg font-extrabold sm:text-2xl ${availableCents < 0 ? 'text-red-400' : ''}`}>{brl(availableCents)}</p>
+            {availableCents < 0 && (
+              <p className="mt-1 text-caption font-bold text-red-400">
+                Saldo negativo — recarregue para voltar a chamar motoboy. A recarga cobre o negativo primeiro.
+              </p>
+            )}
           </div>
           <div className="rounded-2xl bg-white/[0.06] p-3.5">
             <p className="text-xs text-white/55">Reservado em entregas</p>
@@ -358,8 +363,9 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
       {warn.level === 'blocked' && (
         <div className="mt-4">
           <Alert tone="red" icon={<TriangleAlert className="h-5 w-5 shrink-0" />}>
-            <b>Saldo insuficiente para chamar entregadores.</b>{' '}
+            <b>{availableCents < 0 ? 'Seu saldo está negativo.' : 'Saldo insuficiente para chamar entregadores.'}</b>{' '}
             Você tem {brl(availableCents)} disponível — recarregue abaixo para voltar a chamar motoboy.
+            {availableCents < 0 && <> A recarga cobre o negativo primeiro.</>}
           </Alert>
         </div>
       )}

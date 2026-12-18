@@ -5,7 +5,8 @@ import { useAdmin } from '@/hooks/useAdmin';
 import { apiGet, apiPost, apiPut, subscribeEvents } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/errors';
-import { dateTime, time } from '@/lib/format';
+import { brl, dateTime, km, time } from '@/lib/format';
+import { useSignedUrl } from '@/lib/storage';
 import {
   SUPPORT_DAY_LABEL, SUPPORT_STATUS_LABEL, supportWho,
   type SupportConversation, type SupportHours, type SupportMessage, type SupportStatus,
@@ -262,6 +263,7 @@ export function AdminSupport() {
         </section>
       </div>
 
+      <RouteJustificationsCard />
       {info?.is_superadmin && queue && (
         <SupportHoursCard
           initial={queue.hours}
@@ -332,4 +334,93 @@ function SupportHoursCard({ initial, onSaved }: { initial: SupportHours; onSaved
       <Button className="mt-3" loading={busy} onClick={save}>Salvar horário</Button>
     </Card>
   );
+}
+
+interface RouteJustification {
+  id: string; reason: string; statement: string; photo_path: string;
+  status: 'pending' | 'approved' | 'denied'; created_at: string;
+  delivery_code: string; delivery_status: string; cancel_kind: string | null;
+  distance_m: number; route_ridden_m: number; route_deviation_max_m: number;
+  price_total_cents: number; courier_payout_cents: number;
+  merchant_name: string | null; courier_name: string | null;
+}
+const JUSTIFY_REASON: Record<string, string> = {
+  blitz: 'Blitz / fiscalização', acidente: 'Acidente na via',
+  rua_fechada: 'Rua fechada / obra', outro: 'Outro motivo',
+};
+
+/** Chamados de desvio justificado: aprovar libera o valor, negar mantém. */
+function RouteJustificationsCard() {
+  const [rows, setRows] = useState<RouteJustification[]>([]);
+  const [msg, setMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const r = await apiGet<{ justifications: RouteJustification[] }>('/admin/route-justifications');
+      setRows(r.justifications ?? []);
+    } catch { /* fila de suporte segue sem este cartão */ }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const decide = async (id: string, approve: boolean) => {
+    setBusy(true); setMsg(null);
+    try {
+      await apiPost(`/admin/route-justifications/${id}/decide`, { approve });
+      setMsg({ tone: 'green', text: approve
+        ? 'Justificativa aprovada: valor liberado ao entregador e cobrado do lojista.'
+        : 'Justificativa negada: cancelamento e estorno mantidos.' });
+      await load();
+    } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
+    setBusy(false);
+  };
+  const pending = rows.filter((r) => r.status === 'pending');
+  return (
+    <Card className="mt-4">
+      <h2 className="font-display text-lg font-extrabold">
+        Desvios justificados {pending.length > 0 && <Badge tone="orange">{pending.length} aguardando</Badge>}
+      </h2>
+      <p className="mt-1 text-sm text-brand-muted">
+        Blitz, acidente ou rua fechada com foto e depoimento. Aprovar reverte o estorno
+        (debita os créditos do lojista) e credita o valor ao entregador; negar mantém o cancelamento.
+      </p>
+      {msg && <div className="mt-3"><Alert tone={msg.tone}>{msg.text}</Alert></div>}
+      {rows.length === 0
+        ? <p className="mt-3 text-sm text-brand-muted">Nenhuma justificativa de desvio.</p>
+        : (
+          <ul className="mt-3 space-y-3">
+            {rows.map((r) => (
+              <li key={r.id} className="rounded-2xl border border-black/10 p-4">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <strong>{r.delivery_code}</strong>
+                  <Badge tone={r.status === 'pending' ? 'yellow' : r.status === 'approved' ? 'green' : 'gray'}>
+                    {r.status === 'pending' ? 'Em análise' : r.status === 'approved' ? 'Aprovada' : 'Negada'}
+                  </Badge>
+                  <span className="text-brand-muted">{JUSTIFY_REASON[r.reason] ?? r.reason} · {dateTime(r.created_at)}</span>
+                </div>
+                <p className="mt-2 text-sm">
+                  Entregador: <strong>{r.courier_name ?? '—'}</strong> · Lojista: <strong>{r.merchant_name ?? '—'}</strong>
+                  {' '}· Valor da entrega: <strong>{brl(r.courier_payout_cents)}</strong>
+                  {' '}· Rota cobrada: {km(r.distance_m)} · Rodou: {km(r.route_ridden_m)}
+                  {r.route_deviation_max_m > 0 && <> · Afastamento máx.: {r.route_deviation_max_m} m</>}
+                  {r.cancel_kind && <> · Cancelada por: {r.cancel_kind === 'deadline' ? 'prazo' : 'desvio'}</>}
+                </p>
+                <p className="mt-2 rounded-xl bg-brand-bg p-3 text-sm">“{r.statement}”</p>
+                <JustificationPhoto path={r.photo_path} />
+                {r.status === 'pending' && (
+                  <div className="mt-3 flex gap-2">
+                    <Button loading={busy} onClick={() => decide(r.id, true)}>Aprovar e liberar valor</Button>
+                    <Button variant="outline" loading={busy} onClick={() => decide(r.id, false)}>Negar</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+    </Card>
+  );
+}
+
+function JustificationPhoto({ path }: { path: string }) {
+  const url = useSignedUrl('delivery-proofs', path);
+  if (!url) return <p className="mt-2 text-xs text-brand-muted">Carregando foto da justificativa…</p>;
+  return <img src={url} alt="Foto do local do desvio" className="mt-3 max-h-72 rounded-2xl object-cover" />;
 }

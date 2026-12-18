@@ -55,6 +55,11 @@ export function startWorkers(log: (msg: string) => void): void {
           and status in ('called','discarded','failed')`).catch(() => undefined);
     });
   });
+  // Prazo de 30 min por entrega (da coleta/perna): lembretes 10/5 min e
+  // cancelamento com estorno ao estourar.
+  job('delivery_deadline', 30_000, async () => {
+    await tx(null, (db) => query(db, 'select public.delivery_deadline_tick()'));
+  });
   job('refunds', 5 * 60_000, async () => {
     await processRefunds();
   });
