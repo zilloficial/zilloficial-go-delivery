@@ -29,6 +29,10 @@ import {
 } from '@/lib/callAlert';
 import { AnimatedMoney, EyeToggle, HIDDEN_MONEY, useHiddenValues } from '@/components/animated-money';
 import { ownCourierStatus } from '@/lib/courierMap';
+import {
+  clampPanelHeight, nextPanelSnapOnTap, snapPanel,
+  type PanelSnap, type PanelSnapHeights,
+} from '@/lib/panelDrag';
 
 interface OfferStop { seq: number; address: string; number: string | null; district: string | null; city: string | null; state: string | null }
 interface Offer {
@@ -190,13 +194,101 @@ export default function CourierHome() {
   useEffect(() => { void geoPermission().then(setGpsPerm); }, []);
   const centeredOnce = useRef(false);
   const [fallbackPos, setFallbackPos] = useState<LatLng | null>(null);
-  // Painel inferior recolhível para ver o mapa inteiro; preferência lembrada.
+  // Painel inferior arrastável para ver o mapa inteiro: arrastou para
+  // cima sobe, para baixo desce, soltando encaixa (minimizado,
+  // intermediário ou expandido). Clique na alça continua alternando.
   // Minimizado não esconde oferta: o cartão Aceitar/Recusar abre por cima.
-  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('go-courier-panel-open') !== '0');
-  const togglePanel = () => setPanelOpen((open) => {
-    localStorage.setItem('go-courier-panel-open', open ? '0' : '1');
-    return !open;
+  const [panelSnap, setPanelSnap] = useState<PanelSnap>(() => {
+    const saved = localStorage.getItem('go-courier-panel-snap');
+    if (saved === 'min' || saved === 'mid' || saved === 'full') return saved;
+    return localStorage.getItem('go-courier-panel-open') === '0' ? 'min' : 'full';
   });
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Altura em px enquanto arrasta (null = parado no encaixe, altura CSS).
+  const [panelDragH, setPanelDragH] = useState<number | null>(null);
+  const panelDrag = useRef<{
+    pointerId: number; startY: number; startH: number;
+    lastY: number; lastT: number; velocity: number; moved: boolean;
+  } | null>(null);
+  const panelClickSuppressed = useRef(false);
+  // Altura real do minimizado (alça + status + respiro da barra inferior
+  // + safe-area), medida quando ele está nesse encaixe.
+  const panelMinH = useRef(190);
+  useEffect(() => {
+    if (panelSnap === 'min' && panelDragH === null && panelRef.current) {
+      panelMinH.current = panelRef.current.offsetHeight;
+    }
+  }, [panelSnap, panelDragH]);
+  const panelHeights = (): PanelSnapHeights => {
+    const vh = window.innerHeight;
+    return {
+      min: panelMinH.current,
+      mid: Math.round(vh * 0.44),
+      full: Math.round(vh * 0.68),
+    };
+  };
+  const applyPanelSnap = (snap: PanelSnap) => {
+    setPanelSnap(snap);
+    localStorage.setItem('go-courier-panel-snap', snap);
+    localStorage.setItem('go-courier-panel-open', snap === 'min' ? '0' : '1');
+  };
+  const onPanelPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const h = panelRef.current?.offsetHeight ?? panelHeights()[panelSnap];
+    panelDrag.current = {
+      pointerId: e.pointerId, startY: e.clientY, startH: h,
+      lastY: e.clientY, lastT: performance.now(), velocity: 0, moved: false,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onPanelPointerMove = (e: React.PointerEvent) => {
+    const d = panelDrag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && Math.abs(dy) < 6) return;
+    d.moved = true;
+    const now = performance.now();
+    if (now > d.lastT) d.velocity = (e.clientY - d.lastY) / (now - d.lastT);
+    d.lastY = e.clientY; d.lastT = now;
+    setPanelDragH(clampPanelHeight(d.startH - dy, panelHeights()));
+  };
+  const onPanelPointerUp = (e: React.PointerEvent) => {
+    const d = panelDrag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    panelDrag.current = null;
+    if (!d.moved) return; // foi clique: o onClick alterna
+    panelClickSuppressed.current = true;
+    const heights = panelHeights();
+    const h = clampPanelHeight(d.startH - (e.clientY - d.startY), heights);
+    // Parado há um tempo antes de soltar não é flick.
+    const velocity = performance.now() - d.lastT > 80 ? 0 : d.velocity;
+    animatePanelTo(snapPanel(h, velocity, heights), h);
+  };
+  // Encaixe animado: fixa a altura em px, transiciona até o ponto e
+  // depois volta para a altura CSS do encaixe.
+  const [panelAnimating, setPanelAnimating] = useState(false);
+  const panelAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animatePanelTo = (snap: PanelSnap, fromH: number) => {
+    const heights = panelHeights();
+    const contentH = panelRef.current?.scrollHeight ?? heights.full;
+    const target = snap === 'full' ? Math.min(heights.full, contentH) : heights[snap];
+    applyPanelSnap(snap);
+    if (panelAnimTimer.current) clearTimeout(panelAnimTimer.current);
+    setPanelDragH(fromH);
+    requestAnimationFrame(() => {
+      setPanelAnimating(true);
+      setPanelDragH(target);
+      panelAnimTimer.current = setTimeout(() => {
+        setPanelAnimating(false);
+        setPanelDragH(null);
+      }, 320);
+    });
+  };
+  const togglePanel = () => {
+    if (panelClickSuppressed.current) { panelClickSuppressed.current = false; return; }
+    animatePanelTo(nextPanelSnapOnTap(panelSnap), panelRef.current?.offsetHeight ?? panelHeights()[panelSnap]);
+  };
+  const panelOpen = panelSnap !== 'min' || panelDragH !== null;
   const avatarUrl = useSignedUrl('avatars', profile?.avatar_path);
 
   const loadOffers = useCallback(async () => {
@@ -452,17 +544,26 @@ export default function CourierHome() {
       {/* Painel rola por dentro (overscroll contido, sem arrastar a tela
           nem a barra inferior) e o respiro de baixo livra o fim da
           rolagem da barra fixa + safe-area. */}
-      <div className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-4xl bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelOpen ? 'max-h-[68dvh] overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]'}`}>
-        <button type="button" onClick={togglePanel} aria-expanded={panelOpen}
-          aria-label={panelOpen ? 'Minimizar painel e ver o mapa inteiro' : 'Expandir painel'}
-          className="mx-auto flex w-full flex-col items-center gap-0.5 py-1.5 text-brand-muted">
+      <div ref={panelRef}
+        style={{
+          height: panelDragH !== null ? `${panelDragH}px`
+            : panelSnap === 'mid' ? '44dvh' : undefined,
+        }}
+        className={`absolute inset-x-0 bottom-0 z-10 mx-auto w-full max-w-xl rounded-t-4xl bg-white px-5 pt-2 md:max-w-2xl md:px-8 shadow-[0_-12px_40px_-20px_rgba(0,0,0,0.3)] ${panelDragH !== null ? 'overflow-hidden' : panelSnap === 'full' ? 'max-h-[68dvh] overflow-y-auto overscroll-contain' : 'overflow-hidden'} ${panelOpen ? 'pb-[calc(env(safe-area-inset-bottom,0px)+7.5rem)]' : 'pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]'} ${panelAnimating ? 'transition-[height] duration-300 ease-out' : ''}`}>
+        <button type="button" onClick={togglePanel} aria-expanded={panelSnap !== 'min'}
+          onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove}
+          onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}
+          aria-label={panelSnap === 'full' ? 'Arraste para baixo ou toque para minimizar o painel e ver o mapa inteiro' : 'Arraste para cima ou toque para expandir o painel'}
+          className="mx-auto flex w-full cursor-grab touch-none select-none flex-col items-center gap-0.5 py-2 text-brand-muted active:cursor-grabbing">
           <span aria-hidden className="h-1.5 w-12 rounded-full bg-black/15" />
           <span className="flex items-center gap-1 text-caption font-bold uppercase tracking-wide">
-            {panelOpen ? <><ChevronDown className="h-3.5 w-3.5" />Minimizar</> : <><ChevronUp className="h-3.5 w-3.5" />Expandir</>}
+            {panelSnap === 'full' ? <><ChevronDown className="h-3.5 w-3.5" />Minimizar</> : <><ChevronUp className="h-3.5 w-3.5" />Expandir</>}
           </span>
         </button>
         {!panelOpen ? (
-          <div className="pb-1">
+          <div className="cursor-grab touch-none select-none pb-1 active:cursor-grabbing"
+            onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove}
+            onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}>
             <p className="flex items-center justify-center gap-2 text-sm font-bold">
               <span className={`h-2.5 w-2.5 rounded-full ${activeId ? 'bg-brand-orange' : online ? 'bg-emerald-500' : 'bg-black/25'}`} />
               {activeDeliveries.length > 1 ? `${activeDeliveries.length} entregas em andamento` : activeId ? 'Entrega em andamento' : online ? 'Você está online · buscando entregas…' : 'Você está offline'}
