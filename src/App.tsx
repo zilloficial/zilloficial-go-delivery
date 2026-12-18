@@ -10,7 +10,7 @@ import { CourierTrackingMount } from '@/components/CourierTrackingMount';
 import { apiPost, isConfigured } from '@/lib/api';
 import { applyRouteMeta } from '@/lib/seo';
 import Landing from '@/pages/public/Landing';
-import { Privacy, Terms } from '@/pages/public/Legal';
+import { DeleteAccount, Privacy, Terms } from '@/pages/public/Legal';
 import { CheckEmail, ConfirmEmail, ForgotPassword, Login, NotFound, ResetPassword } from '@/pages/public/Auth';
 
 // Chunk antigo após deploy: tenta de novo uma vez; se persistir, o
@@ -68,7 +68,7 @@ const AdminAudit = lazyRetry(() => import('@/pages/admin/AdminSystem').then((m) 
 const RequirePerm = lazyRetry(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequirePerm })));
 const RequireSuperAdmin = lazyRetry(() => import('@/pages/admin/AdminLayout').then((m) => ({ default: m.RequireSuperAdmin })));
 
-const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade'];
+const PUBLIC_WITHOUT_BACKEND = ['/', '/termos', '/privacidade', '/excluir-conta'];
 
 function AppRoutes() {
   const { pathname, search } = useLocation();
@@ -107,6 +107,7 @@ function AppRoutes() {
           <Route path="/docs" element={<IntegrationDocs />} />
         </Route>
         <Route path="/privacidade" element={<Privacy />} />
+        <Route path="/excluir-conta" element={<DeleteAccount />} />
 
         <Route element={<RequireRole role="merchant" />}>
           <Route element={<MerchantShell />}>

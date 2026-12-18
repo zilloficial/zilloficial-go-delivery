@@ -33,6 +33,11 @@ const PUBLIC: Record<string, RouteMeta> = {
     description: 'Termos de uso da plataforma GOLEVA para lojistas e entregadores.',
     index: true,
   },
+  '/excluir-conta': {
+    title: 'Excluir minha conta — GOLEVA',
+    description: 'Como excluir sua conta GOLEVA e seus dados pessoais, pelo app ou por solicitação sem login.',
+    index: true,
+  },
   '/privacidade': {
     title: 'Privacidade — GOLEVA',
     description: 'Como a GOLEVA trata os dados de lojistas, entregadores e clientes.',

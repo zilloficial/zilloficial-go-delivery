@@ -213,6 +213,13 @@ export async function deleteAccount(user: { id: string; role: string }, actor: s
           `update public.couriers set is_online = false, pix_key = null, pix_holder_name = null,
              approval_status = 'rejected' where id = $1`, [user.id]);
       }
+      if (user.role === 'merchant') {
+        const w = await one<{ balance_cents: number; reserved_cents: number }>(
+          db, 'select balance_cents, reserved_cents from public.merchant_credit_wallets where merchant_id = $1', [user.id]);
+        if ((w?.balance_cents ?? 0) !== 0 || (w?.reserved_cents ?? 0) > 0) {
+          throw new ApiError(409, 'balance_pending', 'Você ainda tem créditos ou valor a regularizar. Use ou regularize o saldo antes de excluir a conta.');
+        }
+      }
       await query(db,'delete from public.go_last_access where user_id=$1',[user.id]);
       const files = await query<{ bucket: string; path: string }>(
         db, `select bucket, path from public.files where owner_id = $1 and bucket in ('avatars','courier-documents','merchant-documents','merchant-logos')`,

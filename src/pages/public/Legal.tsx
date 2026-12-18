@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { legalBackFromState } from '@/lib/legalBack';
 import { AuthLayout } from './Auth';
 
@@ -61,9 +61,34 @@ export function Privacy() {
         <p>Documentos ficam em armazenamento privado e são acessados por links temporários. O acesso aos dados é restrito por regras no banco de dados.</p>
       </Section>
       <Section title="Seus direitos">
-        <p>Você pode acessar, corrigir e excluir sua conta pelo próprio app. Registros financeiros são mantidos pelo prazo legal, sem seus dados pessoais.</p>
+        <p>Você pode acessar, corrigir e excluir sua conta pelo próprio app (Perfil › Excluir minha conta) ou solicitar pela página pública <Link className="font-semibold text-brand-orange underline" to="/excluir-conta">Excluir minha conta</Link>, sem precisar entrar. Registros financeiros são mantidos pelo prazo legal, sem seus dados pessoais.</p>
       </Section>
       <p className="text-xs text-brand-muted">Modelo inicial: revise com um profissional jurídico e informe o contato do encarregado (DPO) antes de operar.</p>
+    </AuthLayout>
+  );
+}
+
+export function DeleteAccount() {
+  const back = useLegalBack();
+  const subject = encodeURIComponent('Solicitação de exclusão de conta GOLEVA');
+  const body = encodeURIComponent('Olá, solicito a exclusão da minha conta GOLEVA e dos meus dados pessoais.\n\nNome completo:\nE-mail da conta:\nTelefone da conta:\nTipo de conta: lojista ou entregador\n\nEntendo que registros financeiros obrigatórios podem ser mantidos pelo prazo legal, sem identificação.');
+  return (
+    <AuthLayout title="Excluir minha conta" subtitle="Solicitação sem precisar entrar no app" back={back}>
+      <Section title="Pelo aplicativo (mais rápido)">
+        <p>Entre na sua conta e toque em <strong>Perfil › Excluir minha conta</strong>. Digite EXCLUIR para confirmar. A exclusão é imediata.</p>
+      </Section>
+      <Section title="Sem acesso ao aplicativo">
+        <p>Envie a solicitação para <a className="font-semibold text-brand-orange underline" href={`mailto:contato@goleva.com.br?subject=${subject}&body=${body}`}>contato@goleva.com.br</a> a partir do e-mail da conta, informando nome completo, telefone e se a conta é de lojista ou entregador. Podemos pedir uma confirmação de identidade antes de excluir, para ninguém apagar a conta de outra pessoa. Respondemos e concluímos em até 15 dias.</p>
+      </Section>
+      <Section title="O que é apagado">
+        <p>Dados pessoais e de contato, CPF/CNPJ, documentos e fotos enviados, chave Pix, veículo, localização e o acesso à conta. O e-mail é liberado para um novo cadastro.</p>
+      </Section>
+      <Section title="O que pode ser mantido">
+        <p>Registros de entregas e financeiros exigidos por obrigação legal, fiscal ou de auditoria são mantidos pelo prazo legal, sem nome, documento, contato ou outros dados que identifiquem você.</p>
+      </Section>
+      <Section title="Quando a exclusão espera">
+        <p>Se houver entrega em andamento ou saldo pendente (a receber, créditos do lojista ou valor a regularizar), primeiro finalize ou regularize. Depois disso, a exclusão é liberada.</p>
+      </Section>
     </AuthLayout>
   );
 }
