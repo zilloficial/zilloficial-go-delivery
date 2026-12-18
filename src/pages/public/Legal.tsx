@@ -15,7 +15,7 @@ export function Terms() {
   return (
     <AuthLayout title="Termos de uso" subtitle={`Versão ${TERMS_VERSION}`} back="/">
       <Section title="1. O serviço">
-        <p>A GO Delivery é uma plataforma de intermediação que conecta estabelecimentos comerciais (lojistas) a entregadores autônomos (motoboys) para entregas sob demanda.</p>
+        <p>A GOLEVA é uma plataforma de intermediação que conecta estabelecimentos comerciais (lojistas) a entregadores autônomos (motoboys) para entregas sob demanda.</p>
       </Section>
       <Section title="2. Cadastro">
         <p>Os dados informados devem ser verdadeiros. Entregadores só recebem solicitações após a verificação de identidade e documentos. A conta é pessoal e intransferível.</p>

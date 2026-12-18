@@ -78,7 +78,7 @@ test('criação de link: payload, options e header X-Api-Key', async () => {
   const link = await createInfinitePayLink({
     orderNsu: '11111111-1111-4111-8111-111111111111',
     amountCents: 10000,
-    description: 'GO Delivery - créditos',
+    description: 'GOLEVA - créditos',
     redirectUrl: 'https://app.exemplo.com.br/lojista/financeiro',
     webhookUrl: infinitepayWebhookUrl(),
     customer: { name: 'Loja Teste', email: 'loja@exemplo.com', phone: '(66) 99999-0000' },
@@ -90,7 +90,7 @@ test('criação de link: payload, options e header X-Api-Key', async () => {
   assert.equal(calls[0].init.headers['X-Api-Key'], process.env.INFINITEPAY_API_KEY);
   const b = calls[0].body;
   assert.equal(b.handle, 'estefane-silva-722');
-  assert.deepEqual(b.items, [{ description: 'GO Delivery - créditos', price: 10000, quantity: 1 }]);
+  assert.deepEqual(b.items, [{ description: 'GOLEVA - créditos', price: 10000, quantity: 1 }]);
   assert.equal(b.order_nsu, '11111111-1111-4111-8111-111111111111');
   assert.equal(b.redirect_url, 'https://app.exemplo.com.br/lojista/financeiro');
   assert.equal(b.webhook_url, 'https://api.exemplo.com.br/webhooks/infinitepay');
@@ -405,7 +405,7 @@ test('customer das duas cobranças é quem paga, nunca a titular/Admin', async (
 
   // Payload final dos dois links leva o telefone E.164 do pagador.
   for (const [customer, description] of [
-    [recarga, 'GO Delivery - créditos'], [mensalidade, 'GO Delivery - assinatura'],
+    [recarga, 'GOLEVA - créditos'], [mensalidade, 'GOLEVA - assinatura'],
   ]) {
     const calls = mockFetch(() => ({ data: { url: 'https://checkout.infinitepay.io/abc' } }));
     await createInfinitePayLink({
@@ -428,7 +428,7 @@ test('telefone inválido/ausente não quebra a cobrança', async () => {
   ]) {
     const calls = mockFetch(() => ({ data: { url: 'https://checkout.infinitepay.io/abc' } }));
     const link = await createInfinitePayLink({
-      orderNsu: 'x', amountCents: 10000, description: 'GO Delivery - créditos',
+      orderNsu: 'x', amountCents: 10000, description: 'GOLEVA - créditos',
       redirectUrl: 'https://app.exemplo.com.br', webhookUrl: infinitepayWebhookUrl(),
       customer,
     });

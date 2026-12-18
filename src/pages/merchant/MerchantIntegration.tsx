@@ -268,7 +268,7 @@ export default function MerchantIntegration() {
           <p className="text-sm text-brand-muted">
             Cole o <strong>XML</strong> da NF-e/NFC-e ou a <strong>chave de acesso</strong> que você já tem.
             Do XML puxamos cliente, endereço, valor e itens. Só com a chave, o endereço você completa aqui.
-            O GO não consulta a SEFAZ (isso exigiria seu certificado digital).
+            A GOLEVA não consulta a SEFAZ (isso exigiria seu certificado digital).
           </p>
           <Textarea value={invoiceText} onChange={(e) => setInvoiceText(e.target.value)}
             placeholder="Cole o XML da nota ou os 44 dígitos da chave de acesso" rows={4} />
@@ -286,7 +286,7 @@ export default function MerchantIntegration() {
               <p className="text-sm text-brand-muted">
                 A ponte pega os dados do <strong className="text-brand-black">cupom fiscal</strong> que
                 seu sistema emite — cliente, telefone, endereço de entrega, valor, número do cupom e
-                itens — e manda para o GO já preenchidos: você só chama o entregador. Ela só lê o
+                itens — e manda para a GOLEVA já preenchidos: você só chama o entregador. Ela só lê o
                 banco, não altera nada no seu sistema, e depois de configurada roda sozinha, sem
                 precisar configurar de novo a cada pedido ou atualização.
               </p>

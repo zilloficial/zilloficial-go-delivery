@@ -1,5 +1,5 @@
 /**
- * Tabela de distância GO Delivery (spec do dono, 15/12/2026):
+ * Tabela de distância GOLEVA (spec do dono, 15/12/2026):
  * tarifa mínima até a distância inclusa (padrão R$ 8,00 até 2 km),
  * + tier1_per_km por km INICIADO até tier1_km (padrão +R$ 1,00/km até 14 km),
  * + tier2_per_km por km INICIADO acima disso (padrão +R$ 1,50/km),

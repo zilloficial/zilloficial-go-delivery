@@ -118,7 +118,7 @@ export default function AdminDashboard() {
               <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full bg-go-gradient opacity-30 blur-2xl" />
               <div className="relative">
                 <h1 className="font-display text-2xl font-extrabold md:text-3xl">Olá, {firstName}! 👋</h1>
-                <p className="mt-1 text-sm text-white/70">Resumo de hoje da operação GO Delivery.</p>
+                <p className="mt-1 text-sm text-white/70">Resumo de hoje da operação GOLEVA.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
                   <Link to="/admin/entregas" className="btn-primary h-11 px-4 text-sm">Ver entregas</Link>
                   <Link to="/admin/motoboys" className="inline-flex h-11 items-center rounded-2xl bg-white/10 px-4 text-sm font-semibold text-white transition hover:bg-white/20">
@@ -128,14 +128,14 @@ export default function AdminDashboard() {
               </div>
             </section>
 
-            {/* poucos números grandes: operação, receita GO explicada e motoboys */}
+            {/* poucos números grandes: operação, receita GOLEVA explicada e motoboys */}
             <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Kpi icon={<Package className="h-4 w-4" />} label="Entregas hoje"
                 value={<AnimatedNumber value={d.deliveries_today} />}
                 hint={`${d.active_now} em andamento agora${d.searching_now ? ` · ${d.searching_now} procurando entregador` : ''} · ${weekDeliveries} em 7 dias`}
                 to="/admin/entregas" />
               <div className="relative">
-                <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Receita GO hoje"
+                <Kpi icon={<TrendingUp className="h-4 w-4" />} label="Receita GOLEVA hoje"
                   value={<AnimatedMoney cents={d.revenue_today} hidden={hidden} />}
                   hint={(
                     <span className="block space-y-0.5">

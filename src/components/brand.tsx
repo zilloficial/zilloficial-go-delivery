@@ -33,10 +33,10 @@ const MASCOT_SRC: Record<MascotArt, string> = {
 export function Logo({ size = 32, withName = true, dark = false, className }: { size?: number; withName?: boolean; dark?: boolean; className?: string }) {
   return (
     <div className={cn('flex items-center gap-2', className)}>
-      <img src={logoMark} alt="GO Delivery" style={{ height: size }} className="w-auto" draggable={false} />
+      <img src={logoMark} alt="GOLEVA" style={{ height: size }} className="w-auto" draggable={false} />
       {withName && (
         <span className={cn('font-display font-extrabold tracking-tight', dark ? 'text-white' : 'text-brand-black')} style={{ fontSize: size * 0.62 }}>
-          GO <span className="text-gradient">Delivery</span>
+          GO<span className="text-gradient">LEVA</span>
         </span>
       )}
     </div>
@@ -46,15 +46,15 @@ export function Logo({ size = 32, withName = true, dark = false, className }: { 
 /** Mascote oficial (recorte do arquivo enviado, sem alterações no personagem).
  * Fixo, de pé sobre um chão (base/sombra sob os pés) — sem flutuar. */
 const MASCOT_ALT: Record<MascotArt, string> = {
-  original: 'Mascote GO Delivery', scooter: 'Mascote GO Delivery na scooter laranja',
-  acenando: 'Mascote GO Delivery acenando', encomenda: 'Mascote GO Delivery com encomenda',
-  comemoracao: 'Mascote GO Delivery comemorando', rastreamento: 'Mascote GO Delivery com rastreamento no mapa',
-  atendimento: 'Mascote GO Delivery no atendimento', coracao: 'Mascote GO Delivery com coração',
-  chuva: 'Mascote GO Delivery na chuva', cupom: 'Mascote GO Delivery com cupom',
-  natal: 'Mascote GO Delivery de Natal', pizza: 'Mascote GO Delivery com pizza',
-  mercado: 'Mascote GO Delivery com compras de mercado', 'bracos-cruzados': 'Mascote GO Delivery de braços cruzados',
-  estrela: 'Mascote GO Delivery com estrela', corrida: 'Mascote GO Delivery correndo para entregar',
-  'entregador-perfil': 'Mascote entregador GO Delivery na scooter',
+  original: 'Mascote GOLEVA', scooter: 'Mascote GOLEVA na scooter laranja',
+  acenando: 'Mascote GOLEVA acenando', encomenda: 'Mascote GOLEVA com encomenda',
+  comemoracao: 'Mascote GOLEVA comemorando', rastreamento: 'Mascote GOLEVA com rastreamento no mapa',
+  atendimento: 'Mascote GOLEVA no atendimento', coracao: 'Mascote GOLEVA com coração',
+  chuva: 'Mascote GOLEVA na chuva', cupom: 'Mascote GOLEVA com cupom',
+  natal: 'Mascote GOLEVA de Natal', pizza: 'Mascote GOLEVA com pizza',
+  mercado: 'Mascote GOLEVA com compras de mercado', 'bracos-cruzados': 'Mascote GOLEVA de braços cruzados',
+  estrela: 'Mascote GOLEVA com estrela', corrida: 'Mascote GOLEVA correndo para entregar',
+  'entregador-perfil': 'Mascote entregador GOLEVA na scooter',
 };
 
 export function Mascot({ className, ground = true, art = 'original', eager = false }: { className?: string; ground?: boolean; art?: MascotArt; eager?: boolean }) {

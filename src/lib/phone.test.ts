@@ -3,11 +3,11 @@ import { phoneLinks } from './phone';
 
 describe('phoneLinks', () => {
   it('monta tel e WhatsApp com DDI 55 a partir de DDD + celular', () => {
-    const p = phoneLinks('(66) 99999-0000', 'Olá, sou o entregador do GO Delivery com a sua entrega.');
+    const p = phoneLinks('(66) 99999-0000', 'Olá, sou o entregador da GOLEVA com a sua entrega.');
     expect(p?.display).toBe('(66) 99999-0000');
     expect(p?.tel).toBe('tel:+5566999990000');
     expect(p?.whatsapp).toBe(
-      'https://wa.me/5566999990000?text=Ol%C3%A1%2C%20sou%20o%20entregador%20do%20GO%20Delivery%20com%20a%20sua%20entrega.',
+      'https://wa.me/5566999990000?text=Ol%C3%A1%2C%20sou%20o%20entregador%20da%20GOLEVA%20com%20a%20sua%20entrega.',
     );
   });
 

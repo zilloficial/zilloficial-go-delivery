@@ -362,11 +362,11 @@ function OverviewTab({ filters }: { filters: Filters }) {
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        {block('Dinheiro recebido', 'O que entrou na GO no período', [
+        {block('Dinheiro recebido', 'O que entrou na GOLEVA no período', [
           ['Recargas dos lojistas', moneyNode(n('received_recharges_cents'))],
           ['Mensalidades dos motoboys', moneyNode(n('received_subscriptions_cents'))],
           ['Total recebido', moneyNode(n('received_total_cents'))],
-          ['Desse total, taxas de recarga (receita da GO)', moneyNode(n('recharge_fee_revenue_cents'))],
+          ['Desse total, taxas de recarga (receita da GOLEVA)', moneyNode(n('recharge_fee_revenue_cents'))],
           ['Recargas feitas', countNode(n('recharges_count'))],
         ])}
         {block('Repasse aos motoboys', 'Ciclo semanal: fecha, congela e você paga o Pix', [
@@ -625,7 +625,7 @@ function PackagesTab() {
               <p className="mt-1 font-display text-3xl font-extrabold text-brand-orange">{brl(p.amount_cents)}</p>
               <dl className="mt-3 space-y-1 text-sm">
                 <div className="flex justify-between"><dt className="text-brand-muted">Taxa inclusa ({pctFromBps(p.fee_bps)})</dt><dd>{brl(p.fee_cents)}</dd></div>
-                <div className="flex justify-between"><dt className="text-brand-muted">Receita GO por venda</dt><dd className="font-semibold text-emerald-700">{brl(p.fee_cents)}</dd></div>
+                <div className="flex justify-between"><dt className="text-brand-muted">Receita GOLEVA por venda</dt><dd className="font-semibold text-emerald-700">{brl(p.fee_cents)}</dd></div>
                 <div className="flex justify-between font-bold"><dt>Saldo p/ lojista</dt><dd>{brl(p.credits_cents)}</dd></div>
               </dl>
               <div className="mt-4 flex gap-2">
@@ -658,7 +658,7 @@ function PackagesTab() {
             <dl className="mt-2 space-y-1 text-sm">
               <div className="flex justify-between"><dt className="text-white/60">Lojista paga</dt><dd className="font-bold">{brl(credits)}</dd></div>
               <div className="flex justify-between"><dt className="text-white/60">Taxa inclusa ({pctFromBps(feeBps)})</dt><dd>{brl(fee)}</dd></div>
-              <div className="flex justify-between"><dt className="text-white/60">Receita GO</dt><dd className="font-semibold text-emerald-400">{brl(fee)}</dd></div>
+              <div className="flex justify-between"><dt className="text-white/60">Receita GOLEVA</dt><dd className="font-semibold text-emerald-400">{brl(fee)}</dd></div>
               <div className="flex justify-between border-t border-white/10 pt-1.5 font-display text-base font-extrabold">
                 <dt>Saldo no lojista</dt><dd>{brl(credits - fee)}</dd>
               </div>
@@ -846,17 +846,17 @@ export const MODEL_LABEL: Record<MonetizationModel, string> = {
   commission: '1 · Comissão por entrega',
   subscription: '2 · Assinatura do entregador',
   hybrid: '3 · Híbrido (assinatura + comissão)',
-  go: '4 · Modelo GO (assinatura + taxa de recarga)',
+  go: '4 · Modelo GOLEVA (assinatura + taxa de recarga)',
 };
 
 const MODEL_INFO: { value: MonetizationModel; title: string; text: string; impacts: string[] }[] = [
   {
     value: 'commission', title: '1 · Comissão por entrega',
-    text: 'A GO retém um percentual de cada corrida. Sem mensalidade do entregador.',
+    text: 'A GOLEVA retém um percentual de cada corrida. Sem mensalidade do entregador.',
     impacts: [
       'Entregadores deixam de pagar mensalidade e passam a receber o frete menos a comissão configurada.',
       'Assinaturas e período grátis deixam de valer para novos chamados.',
-      'A receita da GO passa a vir da comissão por entrega.',
+      'A receita da GOLEVA passa a vir da comissão por entrega.',
     ],
   },
   {
@@ -865,7 +865,7 @@ const MODEL_INFO: { value: MonetizationModel; title: string; text: string; impac
     impacts: [
       'Entregador só recebe chamados com assinatura ativa ou no período grátis.',
       'Sem comissão por corrida: 100% do frete fica com o entregador.',
-      'A receita da GO passa a vir das mensalidades.',
+      'A receita da GOLEVA passa a vir das mensalidades.',
     ],
   },
   {
@@ -874,16 +874,16 @@ const MODEL_INFO: { value: MonetizationModel; title: string; text: string; impac
     impacts: [
       'Entregador paga mensalidade e também a comissão configurada em cada corrida.',
       'Chamados só com assinatura ativa ou no período grátis.',
-      'Receita da GO: mensalidades + comissão.',
+      'Receita da GOLEVA: mensalidades + comissão.',
     ],
   },
   {
-    value: 'go', title: '4 · Modelo GO',
+    value: 'go', title: '4 · Modelo GOLEVA',
     text: 'Assinatura do entregador (100% do frete dele) + taxa de serviço na recarga de créditos do lojista.',
     impacts: [
       'Entregador: mensalidade, 100% do frete, sem comissão. Cadastro grátis; chamados só com assinatura.',
       'Lojista: sem mensalidade; recarga de créditos com taxa transparente (menor nas recargas maiores).',
-      'Receita da GO: mensalidades + taxas de recarga.',
+      'Receita da GOLEVA: mensalidades + taxas de recarga.',
     ],
   },
 ];
@@ -1184,7 +1184,7 @@ export default function AdminMonetization() {
 
   return (
     <AdminPage title="Configurações Financeiras"
-      subtitle="Mensalidade do entregador, pacotes e taxas de recarga do lojista, tabela de distância e receitas da GO — só Super Admin.">
+      subtitle="Mensalidade do entregador, pacotes e taxas de recarga do lojista, tabela de distância e receitas da GOLEVA — só Super Admin.">
       <div className="no-scrollbar -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Seções financeiras">
         {TABS.map((t) => (
           <button key={t.value} type="button" role="tab" aria-selected={tab === t.value}

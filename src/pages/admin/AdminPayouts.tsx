@@ -280,7 +280,7 @@ export function PayoutsTab() {
       </div>
       <p className="-mt-3 text-sm text-brand-muted">
         Copie a chave, pague no app do banco e toque em <b>Pagamento feito</b>:
-        o motoboy sai da lista e entra no histórico na hora. O GO não enxerga o Pix
+        o motoboy sai da lista e entra no histórico na hora. A GOLEVA não enxerga o Pix
         feito no seu banco, então esse toque é a confirmação — copiar sozinho não marca pago.
       </p>
 

@@ -56,7 +56,7 @@ export function PushPromptOnce() {
               : 'Saiba na hora quando o entregador aceitar, chegar e concluir a entrega, mesmo com a tela bloqueada.'}
           </p>
           <p className="mt-1 text-xs text-white/50">
-            Ao ativar, permita também na tela de bloqueio (Configurações do celular › Notificações › GO Delivery).
+            Ao ativar, permita também na tela de bloqueio (Configurações do celular › Notificações › GOLEVA).
             Depois você liga e desliga quando quiser em Perfil › Notificações.
           </p>
         </div>

@@ -1,5 +1,5 @@
 /**
- * Modelo de monetização GO Delivery — tipos e cálculos de exibição.
+ * Modelo de monetização GOLEVA — tipos e cálculos de exibição.
  * Contrato da API (backend): ver endpoints /monetization/public,
  * /courier/me/subscription, /merchant/recharge/* e /admin/monetization/*.
  * Nenhum valor é inventado aqui: preço/taxas vêm sempre da API; os helpers
@@ -202,7 +202,7 @@ export function isPaymentsNotConfigured(e: unknown): boolean {
 }
 
 export const PAYMENTS_NOT_CONFIGURED_MSG =
-  'Os pagamentos ainda não estão configurados. Nenhuma cobrança foi feita — tente novamente quando a GO Delivery ativar o meio de pagamento.';
+  'Os pagamentos ainda não estão configurados. Nenhuma cobrança foi feita — tente novamente quando a GOLEVA ativar o meio de pagamento.';
 
 /** 409 payments_disabled: recebimento desligado pelo admin. */
 export function isPaymentsDisabled(e: unknown): boolean {

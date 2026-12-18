@@ -11,13 +11,13 @@ import { cycleBoundaries } from './payouts';
  *
  * Modelo: a Woovi recebe a recarga do lojista (provedor selecionável no
  * Admin; padrão InfinitePay) e o dinheiro fica na conta principal. Ao
- * FINALIZAR a corrida (entregue ou devolvida à loja), o GO credita
+ * FINALIZAR a corrida (entregue ou devolvida à loja), a GOLEVA credita
  * 100% do frete na subconta do motoboy — credit pós-entrega, NÃO split
  * na cobrança, porque na recarga o motoboy ainda não é conhecido. O
  * valor aparece na hora; o saque sai no fechamento semanal automático
  * e/ou quando o motoboy tocar Sacar, conforme o modo configurado no
  * Admin. A Woovi NÃO tem repasse automático nativo de subconta: quem
- * automatiza é o GO chamando POST /subaccount/{id}/withdraw. A
+ * automatiza é a GOLEVA chamando POST /subaccount/{id}/withdraw. A
  * mensalidade do motoboy continua na InfinitePay, sem mexer.
  *
  * Fatos conferidos (conta real + doc oficial developers.woovi.com):
@@ -704,7 +704,7 @@ async function statementHasCorrelation(pixKey: string, correlationId: string): P
 // ---------------------------------------------------------------------
 
 export function wooviCreditDescription(deliveryId: string): string {
-  return `GO entrega ${deliveryId}`;
+  return `GOLEVA entrega ${deliveryId}`;
 }
 
 /** O fluxo Woovi de dinheiro está valendo agora? (flag+chave+provedor) */
@@ -943,7 +943,7 @@ export async function processWooviDebits(
       continue;
     }
     try {
-      const description = `GO estorno ${credit.delivery_id}`;
+      const description = `GOLEVA estorno ${credit.delivery_id}`;
       if (claimed.attempts > 1
         && await statementHasDescription(credit.pix_key, description)) {
         await finish('debitado', null, null);
@@ -997,7 +997,7 @@ export interface WooviFeeDecision {
  * plataforma pagar ou um grátis por semana. Segundo a ajuda oficial
  * da Woovi, a taxa do saque de subconta é debitada do saldo
  * disponível da conta PRINCIPAL e o valor enviado ao recebedor não é
- * descontado. Por isso, quando o motoboy paga, o GO saca
+ * descontado. Por isso, quando o motoboy paga, a GOLEVA saca
  * (bruto - taxa) e depois debita a taxa restante da subconta de volta
  * para a conta principal: o Pix cai exatamente bruto - R$ 1, a
  * plataforma não absorve e ninguém cobra duas vezes. Confirmar no
@@ -1394,7 +1394,7 @@ async function debitFeeBack(
   try {
     await wooviRequest(
       'POST', `/api/v1/subaccount/${encodeURIComponent(withdrawal.pix_key)}/debit`,
-      { value: decision.fee_cents, description: `GO taxa saque ${withdrawal.correlation_id}` });
+      { value: decision.fee_cents, description: `GOLEVA taxa saque ${withdrawal.correlation_id}` });
   } catch {
     // Conferência manual no Admin; nunca desfaz o saque já pago.
   }

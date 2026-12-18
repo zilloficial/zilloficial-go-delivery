@@ -365,7 +365,7 @@ export async function createRechargeCharge(
     const charge = await createWooviCharge({
       correlationId: prepared.recharge_id,
       amountCents: prepared.quote.total_cents,
-      comment: 'GO Delivery - créditos',
+      comment: 'GOLEVA - créditos',
       expiresInSeconds: 3600,
       customer: {
         name: customer.name, taxId: customer.tax_id,
@@ -392,7 +392,7 @@ export async function createRechargeCharge(
   const link = await createInfinitePayLink({
     orderNsu: prepared.recharge_id,
     amountCents: prepared.quote.total_cents,
-    description: 'GO Delivery - créditos',
+    description: 'GOLEVA - créditos',
     redirectUrl: `${config.publicAppUrl}/lojista/financeiro`,
     webhookUrl: infinitepayWebhookUrl(opts.publicBaseUrl),
     customer: rechargeCheckoutCustomer(prepared),

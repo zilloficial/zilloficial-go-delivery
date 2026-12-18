@@ -408,7 +408,7 @@ function NewPackageCard({ baseFare, activeAmounts, nextSort, onChanged, notify }
       <p className="font-display text-lg font-extrabold">Novo pacote</p>
       <div className="mt-3 space-y-3">
         <Field label="Nome do pacote">
-          <Input value={draft.name} placeholder="Ex.: GO PLUS 2" aria-label="Nome do novo pacote"
+          <Input value={draft.name} placeholder="Ex.: GOLEVA PLUS 2" aria-label="Nome do novo pacote"
             onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         </Field>
         <div className="grid grid-cols-2 gap-3">

@@ -11,7 +11,7 @@ import { getMonetizationConfig } from './monetization';
  * valor, solicita o saque no app, cai na fila do Admin e aprovar
  * significa "já mandei o Pix manual pra ele". A taxa de R$ 1,00 do
  * gateway permanece também no manual (decisão do dono 2026-12-16
- * 19:43): desconta em todo saque, qualquer gateway. O GO não cobra
+ * 19:43): desconta em todo saque, qualquer gateway. A GOLEVA não cobra
  * % nem comissão sobre entrega; o R$ 1 é taxa do gateway pela
  * transação. amount_cents = bruto; Pix = bruto - fee_cents.
  *

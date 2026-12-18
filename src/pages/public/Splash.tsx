@@ -40,12 +40,12 @@ export default function Splash() {
     }
     return <Navigate to={session ? homeFor(profile?.role) : '/boas-vindas'} replace />;
   }
-  if (art) return <img src={art} alt="GO Delivery" className="h-dvh w-full bg-black object-contain" />;
+  if (art) return <img src={art} alt="GOLEVA" className="h-dvh w-full bg-black object-contain" />;
   return (
     <div className="relative grid h-dvh place-items-center overflow-hidden bg-brand-black">
       <div className="absolute h-[420px] w-[420px] rounded-full bg-brand-orange/20 blur-[100px]" />
       <div className="relative flex flex-col items-center">
-        <motion.img src={logoMark} alt="GO Delivery" className="h-28 w-auto"
+        <motion.img src={logoMark} alt="GOLEVA" className="h-28 w-auto"
           initial={{ opacity: 0, scale: 0.6, rotate: -12 }} animate={{ opacity: 1, scale: 1, rotate: 0 }}
           transition={{ type: 'spring', damping: 14, stiffness: 120 }} />
         <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>

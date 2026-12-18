@@ -71,7 +71,7 @@ export function SignupInstallGate() {
     <AnimatePresence>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         className="fixed inset-0 z-[80] grid place-items-end bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:place-items-center"
-        role="dialog" aria-modal="true" aria-label="Instale o GO Delivery">
+        role="dialog" aria-modal="true" aria-label="Instale a GOLEVA">
         <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
           className="relative max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-brand-black p-5 pb-6 text-white shadow-2xl">
           <button onClick={refuseAndContinue} className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white/70" aria-label="Fechar e continuar o cadastro">
@@ -80,7 +80,7 @@ export function SignupInstallGate() {
           <div className="flex items-center gap-3 pr-10">
             <Mascot art="acenando" className="h-20 shrink-0" />
             <div className="min-w-0">
-              <p className="font-display text-xl font-bold leading-tight">Instale o GO Delivery</p>
+              <p className="font-display text-xl font-bold leading-tight">Instale a GOLEVA</p>
               <p className="mt-1 text-sm text-white/60">Antes de se cadastrar, deixe o app na tela inicial: abre rápido, em tela cheia e avisa dos chamados.</p>
             </div>
           </div>

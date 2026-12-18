@@ -79,7 +79,7 @@ export default function CourierProfile() {
           <Link to="/entregador/suporte" className="flex items-center gap-3 p-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Headset className="h-5 w-5" /></span>
             <span className="flex-1">
-              <span className="block font-semibold">Suporte GO</span>
+              <span className="block font-semibold">Suporte GOLEVA</span>
               <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
             </span>
             {supportUnread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{supportUnread > 9 ? '9+' : supportUnread}</span>}
@@ -96,8 +96,8 @@ export default function CourierProfile() {
           <Link to="/entregador/comunidade#avaliar-app" className="flex items-center gap-3 p-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Star className="h-5 w-5" /></span>
             <span className="flex-1">
-              <span className="block font-semibold">Avaliar o GO Delivery</span>
-              <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GO</span>
+              <span className="block font-semibold">Avaliar a GOLEVA</span>
+              <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GOLEVA</span>
             </span>
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>
@@ -150,9 +150,9 @@ export default function CourierProfile() {
         <Card className="space-y-3">
           <p className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4 text-brand-orange" />
             {courier?.pix_key ? `CPF ${maskCPF(courier.pix_key)}` : 'Ainda não cadastrada'}</p>
-          <p className="text-sm text-brand-muted">Sua chave Pix é o seu CPF, no seu nome. Ela não pode ser alterada por aqui: se precisar mudar, solicite abaixo e a equipe GO faz a alteração.</p>
+          <p className="text-sm text-brand-muted">Sua chave Pix é o seu CPF, no seu nome. Ela não pode ser alterada por aqui: se precisar mudar, solicite abaixo e a equipe GOLEVA faz a alteração.</p>
           {pixStatus?.status === 'pending' && (
-            <Alert tone="gray">Solicitação de alteração de Pix aguardando análise da equipe GO.</Alert>
+            <Alert tone="gray">Solicitação de alteração de Pix aguardando análise da equipe GOLEVA.</Alert>
           )}
           {pixStatus?.status === 'rejected' && (
             <Alert tone="red">Última solicitação não aprovada{pixStatus.resolution_note ? `: ${pixStatus.resolution_note}` : '.'}</Alert>
@@ -171,7 +171,7 @@ export default function CourierProfile() {
                 message: pixRequest.trim(),
                 new_key: onlyDigits(pixNewKey) || undefined,
               });
-              setPixRequest(''); setPixNewKey(''); loadPixStatus(); setMsg({ tone: 'green', text: 'Solicitação enviada para a equipe GO.' });
+              setPixRequest(''); setPixNewKey(''); loadPixStatus(); setMsg({ tone: 'green', text: 'Solicitação enviada para a equipe GOLEVA.' });
             } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
           }}>Enviar solicitação</Button>
         </Card>

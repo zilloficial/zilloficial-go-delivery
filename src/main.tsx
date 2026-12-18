@@ -19,7 +19,7 @@ async function checkAccess() {
     if (res.status === 403 && (await res.json()).error === 'access_banned') {
       denied = true;
       root.render(<main className="grid min-h-dvh place-items-center bg-black p-8 text-center text-white">
-        <div><h1 className="text-xl font-bold">Acesso bloqueado</h1><p>Entre em contato com o suporte GO.</p></div>
+        <div><h1 className="text-xl font-bold">Acesso bloqueado</h1><p>Entre em contato com o suporte GOLEVA.</p></div>
       </main>);
     } else if (res.ok && denied) {
       denied = false;

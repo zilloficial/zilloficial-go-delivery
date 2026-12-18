@@ -21,5 +21,5 @@ export async function gate(req: FastifyRequest) {
   if (req.method==='OPTIONS' || path==='/health' || path.startsWith('/webhooks/')) return;
   if (path==='/auth/login' || path.startsWith('/admin/')) await query(pool,'select public.go_expire_suspensions()');
   const row = await one<{denied:boolean}>(pool,'select public.go_denied($1::inet,$2) as denied',[req.ip,key(req)]);
-  if (row?.denied) throw new ApiError(403,'access_banned','Acesso bloqueado. Entre em contato com o suporte GO.');
+  if (row?.denied) throw new ApiError(403,'access_banned','Acesso bloqueado. Entre em contato com o suporte GOLEVA.');
 }

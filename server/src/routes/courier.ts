@@ -344,7 +344,7 @@ export function courierRoutes(app: FastifyInstance): void {
         [uid, JSON.stringify({ erro, amount_cents: b.amount_cents ?? null })],
       )).catch(() => undefined);
       throw new ApiError(503, 'withdraw_register_failed',
-        'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GO confere o motivo no painel.');
+        'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GOLEVA confere o motivo no painel.');
     }
     const processed = await processWooviWithdrawals(
       { withdrawalId: result.withdrawal_id, force: true }).catch(() => null);

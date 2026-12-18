@@ -768,7 +768,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
   });
 
   // Estorno/chargeback feito no app InfinitePay não chega por webhook:
-  // o superadmin registra aqui e o GO retira créditos/período uma vez só
+  // o superadmin registra aqui e a GOLEVA retira créditos/período uma vez só
   // (funções idempotentes; repetir não retira de novo).
   app.post('/admin/monetization/infinitepay/refund', admin, async (req) => {
     await requireSuperadmin(req);
@@ -1438,7 +1438,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
         const p = await prepareSubscriptionPayment(db, courierId, b.method ?? 'pix',
           { idempotencyKey: `admin-charge:${courierId}:${Date.now()}` });
         await query(db,
-          `select public.notify_user($1, 'subscription_charge', 'Mensalidade GO Delivery',
+          `select public.notify_user($1, 'subscription_charge', 'Mensalidade GOLEVA',
              $2, $3::jsonb)`,
           [courierId,
            `Foi gerada uma cobrança da sua mensalidade de ${formatBRL(p.amount_cents)}. Motivo: ${b.reason}`,
@@ -1488,7 +1488,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
           balance_cents: 0, access_level: courier.access_level }, cfg);
       const now = new Date();
       const dayMs = 86400_000;
-      let notifyTitle = 'Assinatura GO Delivery';
+      let notifyTitle = 'Assinatura GOLEVA';
       let notifyBody: string | null = null;
 
       if (b.action === 'grant_days') {
@@ -1536,7 +1536,7 @@ export function monetizationRoutes(app: FastifyInstance): void {
             `update public.courier_subscriptions set exempt_permanent = true, exempt_until = null,
                status = 'exempt', cancelled_at = null, suspended_at = null, updated_at = now()
              where courier_id = $1`, [courierId]);
-          notifyBody = 'Sua mensalidade foi isenta pela GO Delivery.';
+          notifyBody = 'Sua mensalidade foi isenta pela GOLEVA.';
         } else {
           const days = b.days ?? 30;
           if (days <= 0) throw new ApiError(400, 'invalid_days', 'Informe os dias de isenção.');

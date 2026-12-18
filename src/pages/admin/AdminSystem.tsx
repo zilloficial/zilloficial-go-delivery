@@ -252,7 +252,7 @@ function PermPicker({ value, onChange, allowTeam }: { value: AdminPerm[]; onChan
 /** Link de convite pronto para copiar ou enviar pelo WhatsApp (sem e-mail na v1). */
 function InviteLinkBox({ name, link }: { name: string; link: string }) {
   const [copied, setCopied] = useState(false);
-  const text = `Olá, ${name}! Você foi convidado(a) para a equipe da GO Delivery. Crie sua senha neste link (vale por 7 dias): ${link}`;
+  const text = `Olá, ${name}! Você foi convidado(a) para a equipe da GOLEVA. Crie sua senha neste link (vale por 7 dias): ${link}`;
   return (
     <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
       <p className="text-sm font-semibold text-emerald-800">Link de convite pronto</p>

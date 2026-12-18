@@ -86,7 +86,7 @@ export function InfinitePayCard() {
   const [refunding, setRefunding] = useState<string | null>(null);
   const registerRefund = async (p: NonNullable<AdminInfinitePay['recent']>[number], type: 'refunded' | 'chargeback') => {
     const label = type === 'chargeback' ? 'chargeback' : 'estorno';
-    if (!window.confirm(`Registrar ${label} feito no app InfinitePay? O GO retira os créditos/período deste pagamento uma única vez.`)) return;
+    if (!window.confirm(`Registrar ${label} feito no app InfinitePay? A GOLEVA retira os créditos/período deste pagamento uma única vez.`)) return;
     setRefunding(p.id); setMsg(null);
     try {
       await apiPost('/admin/monetization/infinitepay/refund', { kind: p.kind, id: p.id, type });

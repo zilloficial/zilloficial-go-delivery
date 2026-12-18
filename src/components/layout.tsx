@@ -61,7 +61,7 @@ function BlockedScreen({ reason }: { reason: string | null }) {
       <div className="max-w-sm">
         <Mascot art="bracos-cruzados" className="mx-auto h-44" />
         <h1 className="mt-4 text-2xl font-bold">Conta bloqueada</h1>
-        <p className="mt-2 text-brand-muted">{reason ?? 'Sua conta foi bloqueada pela equipe GO Delivery.'} Fale com o suporte para regularizar.</p>
+        <p className="mt-2 text-brand-muted">{reason ?? 'Sua conta foi bloqueada pela equipe GOLEVA.'} Fale com o suporte para regularizar.</p>
         <Button variant="outline" className="mt-6" onClick={signOut}>Sair</Button>
       </div>
     </div>
@@ -142,14 +142,14 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] grid place-items-end overflow-y-auto bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:place-items-center" role="dialog" aria-modal="true" aria-label="Como instalar o GO Delivery">
+            className="fixed inset-0 z-[70] grid place-items-end overflow-y-auto bg-black/60 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] sm:place-items-center" role="dialog" aria-modal="true" aria-label="Como instalar a GOLEVA">
             <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
               className="relative w-full max-w-md rounded-3xl bg-brand-black p-5 pb-6 text-white shadow-2xl">
               <button onClick={dismiss} className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white/70" aria-label="Fechar"><X className="h-4 w-4" /></button>
               <div className="flex items-center gap-3 pr-8">
                 <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-go-gradient"><Download className="h-6 w-6 text-white" /></span>
                 <div>
-                  <p className="font-display text-lg font-bold leading-tight">Instale o GO Delivery</p>
+                  <p className="font-display text-lg font-bold leading-tight">Instale a GOLEVA</p>
                   <p className="text-sm text-white/60">Abre direto da tela inicial, em tela cheia, como aplicativo.</p>
                 </div>
               </div>
@@ -310,7 +310,7 @@ export function MerchantShell() {
     ...merchantNav.slice(1),
     { to: '/lojista/ocorrencias', label: 'Ocorrências', icon: <AlertTriangle className="h-5 w-5" /> },
     { to: '/lojista/notificacoes', label: 'Notificações', icon: <Bell className="h-5 w-5" /> },
-    { to: '/lojista/suporte', label: 'Suporte GO', icon: <Headset className="h-5 w-5" /> },
+    { to: '/lojista/suporte', label: 'Suporte GOLEVA', icon: <Headset className="h-5 w-5" /> },
     { to: '/lojista/integracao', label: 'Integração de pedidos', icon: <PlugZap className="h-5 w-5" /> },
   ];
   const toggle = (
@@ -328,7 +328,7 @@ export function MerchantShell() {
         collapsed ? 'w-20 items-center px-2 py-5' : 'w-60 p-5')}>
         {collapsed ? (
           <div className="flex flex-col items-center gap-3">
-            <Link to="/lojista" aria-label="GO Delivery — início" title="GO Delivery — início"
+            <Link to="/lojista" aria-label="GOLEVA — início" title="GOLEVA — início"
               className="grid h-11 w-11 place-items-center rounded-xl transition hover:bg-white/10">
               <img src={goSimbolo} alt="" className="h-11 w-auto" draggable={false} />
             </Link>

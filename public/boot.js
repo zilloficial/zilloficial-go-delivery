@@ -1,4 +1,4 @@
-/* Watchdog de boot do GO Delivery.
+/* Watchdog de boot da GOLEVA.
  * Arquivo externo de propósito: a CSP do app é script-src 'self', então
  * script inline no index.html era BLOQUEADO e este watchdog nunca rodava
  * — atualizar e cair num chunk quebrado deixava a tela parada/branca.

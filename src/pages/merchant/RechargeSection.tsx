@@ -577,7 +577,7 @@ export function RechargeSection({ onWallet }: { onWallet?: (w: MerchantWallet) =
             <div className="mt-4">
               <Alert tone="orange">
                 {infinitepay && !infinitepay.configured
-                  ? 'Os pagamentos via InfinitePay ainda não estão configurados no servidor. Nenhuma cobrança será feita — tente novamente quando a GO Delivery ativar.'
+                  ? 'Os pagamentos via InfinitePay ainda não estão configurados no servidor. Nenhuma cobrança será feita — tente novamente quando a GOLEVA ativar.'
                   : 'As recargas via InfinitePay estão desativadas no momento. Nenhuma cobrança será feita — tente novamente mais tarde.'}
               </Alert>
             </div>

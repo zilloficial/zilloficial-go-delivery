@@ -86,10 +86,10 @@ const KIND: Record<string, { label: string; sign: 1 | -1 | 0 }> = {
   courier_earning: { label: 'Ganho de entrega', sign: 1 }, earning_release: { label: 'Saldo liberado', sign: 0 },
   payout: { label: 'Repasse via Pix', sign: -1 }, payout_reversal: { label: 'Repasse devolvido', sign: 1 },
   challenge_bonus: { label: 'Bônus de desafio', sign: 1 },
-  subscription_charge: { label: 'Mensalidade GO Delivery', sign: -1 },
+  subscription_charge: { label: 'Mensalidade GOLEVA', sign: -1 },
   subscription_refund: { label: 'Estorno da mensalidade', sign: 1 },
-  admin_credit: { label: 'Crédito adicionado pela GO', sign: 1 },
-  admin_debit: { label: 'Ajuste de saldo pela GO', sign: -1 },
+  admin_credit: { label: 'Crédito adicionado pela GOLEVA', sign: 1 },
+  admin_debit: { label: 'Ajuste de saldo pela GOLEVA', sign: -1 },
 };
 
 const HIDE_KEY = 'go-earnings-hidden';
@@ -142,7 +142,7 @@ export default function CourierEarnings() {
         setConfirmingWithdraw(false);
         setWithdrawMsg({
           tone: 'red',
-          text: `O saque foi recusado pelo gateway de pagamento${res.saque_erro ? `: ${res.saque_erro}` : ''}. Seu saldo continua na carteira e a equipe GO confere no painel.`,
+          text: `O saque foi recusado pelo gateway de pagamento${res.saque_erro ? `: ${res.saque_erro}` : ''}. Seu saldo continua na carteira e a equipe GOLEVA confere no painel.`,
         });
       } else {
         setConfirmingWithdraw(false);
@@ -150,7 +150,7 @@ export default function CourierEarnings() {
           tone: 'green',
           text: res.saque_status === 'pago' || res.processed
             ? 'Saque enviado! O Pix cai na sua chave em instantes.'
-            : 'Saque solicitado e em processamento. Se demorar, a equipe GO confere para você.',
+            : 'Saque solicitado e em processamento. Se demorar, a equipe GOLEVA confere para você.',
         });
       }
       void loadEarnings();
@@ -173,7 +173,7 @@ export default function CourierEarnings() {
       setManual(res.manual_withdraw); setManualReais('');
       setManualMsg({ tone: 'green',
         text: 'Saque solicitado! Sua carteira zerou e o valor ficou aguardando: '
-          + 'a equipe GO Delivery faz a transferência em até 3 horas. '
+          + 'a equipe GOLEVA faz a transferência em até 3 horas. '
           + 'Você é avisado quando cair.' });
       void loadEarnings();
       void reloadCourier();
@@ -309,7 +309,7 @@ export default function CourierEarnings() {
             <Avatar url={avatar} name={profile?.full_name} size={46} />
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-base font-extrabold leading-tight">{profile?.full_name ?? firstName}</p>
-              <p className="text-xs font-semibold text-black/70">Conta do entregador GO</p>
+              <p className="text-xs font-semibold text-black/70">Conta do entregador GOLEVA</p>
             </div>
             <NotificationBell to="/entregador/notificacoes" />
           </div>
@@ -353,7 +353,7 @@ export default function CourierEarnings() {
               <p className="font-display font-extrabold">Repasse semanal via Pix</p>
               <p className="mt-1 text-sm text-white/70">
                 Toda <b className="text-brand-yellow">{summary?.close_weekday_label ?? 'segunda-feira'}</b> à
-                meia-noite o ciclo fecha e o valor da semana fica como <b>a receber</b>. A equipe GO
+                meia-noite o ciclo fecha e o valor da semana fica como <b>a receber</b>. A equipe GOLEVA
                 paga o Pix na sua chave e o valor zera aqui. Entregas depois do fechamento já
                 contam para a semana seguinte — nada se perde.
               </p>
@@ -380,11 +380,11 @@ export default function CourierEarnings() {
                     </b></p>
                   </div>
                   <p className="mt-2 rounded-xl bg-white/[0.06] p-2 text-xs leading-relaxed text-white/70">
-                    O GO Delivery não cobra comissão por corrida. Sua mensalidade é fixa.
+                    A GOLEVA não cobra comissão por corrida. Sua mensalidade é fixa.
                     O desconto de {brl(manual.fee_cents)} por saque é a taxa de
                     operação do gateway de pagamento e só é cobrado no momento do saque.
                     Ao solicitar, sua carteira zera e o valor fica aguardando:
-                    a equipe GO Delivery faz a transferência em até 3 horas.
+                    a equipe GOLEVA faz a transferência em até 3 horas.
                   </p>
                   {manual.pending_cents > 0 && (
                     <p className="mt-1 text-sm text-brand-yellow">
@@ -471,7 +471,7 @@ export default function CourierEarnings() {
                     </p>
                   </div>
                   <p className="mt-2 rounded-xl bg-white/[0.06] p-2 text-xs leading-relaxed text-white/70">
-                    O GO Delivery não cobra comissão por corrida. Sua mensalidade é fixa.
+                    A GOLEVA não cobra comissão por corrida. Sua mensalidade é fixa.
                     O desconto de {brl(woovi.withdraw_fee_cents)} por saque é a taxa de
                     operação do gateway de pagamento e só é cobrado no momento do saque.
                   </p>
@@ -543,7 +543,7 @@ export default function CourierEarnings() {
                           </p>
                           <p className="text-white/60">
                             Restam {money(Math.max(0, woovi.disponivel_cents - bruto))} de saldo.
-                            O GO Delivery não cobra comissão por corrida; sua mensalidade
+                            A GOLEVA não cobra comissão por corrida; sua mensalidade
                             é fixa e a taxa do gateway só desconta no saque.
                           </p>
                         </>);
@@ -616,7 +616,7 @@ export default function CourierEarnings() {
                 <div className="mt-3 rounded-2xl bg-white/[0.06] p-3">
                   <p className="text-xs leading-relaxed text-white/70">
                     Para receber o repasse semanal, aceite os termos: o valor do ciclo fechado
-                    é pago via Pix na chave cadastrada, após confirmação da equipe GO.
+                    é pago via Pix na chave cadastrada, após confirmação da equipe GOLEVA.
                   </p>
                   <button type="button" disabled={acceptingTerms} onClick={acceptTerms}
                     className="btn-primary mt-2 h-11 px-4 text-sm">

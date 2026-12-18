@@ -47,7 +47,7 @@ function DeliverySheet({ d, onClose, onDone }: { d: DRow | null; onClose: () => 
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Stat label="Lojista paga" value={brl(d.price_total_cents)} />
         <Stat label="Motoboy recebe" value={brl(d.courier_payout_cents)} />
-        <Stat label="Taxa GO (antiga)" value={brl(d.platform_fee_cents)} />
+        <Stat label="Taxa GOLEVA (antiga)" value={brl(d.platform_fee_cents)} />
       </div>
       <div className="mt-4 space-y-1.5 text-sm">
         <p><span className="text-brand-muted">Coleta:</span> {d.pickup_name}</p>
@@ -98,7 +98,7 @@ export function AdminDeliveries() {
   return (
     <AdminPage title="Entregas" subtitle="Atualiza a cada 15 segundos · últimas 500"
       actions={<Button variant="outline" size="sm" disabled={!list.length} onClick={() => downloadCSV('entregas.csv',
-        ['Código', 'Data', 'Status', 'Lojista', 'Destinatário', 'Bairro', 'Total', 'Motoboy', 'GO'],
+        ['Código', 'Data', 'Status', 'Lojista', 'Destinatário', 'Bairro', 'Total', 'Motoboy', 'GOLEVA'],
         list.map((d) => [d.code, dateTime(d.created_at), STATUS_LABEL[d.status], d.pickup_name, d.recipient_name, d.dropoff_district,
           (d.price_total_cents / 100).toFixed(2).replace('.', ','), (d.courier_payout_cents / 100).toFixed(2).replace('.', ','),
           (d.platform_fee_cents / 100).toFixed(2).replace('.', ',')]))}><FileSpreadsheet className="h-4 w-4" />CSV</Button>}>
@@ -162,7 +162,7 @@ export function AdminFinance() {
     <AdminPage title="Financeiro">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Recebido no mês" value={brl(confirmedMonth)} />
-        <Stat label="Mensalidades GO no mês" value={brl(comm)} />
+        <Stat label="Mensalidades GOLEVA no mês" value={brl(comm)} />
         <Stat label="A repassar (disponível)" value={brl(pending.available)} />
         <Stat label="A liberar (pendente)" value={brl(pending.pending)} />
       </div>

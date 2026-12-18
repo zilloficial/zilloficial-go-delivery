@@ -8,7 +8,7 @@ import { brl, dateTime } from '@/lib/format';
 /**
  * Card Woovi em Repasses: provedor de recarga do lojista, modo de saque
  * do motoboy e política da taxa. A Woovi não tem repasse automático
- * nativo — quem chama o saque é o GO. Desligado por padrão: sem chave
+ * nativo — quem chama o saque é a GOLEVA. Desligado por padrão: sem chave
  * no servidor, a tela mostra o estado honesto e nada é chamado.
  * Mensalidade do motoboy continua na InfinitePay.
  */
@@ -129,9 +129,9 @@ export function WooviCard() {
         </Badge>
       </div>
       <p className="mt-1 text-sm text-brand-muted">
-        A Woovi recebe a recarga do lojista e, ao finalizar a corrida, o GO credita
+        A Woovi recebe a recarga do lojista e, ao finalizar a corrida, a GOLEVA credita
         100% do frete na subconta do motoboy. A Woovi não repassa sozinha: o saque
-        sai pelo GO no fechamento semanal e/ou pelo botão Sacar dele, descontando{' '}
+        sai pela GOLEVA no fechamento semanal e/ou pelo botão Sacar dele, descontando{' '}
         {brl(view.withdraw_fee_cents)} de taxa por saque. A mensalidade continua na InfinitePay.
       </p>
       {!view.enabled && (

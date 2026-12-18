@@ -107,7 +107,7 @@ export function communityRoutes(app: FastifyInstance): void {
     const post = await visiblePost(req, audience);
     const comments = await tx(req.user!.id, (db) => query(db,
       `select c.id, c.body, c.is_go, c.created_at,
-              case when c.is_go then 'Equipe GO' else ${AUTHOR_NAME} end as author_name,
+              case when c.is_go then 'Equipe GOLEVA' else ${AUTHOR_NAME} end as author_name,
               (c.author_id = $2) as mine
          from public.community_comments c
          join public.profiles p on p.id = c.author_id

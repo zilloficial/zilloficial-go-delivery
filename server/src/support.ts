@@ -72,7 +72,7 @@ export const SUPPORT_STATUS_LABEL: Record<SupportStatus, string> = {
 /** Aviso ao abrir conversa: nunca promete atendimento imediato que não existe. */
 export function supportWelcomeMessage(h: SupportHours, now = new Date()): string {
   if (isWithinSupportHours(h, now)) {
-    return 'Você está na fila do suporte GO. O plantonista responde por aqui assim que assumir sua conversa.';
+    return 'Você está na fila do suporte GOLEVA. O plantonista responde por aqui assim que assumir sua conversa.';
   }
   return `Agora estamos fora do horário de suporte (${supportHoursLabel(h)}). Sua mensagem ficou na fila e responderemos assim que possível.`;
 }

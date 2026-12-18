@@ -154,7 +154,7 @@ export default function AdminLayout() {
         sidebarCollapsed ? 'w-[4.5rem] items-center px-2' : 'w-64')}>
         {sidebarCollapsed ? (
           <div className="flex flex-col items-center gap-3">
-            <img src={goSimbolo} alt="GO Delivery" className="h-11 w-auto" draggable={false} />
+            <img src={goSimbolo} alt="GOLEVA" className="h-11 w-auto" draggable={false} />
             {toggleSidebar}
           </div>
         ) : (

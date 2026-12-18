@@ -38,7 +38,7 @@ export const STATUS_LABEL: Record<Occurrence['status'], string> = {
 
 export function occurrenceWhere(o: Occurrence): string {
   if (o.status === 'resolved' || o.status === 'closed') return 'Encerrada';
-  return o.target === 'merchant' ? 'Com o lojista' : 'Com o suporte GO';
+  return o.target === 'merchant' ? 'Com o lojista' : 'Com o suporte GOLEVA';
 }
 
 /** Ações que a tela mostra para cada papel (servidor confere de novo). */

@@ -250,7 +250,7 @@ export function supportRoutes(app: FastifyInstance): void {
         `insert into public.notifications(user_id, type, title, body, data)
          values ($1, 'support_message', $2, $3,
                  jsonb_build_object('conversation_id', $4::text))`,
-        [c.user_id, `Suporte GO: ${sender?.full_name ?? 'plantonista'} respondeu`,
+        [c.user_id, `Suporte GOLEVA: ${sender?.full_name ?? 'plantonista'} respondeu`,
          b.body.slice(0, 160), id]);
       return { message };
     });
@@ -275,7 +275,7 @@ export function supportRoutes(app: FastifyInstance): void {
           where id = $1`, [id, me]);
       await query(db,
         `insert into public.notifications(user_id, type, title, body, data)
-         values ($1, 'support_message', 'Suporte GO: conversa encerrada',
+         values ($1, 'support_message', 'Suporte GOLEVA: conversa encerrada',
                  'Sua conversa com o suporte foi encerrada. Se precisar, abra o chat e mande outra mensagem.',
                  jsonb_build_object('conversation_id', $2::text))`,
         [c.user_id, id]);

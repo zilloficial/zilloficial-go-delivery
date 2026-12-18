@@ -1,7 +1,7 @@
 /**
  * Verdade do indicador de conexão do motoboy.
  *
- * "Conectado" = o aparelho tem rede E o GO está alcançável por algum canal:
+ * "Conectado" = o aparelho tem rede E a GOLEVA está alcançável por algum canal:
  * o tempo real (SSE) ou as leituras normais da API (polling de ofertas).
  * O SSE pode cair sozinho (proxy reciclando stream, troca de rede) com a
  * API respondendo e as ofertas chegando pelo polling — nesse caso o topo

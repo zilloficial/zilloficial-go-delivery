@@ -40,7 +40,7 @@ export async function downloadPDF(filename: string, title: string, subtitle: str
   doc.rect(0, 0, 210, 22, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(16);
-  doc.text('GO Delivery', 14, 14);
+  doc.text('GOLEVA', 14, 14);
   doc.setFontSize(9);
   doc.text('Você vende. A gente entrega.', 150, 14);
   doc.setTextColor(16, 16, 16);

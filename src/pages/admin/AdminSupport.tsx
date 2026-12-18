@@ -249,7 +249,7 @@ export function AdminSupport() {
               ) : (
                 <div className="shrink-0 border-t border-black/5 bg-white px-3 py-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.625rem)] sm:px-4">
                   <SupportComposer
-                    placeholder="Responder como suporte GO…"
+                    placeholder="Responder como suporte GOLEVA…"
                     onSend={async (body) => {
                       await apiPost(`/admin/support/conversations/${conversation.id}/messages`, { body });
                       await loadDetail(conversation.id);

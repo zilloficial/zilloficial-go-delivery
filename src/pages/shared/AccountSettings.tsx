@@ -40,9 +40,9 @@ export function AccountSettings() {
       const ok = await enablePush(caps.vapid_public_key);
       setPushOn(ok);
       setPushMsg(ok
-        ? 'Notificações ativadas neste dispositivo — inclusive com a tela bloqueada. Se não aparecerem na tela de bloqueio, libere em Configurações do celular › Notificações › GO Delivery › Mostrar na tela de bloqueio.'
+        ? 'Notificações ativadas neste dispositivo — inclusive com a tela bloqueada. Se não aparecerem na tela de bloqueio, libere em Configurações do celular › Notificações › GOLEVA › Mostrar na tela de bloqueio.'
         : pushPermission() === 'denied'
-          ? 'Permissão negada no aparelho. Libere em Configurações do celular › Notificações › GO Delivery e volte aqui.'
+          ? 'Permissão negada no aparelho. Libere em Configurações do celular › Notificações › GOLEVA e volte aqui.'
           : 'Não foi possível ativar agora. Tente de novo.');
     } finally { setPushBusy(false); }
   };

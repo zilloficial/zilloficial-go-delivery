@@ -24,7 +24,7 @@ const fmtWhen = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', {
 /**
  * Comunidade exclusiva por papel: lojista só vê lojistas, motoboy só vê
  * motoboys (trava no servidor). Mural de ideias/sugestões com apoio e
- * comentários; a equipe GO pode responder como "Equipe GO".
+ * comentários; a equipe GOLEVA pode responder como "Equipe GOLEVA".
  */
 export default function Community({ role }: { role: 'merchant' | 'courier' }) {
   const [posts, setPosts] = useState<Post[] | null>(null);
@@ -114,7 +114,7 @@ export default function Community({ role }: { role: 'merchant' | 'courier' }) {
       <Page className="space-y-4 pt-2">
         <Alert tone="orange" icon={<Users className="h-4 w-4" />}>
           Este espaço é exclusivo: aqui só {role === 'merchant' ? 'lojistas' : 'motoboys'} veem
-          e participam. A equipe GO acompanha e pode responder.
+          e participam. A equipe GOLEVA acompanha e pode responder.
         </Alert>
 
         <Card className="space-y-3">
@@ -176,7 +176,7 @@ export default function Community({ role }: { role: 'merchant' | 'courier' }) {
                   <div key={c.id} className={cn('rounded-2xl p-3', c.is_go ? 'bg-brand-black text-white' : 'bg-brand-bg')}>
                     <p className="flex items-center gap-2 text-xs font-bold">
                       {c.author_name}
-                      {c.is_go && <Badge tone="orange">Equipe GO</Badge>}
+                      {c.is_go && <Badge tone="orange">Equipe GOLEVA</Badge>}
                       <span className={c.is_go ? 'font-normal text-white/50' : 'font-normal text-brand-muted'}>
                         {fmtWhen(c.created_at)}
                       </span>

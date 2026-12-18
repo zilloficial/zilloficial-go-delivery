@@ -5,12 +5,12 @@
  * target="_blank" dentro do PWA abre uma folha do Safari
  * (SFSafariViewController). Quando o link é universal (WhatsApp, Google
  * Maps, Waze), o iOS entrega para o aplicativo nativo e a folha do
- * Safari fica para trás EM BRANCO — ao voltar para o GO, o dono caía
+ * Safari fica para trás EM BRANCO — ao voltar para a GOLEVA, o dono caía
  * nessa folha vazia ("Buscar ou digitar nome do site") em vez do app.
  *
  * Correção: no app instalado, link universal navega na própria vista
  * (location.assign): o iOS abre o aplicativo nativo direto, sem folha
- * em branco, e ao trocar de volta o GO continua na mesma tela, logado.
+ * em branco, e ao trocar de volta a GOLEVA continua na mesma tela, logado.
  * No navegador comum, mantém a aba nova (target="_blank").
  * Checkout/recibo (página web de verdade) não é link universal e
  * continua abrindo em folha/aba separada, sem perder o app.

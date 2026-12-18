@@ -1,4 +1,4 @@
-// Instalador da ponte MySQL -> GO Delivery (zip de 55891 bytes em base64).
+// Instalador da ponte MySQL -> GOLEVA (zip de 55891 bytes em base64).
 // Gerado por scripts/gerar-ponte-instalador.mjs a partir de integracao/ponte/.
 // Não edite na mão: altere os arquivos-fonte e rode o script de novo.
 export const PONTE_INSTALADOR_NOME = 'go-ponte-instalador.zip';

@@ -621,7 +621,7 @@ export function adminRoutes(app: FastifyInstance): void {
       await query(db,"select public.notify_user($1,'account_update',$2,$3)",
         [id,
          b.status==='approved' ? 'Cadastro aprovado!' : 'Cadastro não aprovado',
-         b.status==='approved' ? 'Sua loja já pode chamar entregadores pelo GO Delivery.' : (b.notes || 'Revise seus documentos e envie novamente.')]);
+         b.status==='approved' ? 'Sua loja já pode chamar entregadores pela GOLEVA.' : (b.notes || 'Revise seus documentos e envie novamente.')]);
     });
     return {ok:true};
   });
@@ -686,7 +686,7 @@ export function adminRoutes(app: FastifyInstance): void {
         throw new ApiError(422, 'insufficient_credits', `Saldo insuficiente para remover: o lojista tem ${fmt(before)}.`);
       }
       const kind = b.amount_cents > 0 ? 'admin_credit' : 'admin_debit';
-      const description = b.description || (b.amount_cents > 0 ? 'Crédito adicionado pela GO Delivery' : 'Crédito removido pela GO Delivery');
+      const description = b.description || (b.amount_cents > 0 ? 'Crédito adicionado pela GOLEVA' : 'Crédito removido pela GOLEVA');
       // Duplo clique/retry com a mesma Idempotency-Key não credita 2x:
       // a transação é a trava; saldo só muda se ela entrou agora.
       const inserted = await one<{ id: string }>(db,

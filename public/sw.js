@@ -1,4 +1,4 @@
-/* GO Delivery — Service Worker
+/* GOLEVA — Service Worker
  * - Cacheia SOMENTE o "app shell" (HTML, JS/CSS com hash, ícones). Nunca respostas da API/Supabase.
  * - Navegação: rede primeiro, cai para a página offline quando não há conexão.
  * - Recebe Web Push e abre a tela certa ao tocar na notificação.
@@ -73,12 +73,12 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('push', (e) => {
   let p = {};
-  try { p = e.data ? e.data.json() : {}; } catch { p = { title: 'GO Delivery', body: e.data && e.data.text() }; }
+  try { p = e.data ? e.data.json() : {}; } catch { p = { title: 'GOLEVA', body: e.data && e.data.text() }; }
   // Chamado de corrida: persistente e vibratório, visível na tela bloqueada
   // até o motoboy tocar (requireInteraction onde o aparelho suporta).
   const urgent = p.type === 'new_offer';
   e.waitUntil(self.registration.showNotification(
-    urgent ? '🛵 Nova entrega chamando!' : (p.title || 'GO Delivery'),
+    urgent ? '🛵 Nova entrega chamando!' : (p.title || 'GOLEVA'),
     {
       body: p.body || '',
       icon: '/icons/icon-192.png',

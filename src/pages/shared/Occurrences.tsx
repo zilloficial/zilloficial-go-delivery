@@ -13,7 +13,7 @@ interface Message {
   id: string; author_role: string; author_name: string | null; body: string; created_at: string;
 }
 
-const ROLE_LABEL: Record<string, string> = { courier: 'Motoboy', merchant: 'Lojista', admin: 'Suporte GO' };
+const ROLE_LABEL: Record<string, string> = { courier: 'Motoboy', merchant: 'Lojista', admin: 'Suporte GOLEVA' };
 
 export default function Occurrences({ role }: { role: 'courier' | 'merchant' | 'admin' }) {
   const [params, setParams] = useSearchParams();
@@ -61,9 +61,9 @@ export default function Occurrences({ role }: { role: 'courier' | 'merchant' | '
 
   const actions = selected ? occurrenceActions(selected, role) : null;
   const subtitle = role === 'admin'
-    ? 'Fila do suporte: escaladas pelos lojistas e abertas direto para a GO.'
+    ? 'Fila do suporte: escaladas pelos lojistas e abertas direto para a GOLEVA.'
     : role === 'merchant'
-      ? 'Ocorrências dos motoboys chegam aqui. Não resolveu? Escale para o suporte GO.'
+      ? 'Ocorrências dos motoboys chegam aqui. Não resolveu? Escale para o suporte GOLEVA.'
       : 'Suas ocorrências vão direto para o lojista da corrida.';
 
   return (
@@ -83,7 +83,7 @@ export default function Occurrences({ role }: { role: 'courier' | 'merchant' | '
               <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-500" />
               <p className="font-semibold text-brand-black">Nenhuma ocorrência por aqui.</p>
               <p className="mt-1">{role === 'merchant'
-                ? 'Problema numa entrega? Abra uma ocorrência e o suporte GO ajuda.'
+                ? 'Problema numa entrega? Abra uma ocorrência e o suporte GOLEVA ajuda.'
                 : role === 'courier'
                   ? 'Se algo der errado numa corrida, abra a ocorrência pela tela da entrega.'
                   : 'Quando um lojista escalar um caso, ele aparece nesta fila.'}</p>
@@ -164,7 +164,7 @@ export default function Occurrences({ role }: { role: 'courier' | 'merchant' | '
                 {actions?.escalate && (
                   <Button variant="outline" loading={busy}
                     onClick={() => act(() => apiPost(`/occurrences/${selected.id}/escalate`),
-                      'Escalada para o suporte GO com todo o histórico.')}>
+                      'Escalada para o suporte GOLEVA com todo o histórico.')}>
                     <ArrowUpCircle className="h-4 w-4" />Não resolvi — escalar ao suporte
                   </Button>
                 )}
@@ -194,7 +194,7 @@ export default function Occurrences({ role }: { role: 'courier' | 'merchant' | '
           <Button block size="lg" loading={busy} onClick={() => act(async () => {
             await apiPost('/occurrences', { reason, description: description.trim() || undefined });
             setNewOpen(false); setDescription('');
-          }, 'Ocorrência enviada ao suporte GO.')}>Enviar ao suporte</Button>
+          }, 'Ocorrência enviada ao suporte GOLEVA.')}>Enviar ao suporte</Button>
         </div>
       </Sheet>
     </Page>

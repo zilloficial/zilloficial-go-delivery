@@ -68,14 +68,14 @@ export default function IntegrationDocs() {
                 Integração com sistemas de pedidos
               </h1>
               <p className="mt-1 text-sm text-white/70">
-                Documentação para o programador do sistema da loja conectar com o GO Delivery.
+                Documentação para o programador do sistema da loja conectar com a GOLEVA.
               </p>
             </div>
           </div>
           <p className="mt-4 flex items-start gap-2 rounded-2xl bg-white/10 p-3 text-sm text-white/90">
             <Lock className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Página privada, só para lojista e equipe GO logados. Não existe chave pública:
+              Página privada, só para lojista e equipe GOLEVA logados. Não existe chave pública:
               cada loja usa a <strong>chave privada dela</strong>, e cada lojista só enxerga os
               pedidos da própria loja. Os exemplos abaixo usam chave fictícia.
             </span>
@@ -89,7 +89,7 @@ export default function IntegrationDocs() {
             Qualquer PDV/sistema de pedidos integra com a chave do lojista. O lojista gera a
             chave em <strong>Perfil › Integração de pedidos</strong> (mostrada uma única vez;
             guardada no servidor só com hash) e cola no sistema dele. Ao finalizar o pedido, o
-            sistema envia os dados e a entrega fica pré-preenchida no GO aguardando o lojista
+            sistema envia os dados e a entrega fica pré-preenchida na GOLEVA aguardando o lojista
             tocar <strong>Chamar entregador</strong> — ou a chamada é automática, se o lojista
             ativar essa opção.
           </p>
@@ -154,9 +154,9 @@ Content-Type: application/json`}</Code>
             </p>
           </Section>
 
-          <Section title="Webhook de status (GO → sistema da loja)">
+          <Section title="Webhook de status (GOLEVA → sistema da loja)">
             <p>
-              O lojista cadastra a URL (https) na tela de integração. A cada mudança o GO faz{' '}
+              O lojista cadastra a URL (https) na tela de integração. A cada mudança a GOLEVA faz{' '}
               <C>POST</C> com JSON e os cabeçalhos <C>x-go-event</C> e{' '}
               <C>x-go-signature: sha256=&lt;HMAC-SHA256 do corpo com o segredo do webhook&gt;</C>{' '}
               (segredo mostrado uma única vez, junto com a chave). Verifique a assinatura antes
@@ -191,9 +191,9 @@ Content-Type: application/json`}</Code>
           <Section title="Nota fiscal (NF-e/NFC-e)">
             <p>
               Na tela de integração o lojista cola o <strong>XML</strong> da nota ou a{' '}
-              <strong>chave de acesso</strong> que ele já tem. Do XML o GO extrai destinatário,
+              <strong>chave de acesso</strong> que ele já tem. Do XML a GOLEVA extrai destinatário,
               endereço, valor, número e itens. Só com a chave, extrai modelo e número — o
-              endereço o lojista completa na tela. <strong>O GO não consulta a SEFAZ</strong>:
+              endereço o lojista completa na tela. <strong>A GOLEVA não consulta a SEFAZ</strong>:
               isso exigiria o certificado digital do lojista.
             </p>
           </Section>
@@ -208,7 +208,7 @@ Content-Type: application/json`}</Code>
           </Section>
 
           <p className="mt-10 text-sm text-brand-muted">
-            Dúvida na integração? Fale com o suporte GO pelo app.
+            Dúvida na integração? Fale com o suporte GOLEVA pelo app.
           </p>
         </div>
       </Page>

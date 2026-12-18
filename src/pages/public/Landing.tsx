@@ -108,7 +108,7 @@ export default function Landing() {
     ['Como sei onde está meu pedido?', 'Você acompanha o entregador ao vivo no mapa, com a foto dele e o status de cada parada até a entrega ser finalizada.'],
     ['Sou entregador. Quanto eu ganho por entrega?', `100% do frete é seu: você recebe o valor integral de cada entrega, sem comissão por corrida. O cadastro é gratuito; para receber chamados, a assinatura é de apenas ${monthly} por mês.${courierSub.trial_enabled && courierSub.trial_days > 0 ? ` Experimente ${courierSub.trial_days} dias grátis!` : ''}`],
     ['Sou entregador. Quando recebo?', 'Assim que você finaliza a entrega, o ganho fica disponível no seu saldo, com extrato detalhado. Antes de aceitar, você vê valor, destino e paradas.'],
-    ['Preciso instalar algum aplicativo?', 'Não precisa baixar de loja de aplicativos: a GO Delivery roda no navegador e pode ser instalada na tela inicial do celular, com notificações de chamados.'],
+    ['Preciso instalar algum aplicativo?', 'Não precisa baixar de loja de aplicativos: a GOLEVA roda no navegador e pode ser instalada na tela inicial do celular, com notificações de chamados.'],
   ];
 
   return (
@@ -146,7 +146,7 @@ export default function Landing() {
               Você vende.<br /><span className="text-gradient">A gente entrega.</span>
             </h1>
             <p className="mt-5 max-w-md text-lg text-white/70">
-              A GO Delivery conecta seu estabelecimento a motoboys disponíveis na região em segundos. Lojista sem mensalidade, sem complicação: chamou, chegou.
+              A GOLEVA conecta seu estabelecimento a motoboys disponíveis na região em segundos. Lojista sem mensalidade, sem complicação: chamou, chegou.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link to="/cadastro/lojista"><Button size="lg" block className="sm:w-auto"><Store className="h-5 w-5" />Sou lojista</Button></Link>
@@ -191,7 +191,7 @@ export default function Landing() {
             </motion.div>
           ))}
         </div>
-        <p className="mx-auto mt-6 max-w-xl text-center text-sm text-brand-muted">Qualquer estabelecimento pode chamar: a GO Delivery busca o motoboy e você acompanha tudo pelo mapa.</p>
+        <p className="mx-auto mt-6 max-w-xl text-center text-sm text-brand-muted">Qualquer estabelecimento pode chamar: a GOLEVA busca o motoboy e você acompanha tudo pelo mapa.</p>
       </section>
 
       {/* COMO FUNCIONA */}
@@ -229,7 +229,7 @@ export default function Landing() {
           <motion.figure {...fade} className="mx-auto w-full max-w-md lg:max-w-lg">
             <img
               src={printLojista}
-              alt="Tela real do lojista no GO Delivery: resumo da chamada com a rota no mapa, valor de R$ 8,00 e pagamento com créditos do app (dados de exemplo)"
+              alt="Tela real do lojista na GOLEVA: resumo da chamada com a rota no mapa, valor de R$ 8,00 e pagamento com créditos do app (dados de exemplo)"
               width={754}
               height={740}
               loading="lazy"
@@ -250,7 +250,7 @@ export default function Landing() {
             <p className="text-sm font-bold uppercase tracking-wider text-brand-yellow">Para entregadores</p>
             <h2 className="mt-2 text-3xl font-extrabold md:text-4xl">Você entrega. Você ganha. 100% é seu!</h2>
             <p className="mt-4 text-lg text-white/80">
-              No GO Delivery, você recebe o valor integral de cada entrega. O cadastro é gratuito;
+              No GOLEVA, você recebe o valor integral de cada entrega. O cadastro é gratuito;
               para receber chamados de corridas, a assinatura é de apenas {monthly} por mês — faça
               quantas entregas quiser, sem pagar comissão por corrida.{trialText}
             </p>
@@ -297,7 +297,7 @@ export default function Landing() {
                   <b className="text-emerald-400">{brl(fareForDistance(5000, tariff))}</b>
                 </div>
                 <div className="mt-1 flex items-center justify-between">
-                  <span className="text-white/70">Comissão da GO por corrida</span>
+                  <span className="text-white/70">Comissão da GOLEVA por corrida</span>
                   <b>R$ 0,00</b>
                 </div>
               </div>
@@ -315,7 +315,7 @@ export default function Landing() {
               <div className="relative flex items-end justify-center gap-4 lg:gap-6">
                 <img
                   src={printMotoboy}
-                  alt="Tela real do motoboy no GO Delivery: nova entrega de R$ 11,00 em 5,0 km, com loja, destino e botões Recusar e Aceitar (dados de exemplo)"
+                  alt="Tela real do motoboy na GOLEVA: nova entrega de R$ 11,00 em 5,0 km, com loja, destino e botões Recusar e Aceitar (dados de exemplo)"
                   width={344}
                   height={706}
                   loading="lazy"
@@ -610,7 +610,7 @@ export default function Landing() {
           </nav>
         </div>
         <div className="border-t border-black/5">
-          <p className="mx-auto max-w-6xl xl:max-w-7xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GO Delivery. Todos os direitos reservados.</p>
+          <p className="mx-auto max-w-6xl xl:max-w-7xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GOLEVA. Todos os direitos reservados.</p>
         </div>
       </footer>
     </div>

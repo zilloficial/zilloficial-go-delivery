@@ -24,7 +24,7 @@ function ManeuverIcon({ step }: { step: NavStep | null }) {
  * Navegação dentro do próprio app: rota pelas ruas (OSRM, mesma fonte do
  * preço), próxima instrução, distância/tempo restantes, mapa seguindo a
  * posição com rumo e recálculo ao sair da rota. Google Maps/Waze ficam como
- * opção secundária no rodapé — o padrão é não sair do GO Delivery.
+ * opção secundária no rodapé — o padrão é não sair da GOLEVA.
  */
 export function InAppNavigation({ destination, destinationLabel, destinationKind, position, heading, onClose }: {
   destination: LatLng;

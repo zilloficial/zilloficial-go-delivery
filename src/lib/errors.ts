@@ -50,7 +50,7 @@ const MESSAGES: Record<string, string> = {
   balance_pending: 'Você ainda tem saldo a receber.',
   duplicate_request: 'Essa solicitação já foi registrada.',
   delivery_not_found: 'Entrega não encontrada.',
-  account_blocked: 'Conta bloqueada. Fale com o suporte da GO Delivery.',
+  account_blocked: 'Conta bloqueada. Fale com o suporte da GOLEVA.',
   forbidden_permission: 'Você não tem permissão para esta ação.',
   superadmin_exists: 'O primeiro acesso já foi feito. Entre com sua senha.',
   invite_not_found: 'Convite inválido ou expirado. Peça um novo link.',
@@ -69,7 +69,7 @@ const MESSAGES: Record<string, string> = {
   rating_already_sent: 'Avaliação já enviada. Ela é definitiva e não pode ser apagada ou alterada.',
   rating_definitive: 'Avaliação já enviada é definitiva e não pode ser apagada ou alterada.',
   internal_error: 'Algo deu errado. Tente novamente.',
-  withdraw_register_failed: 'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GO confere o motivo no painel.',
+  withdraw_register_failed: 'Não foi possível registrar o saque agora. Tente novamente em instantes; se repetir, a equipe GOLEVA confere o motivo no painel.',
   network_error: 'Não foi possível falar com o servidor agora. Confira a conexão e tente de novo.',
   release_failed: 'Não foi possível consultar as alterações agora. Tente de novo em instantes.',
 };

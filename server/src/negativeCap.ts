@@ -2,7 +2,7 @@
  * Teto de saldo negativo do lojista (regra final do Zill, 2026-12-17):
  * o negativo máximo é R$ 8,00 (uma entrega). Se um débito levaria o
  * disponível para além de -R$ 8,00, ele NÃO é feito — nada de débito
- * parcial até o piso nem diferença absorvida pela GO. A aprovação da
+ * parcial até o piso nem diferença absorvida pela GOLEVA. A aprovação da
  * justificativa fica pendente até o lojista recarregar o suficiente
  * para o débito inteiro caber (resultado >= -R$ 8,00).
  *

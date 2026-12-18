@@ -189,7 +189,7 @@ export function requireAuth(role?: Role, opts?: { allowBlocked?: boolean }) {
     if (!user) {
       // Bloqueado vê o motivo (403), não "sessão expirada"; demais casos 401.
       const blocked = await tx(null, (db) => loadUser(db, payload.sub as string, tokenSessionVersion(payload), true));
-      if (blocked) throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
+      if (blocked) throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GOLEVA.');
       throw new ApiError(401, 'not_authenticated', 'Sua sessão expirou. Entre novamente.');
     }
     if (role && user.role !== role) {

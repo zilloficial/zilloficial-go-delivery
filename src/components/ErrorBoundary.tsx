@@ -45,7 +45,7 @@ export class ErrorBoundary extends Component<Props, State> {
       <main className="grid min-h-dvh place-items-center bg-white p-6 text-center">
         <div className="max-w-sm">
           <img src={this.state.mascotOk ? '/mascote/go_14_bracos_cruzados.webp' : logoMark}
-            alt="Mascote GO Delivery" className="mx-auto h-40 w-auto"
+            alt="Mascote GOLEVA" className="mx-auto h-40 w-auto"
             onError={() => { if (this.state.mascotOk) this.setState({ mascotOk: false }); }} />
           <h1 className="mt-4 font-display text-xl font-extrabold">
             {reloading ? 'Atualizando o aplicativo…' : 'Algo travou por aqui'}

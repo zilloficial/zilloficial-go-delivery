@@ -17,7 +17,7 @@ import { assertPublicHttpsUrl, isPublicHttpsUrl } from '../ssrf';
 
 /**
  * Integração com sistemas de pedidos: o sistema do lojista envia o
- * pedido finalizado com a chave dele, o GO deixa a entrega
+ * pedido finalizado com a chave dele, a GOLEVA deixa a entrega
  * pré-preenchida e o lojista só toca "Chamar entregador" (ou a
  * chamada é automática, se ele ativar). Status volta por webhook
  * assinado. Nota fiscal: XML/chave que o lojista já tem — sem SEFAZ.
@@ -486,7 +486,7 @@ export function integrationRoutes(app: FastifyInstance): void {
     });
     return {
       order: publicOrder(order.row), duplicate: order.duplicate,
-      sefaz_note: 'Dados extraídos do XML/chave enviado. O GO não consulta a SEFAZ (isso exigiria o certificado do lojista).',
+      sefaz_note: 'Dados extraídos do XML/chave enviado. A GOLEVA não consulta a SEFAZ (isso exigiria o certificado do lojista).',
     };
   });
 

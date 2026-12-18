@@ -84,7 +84,7 @@ describe('valores digitados', () => {
 });
 
 describe('validação do pacote de créditos (Admin › Planos)', () => {
-  const ok = { name: 'GO PLUS', amountCents: 25000, feeBps: 800, otherActiveAmounts: [5000, 10000] };
+  const ok = { name: 'GOLEVA PLUS', amountCents: 25000, feeBps: 800, otherActiveAmounts: [5000, 10000] };
   it('aceita pacote válido', () => {
     expect(validatePackageDraft(ok)).toBeNull();
     expect(validatePackageDraft({ ...ok, feeBps: 0 })).toBeNull();

@@ -395,7 +395,7 @@ export default function CourierSubscription() {
                   <Alert tone="orange">
                     A cobrança da assinatura está desativada ou ainda não configurada no momento.
                     Nenhuma cobrança será feita — tente novamente mais tarde. Se sua assinatura
-                    vencer nesse período, fale com a GO Delivery.
+                    vencer nesse período, fale com a GOLEVA.
                   </Alert>
                 </div>
               )}

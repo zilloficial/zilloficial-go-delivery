@@ -170,7 +170,7 @@ test('recarga Woovi: cobrança Pix com correlationID, QR e copia-e-cola', async 
     },
   }));
   const charge = await woovi.createWooviCharge({
-    correlationId: 'rec-1', amountCents: 10000, comment: 'GO Delivery - créditos',
+    correlationId: 'rec-1', amountCents: 10000, comment: 'GOLEVA - créditos',
     customer: { name: 'Loja Teste', taxId: '12.345.678/0001-90', email: 'loja@teste.com', phone: '66999990000' },
   });
   assert.equal(charge.br_code, '000201copiaecola');

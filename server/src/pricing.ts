@@ -1,5 +1,5 @@
 /**
- * Cálculo de frete GO Delivery — portado de supabase/functions/_shared/pricing.ts.
+ * Cálculo de frete GOLEVA — portado de supabase/functions/_shared/pricing.ts.
  * Valores monetários em CENTAVOS (inteiros).
  * Tabela por distância real da rota: até km_inclusos = tarifa mínima;
  * +tier1/km INICIADO até tier1_km; acima, +tier2/km iniciado excedente,

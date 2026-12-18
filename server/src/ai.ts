@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 /**
- * Porta única de IA do GO Delivery — DESLIGADA por padrão.
+ * Porta única de IA da GOLEVA — DESLIGADA por padrão.
  *
  * Hoje o app não tem nenhuma chamada paga de IA. Este módulo é o único
  * caminho permitido quando o dono decidir ligar um provedor: toda chamada

@@ -1,5 +1,5 @@
 /**
- * Cliente da API própria do GO Delivery.
+ * Cliente da API própria da GOLEVA.
  *
  * - Base em VITE_API_URL (ex.: https://godelivery-api.shardweb.app).
  * - Tokens em localStorage; refresh automático (uma tentativa) em respostas 401.

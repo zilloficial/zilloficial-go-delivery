@@ -92,7 +92,7 @@ export default function MerchantProfile() {
         {['approved', 'legacy'].includes(merchant?.document_status ?? '') && (
         <Card>
           <p className="font-semibold">Foto da fachada da loja</p>
-          <p className="text-sm text-brand-muted">Ajuda a equipe GO a reconhecer sua loja. Só você e a equipe autorizada veem.</p>
+          <p className="text-sm text-brand-muted">Ajuda a equipe GOLEVA a reconhecer sua loja. Só você e a equipe autorizada veem.</p>
           {storefrontUrl && <img src={storefrontUrl} alt="Foto da fachada da loja" className="mt-3 max-h-56 w-full rounded-2xl object-cover" />}
           <label className="mt-3 block cursor-pointer text-center font-bold text-brand-orange">
             {merchant?.storefront_path ? 'Trocar foto da fachada' : 'Enviar foto da fachada'}
@@ -114,7 +114,7 @@ export default function MerchantProfile() {
           <Link to="/lojista/suporte" className="flex items-center gap-3 p-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Headset className="h-5 w-5" /></span>
             <span className="flex-1">
-              <span className="block font-semibold">Suporte GO</span>
+              <span className="block font-semibold">Suporte GOLEVA</span>
               <span className="block text-xs text-brand-muted">Chat ao vivo com a plataforma</span>
             </span>
             {supportUnread > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-brand-orange px-1.5 text-xs font-bold text-white">{supportUnread > 9 ? '9+' : supportUnread}</span>}
@@ -143,8 +143,8 @@ export default function MerchantProfile() {
           <Link to="/lojista/comunidade#avaliar-app" className="flex items-center gap-3 p-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-brand-orangeSoft text-brand-orange"><Star className="h-5 w-5" /></span>
             <span className="flex-1">
-              <span className="block font-semibold">Avaliar o GO Delivery</span>
-              <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GO</span>
+              <span className="block font-semibold">Avaliar a GOLEVA</span>
+              <span className="block text-xs text-brand-muted">Estrelas e comentário direto para a equipe GOLEVA</span>
             </span>
             <ChevronRight className="h-5 w-5 text-brand-muted" />
           </Link>

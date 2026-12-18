@@ -160,7 +160,7 @@ export default function AdminCommunity() {
               <div className="flex items-end gap-2">
                 <Textarea value={replyDraft[post.id] ?? ''} maxLength={1000}
                   onChange={(e) => setReplyDraft((d) => ({ ...d, [post.id]: e.target.value }))}
-                  placeholder="Responder como Equipe GO…" aria-label="Resposta da equipe GO" className="flex-1" />
+                  placeholder="Responder como Equipe GOLEVA…" aria-label="Resposta da equipe GOLEVA" className="flex-1" />
                 <Button disabled={!(replyDraft[post.id] ?? '').trim()} onClick={() => void reply(post)}>
                   Responder
                 </Button>

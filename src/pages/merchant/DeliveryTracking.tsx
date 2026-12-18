@@ -304,7 +304,7 @@ export default function DeliveryTracking() {
           className="mt-4"
           name={d.recipient_name}
           phone={d.recipient_phone}
-          whatsappText={`Olá, ${d.recipient_name}! Aqui é da ${d.pickup_name}. Sua entrega está a caminho pelo GO Delivery.`}
+          whatsappText={`Olá, ${d.recipient_name}! Aqui é da ${d.pickup_name}. Sua entrega está a caminho pela GOLEVA.`}
         />
 
         {d.status === 'returning' && (
@@ -317,12 +317,12 @@ export default function DeliveryTracking() {
         {d.status === 'returned' && (
           <Card className="mt-4">
             <p className="font-semibold">Pedido devolvido à loja.</p>
-            <p className="text-sm text-brand-muted">A corrida foi cobrada normalmente e o entregador recebeu pelo percurso. Se algo estiver errado, conteste — vai direto ao suporte GO, sem estorno automático.</p>
+            <p className="text-sm text-brand-muted">A corrida foi cobrada normalmente e o entregador recebeu pelo percurso. Se algo estiver errado, conteste — vai direto ao suporte GOLEVA, sem estorno automático.</p>
             <Button variant="outline" block className="mt-4" loading={busy} onClick={async () => {
               setBusy(true); setMsg(null);
               try {
                 await apiPost('/occurrences', { delivery_id: d.id, reason: 'return_contested', description: 'Lojista contestou a devolução desta corrida.' });
-                setMsg('Contestação enviada ao suporte GO. Veja em Ocorrências.');
+                setMsg('Contestação enviada ao suporte GOLEVA. Veja em Ocorrências.');
               } catch (e) { setMsg(errorMessage(e)); }
               setBusy(false);
             }}>Contestar devolução</Button>

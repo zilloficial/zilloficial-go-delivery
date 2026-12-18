@@ -18,7 +18,7 @@ describe('ocorrências', () => {
 
   it('escalada: suporte resolve, lojista não escala de novo', () => {
     const esc = { ...base, target: 'support' as const, status: 'escalated' as const };
-    expect(occurrenceWhere(esc)).toBe('Com o suporte GO');
+    expect(occurrenceWhere(esc)).toBe('Com o suporte GOLEVA');
     expect(occurrenceActions(esc, 'admin').resolve).toBe(true);
     expect(occurrenceActions(esc, 'merchant').escalate).toBe(false);
   });

@@ -222,7 +222,7 @@ export function authRoutes(app: FastifyInstance): void {
     }
     if (row.blocked_at || row.banned_at ||
         (row.suspended_until && new Date(row.suspended_until).getTime() > Date.now())) {
-      throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GO Delivery.');
+      throw new ApiError(403, 'account_blocked', 'Conta bloqueada. Fale com o suporte da GOLEVA.');
     }
     // Conta de teste do dono nunca trava por confirmação de e-mail.
     if (!row.email_confirmed_at && !row.is_test_account) {

@@ -301,7 +301,7 @@ export default function CourierDelivery() {
           className="mb-5"
           name={(!toPickup && nextStop?.recipient_name) || d.recipient_name}
           phone={(!toPickup && nextStop?.recipient_phone) || d.recipient_phone}
-          whatsappText="Olá, sou o entregador do GO Delivery com a sua entrega."
+          whatsappText="Olá, sou o entregador da GOLEVA com a sua entrega."
         />
 
         {(d.status === 'courier_assigned' || d.status === 'returning') && (

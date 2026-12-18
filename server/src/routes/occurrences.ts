@@ -212,7 +212,7 @@ export function occurrenceRoutes(app: FastifyInstance): void {
         id, occ.delivery_id);
       if (occ.courier_id && occ.courier_id !== uid) {
         await notify(db, occ.courier_id, 'Ocorrência escalada',
-          'O lojista passou sua ocorrência para o suporte da GO Delivery.', id, occ.delivery_id);
+          'O lojista passou sua ocorrência para o suporte da GOLEVA.', id, occ.delivery_id);
       }
       return { occurrence: updated };
     });

@@ -544,7 +544,7 @@ export async function confirmSubscriptionPayment(
        values ($1, 'subscription_charge', $2, 'available', now(), now(), $3, $4, $5::jsonb)
        on conflict (idempotency_key) do nothing`,
       [courierId, amount, `subscription-pay:${paymentId}`,
-       `Mensalidade GO Delivery (${(captureMethodToMethod(info.captureMethod) ?? pay.method) === 'pix' ? 'Pix' : 'cartão'})`,
+       `Mensalidade GOLEVA (${(captureMethodToMethod(info.captureMethod) ?? pay.method) === 'pix' ? 'Pix' : 'cartão'})`,
        JSON.stringify({ subscription_payment_id: paymentId, period_end: periodEnd.toISOString() })]);
   }
   const renewed = !!sub && (!!toDate(sub.paid_until) || sub.trial_used === true);
@@ -761,7 +761,7 @@ export async function renewSubscriptionFromBalance(
        values ($1, 'subscription_charge', $2, 'available', now(), now(), $3, $4, $5::jsonb)
        on conflict (idempotency_key) do nothing`,
       [courierId, -amount, `subscription-pay:${pay!.id}`,
-       'Mensalidade GO Delivery debitada do saldo — 100% do frete é seu',
+       'Mensalidade GOLEVA debitada do saldo — 100% do frete é seu',
        JSON.stringify({ subscription_payment_id: pay!.id })]);
   }
   await confirmSubscriptionPayment(db, pay!.id);
@@ -925,7 +925,7 @@ export async function createGatewayCharge(
   const link = await createInfinitePayLink({
     orderNsu: prepared.payment_id,
     amountCents: prepared.amount_cents,
-    description: 'GO Delivery - assinatura',
+    description: 'GOLEVA - assinatura',
     redirectUrl: `${config.publicAppUrl}/entregador/assinatura`,
     webhookUrl: infinitepayWebhookUrl(opts.publicBaseUrl),
     customer: subscriptionCheckoutCustomer(prepared),

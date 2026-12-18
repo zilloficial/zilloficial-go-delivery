@@ -28,7 +28,7 @@ export function Stars({ value, onChange, size = 'h-9 w-9' }: {
 
 interface SavedRating { stars: number; comment: string | null; updated_at: string }
 
-/** Avaliar o app/empresa: uma avaliação editável, vai só para a equipe GO. */
+/** Avaliar o app/empresa: uma avaliação editável, vai só para a equipe GOLEVA. */
 export function AppRatingCard() {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState('');
@@ -49,7 +49,7 @@ export function AppRatingCard() {
     try {
       await apiPut('/app-rating', { stars, comment: comment.trim() || undefined });
       setSaved(true);
-      setMsg({ tone: 'green', text: 'Obrigado! Sua avaliação chegou para a equipe GO.' });
+      setMsg({ tone: 'green', text: 'Obrigado! Sua avaliação chegou para a equipe GOLEVA.' });
     } catch (e) { setMsg({ tone: 'red', text: errorMessage(e) }); }
     setBusy(false);
   };
@@ -57,9 +57,9 @@ export function AppRatingCard() {
   return (
     <div id="avaliar-app"><Card className="space-y-3">
       <div>
-        <h2 className="font-display text-lg font-extrabold">Avaliar o GO Delivery</h2>
+        <h2 className="font-display text-lg font-extrabold">Avaliar a GOLEVA</h2>
         <p className="text-sm text-brand-muted">
-          Como está sua experiência com o aplicativo e a empresa? Vai direto para a equipe GO,
+          Como está sua experiência com o aplicativo e a empresa? Vai direto para a equipe GOLEVA,
           ninguém mais vê. Você pode mudar quando quiser.
         </p>
       </div>
@@ -78,7 +78,7 @@ export function AppRatingCard() {
 
 /**
  * Avaliação mútua pós-entrega: lojista avalia motoboy, motoboy avalia lojista.
- * Só a equipe GO vê quem avaliou e o comentário; o avaliado vê só a média dele.
+ * Só a equipe GOLEVA vê quem avaliou e o comentário; o avaliado vê só a média dele.
  * Definitiva (pedido do dono 2026-12-17): enviou, o formulário some e não
  * dá para apagar nem mudar — reabrir a entrega não traz a avaliação de volta.
  */
@@ -131,7 +131,7 @@ export function DeliveryRatingCard({ deliveryId, targetLabel, dark }: {
           Avaliar {targetLabel}
         </h2>
         <p className={cn('text-sm', dark ? 'text-white/60' : 'text-brand-muted')}>
-          Só a equipe GO vê sua avaliação e comentário. Depois de enviar, não dá para apagar ou mudar.
+          Só a equipe GOLEVA vê sua avaliação e comentário. Depois de enviar, não dá para apagar ou mudar.
         </p>
       </div>
       <Stars value={stars} onChange={setStars} />

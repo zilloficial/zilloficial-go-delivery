@@ -68,20 +68,20 @@ export function courierGpsGate(s: CourierGpsState): GpsGate {
 /** Passo a passo honesto quando o navegador já negou (o app não contorna). */
 export const PUSH_DENIED_STEPS = [
   'Toque no cadeado/ícone ao lado do endereço do site, no navegador.',
-  'Em "Notificações", escolha Permitir para o GO Delivery.',
+  'Em "Notificações", escolha Permitir para a GOLEVA.',
   'Volte aqui e toque em "Já liberei — tentar de novo".',
-  'No celular: Configurações › Notificações › GO Delivery › permitir.',
+  'No celular: Configurações › Notificações › GOLEVA › permitir.',
 ];
 
 export const PUSH_UNSUPPORTED_STEPS = [
-  'Neste navegador as notificações do GO ainda não funcionam.',
-  'No iPhone: abra o GO no Safari, toque em Compartilhar › "Adicionar à Tela de Início" e abra pelo ícone novo.',
-  'No computador: abra o GO no Chrome ou Edge atualizado e ative por aqui.',
+  'Neste navegador as notificações da GOLEVA ainda não funcionam.',
+  'No iPhone: abra a GOLEVA no Safari, toque em Compartilhar › "Adicionar à Tela de Início" e abra pelo ícone novo.',
+  'No computador: abra a GOLEVA no Chrome ou Edge atualizado e ative por aqui.',
 ];
 
 export const GPS_DENIED_STEPS = [
   'Toque no cadeado/ícone ao lado do endereço do site, no navegador.',
-  'Em "Localização", escolha Permitir para o GO Delivery.',
+  'Em "Localização", escolha Permitir para a GOLEVA.',
   'Confira se o GPS do celular está ligado (Configurações › Localização).',
   'Volte aqui e toque em "Já liberei — ativar GPS".',
 ];

@@ -46,7 +46,7 @@ test('layout base GO nos dois templates (mascote, botão, rodapé de contato)', 
   const confirm = confirmEmailMail('a@b.com', 'https://www.goleva.com.br/confirmar-email?token=xyz');
   for (const mail of [reset, confirm]) {
     assert.match(mail.html, /https:\/\/www\.goleva\.com\.br\/mascote\/go_0(3_acenando|7_atendimento)\.webp/);
-    assert.match(mail.html, /alt="Mascote da GO Delivery/);
+    assert.match(mail.html, /alt="Mascote da GOLEVA/);
     assert.match(mail.html, /mailto:contato@goleva\.com\.br/);
     assert.match(mail.html, /www\.goleva\.com\.br/);
     assert.match(mail.html, /width="600"/);

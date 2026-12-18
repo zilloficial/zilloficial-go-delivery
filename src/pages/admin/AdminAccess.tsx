@@ -44,7 +44,7 @@ export function AdminFirstAccess() {
   };
 
   return (
-    <AuthLayout title={reset ? 'Redefinir senha do superadmin' : 'Primeiro acesso'} subtitle={reset ? 'Use o código de ativação do servidor para criar uma nova senha.' : 'Ative o painel da GO Delivery e crie sua senha de superadmin.'} back="/entrar">
+    <AuthLayout title={reset ? 'Redefinir senha do superadmin' : 'Primeiro acesso'} subtitle={reset ? 'Use o código de ativação do servidor para criar uma nova senha.' : 'Ative o painel da GOLEVA e crie sua senha de superadmin.'} back="/entrar">
       {setup === null ? <Spinner className="mx-auto" /> : !setup.configured ? (
         <div className="space-y-4">
           <Alert tone="gray">O acesso do superadmin ainda não foi configurado no servidor (SUPERADMIN_EMAIL e SUPERADMIN_SETUP_CODE).</Alert>

@@ -60,8 +60,8 @@ export function verifyTotp(secretB32: string, code: string, nowMs = Date.now()):
 }
 
 export function otpauthUrl(secretB32: string, email: string): string {
-  const label = encodeURIComponent(`GO Delivery:${email}`);
-  return `otpauth://totp/${label}?secret=${secretB32}&issuer=${encodeURIComponent('GO Delivery')}`
+  const label = encodeURIComponent(`GOLEVA:${email}`);
+  return `otpauth://totp/${label}?secret=${secretB32}&issuer=${encodeURIComponent('GOLEVA')}`
     + '&algorithm=SHA1&digits=6&period=30';
 }
 

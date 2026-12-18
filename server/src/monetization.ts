@@ -3,7 +3,7 @@ import { one, query, type Db } from './db';
 import { ApiError } from './errors';
 
 /**
- * Monetização GO Delivery — núcleo de configuração.
+ * Monetização GOLEVA — núcleo de configuração.
  *
  * Dois receitas do novo modelo: mensalidade do entregador e taxa de
  * serviço na recarga do lojista. O modelo novo nasce PRONTO PARA ATIVAÇÃO:
@@ -71,7 +71,7 @@ export const MODEL_LABELS: Record<number, string> = {
   1: 'Comissão por corrida',
   2: 'Assinatura do entregador',
   3: 'Híbrido (assinatura + comissão + taxa de recarga)',
-  4: 'GO (mensalidade + taxa de recarga, zero comissão)',
+  4: 'GOLEVA (mensalidade + taxa de recarga, zero comissão)',
 };
 
 /** Preset de toggles de cada modelo (toggles explícitos do admin vencem). */
@@ -105,7 +105,7 @@ const CONFIG_COLS = `model, plan_name, subscriptions_enabled, commission_enabled
 function mapConfig(row: Record<string, unknown>): MonetizationConfig {
   return {
     model: Number(row.model) as MonetizationModel,
-    plan_name: String(row.plan_name ?? 'GO Entregador'),
+    plan_name: String(row.plan_name ?? 'GOLEVA Entregador'),
     subscriptions_enabled: row.subscriptions_enabled === true,
     commission_enabled: row.commission_enabled === true,
     recharge_fee_enabled: row.recharge_fee_enabled === true,
@@ -255,7 +255,7 @@ export async function saveMonetizationConfig(
   const next: MonetizationConfig = { ...before, ...preset, ...patch, version: before.version + 1 };
 
   if (![1, 2, 3, 4].includes(next.model)) {
-    throw new ApiError(400, 'invalid_model', 'Modelo inválido: use 1 (comissão), 2 (assinatura), 3 (híbrido) ou 4 (GO).');
+    throw new ApiError(400, 'invalid_model', 'Modelo inválido: use 1 (comissão), 2 (assinatura), 3 (híbrido) ou 4 (GOLEVA).');
   }
   if (!Number.isInteger(next.trial_days) || next.trial_days < 1 || next.trial_days > 3650) {
     throw new ApiError(400, 'invalid_trial_days', 'Período gratuito: informe de 1 a 3650 dias.');

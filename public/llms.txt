@@ -1,6 +1,6 @@
-# GO Delivery
+# GOLEVA
 
-> GO Delivery conecta lojistas a motoboys disponíveis na região para entregas sob demanda. Você vende. A gente entrega.
+> GOLEVA conecta lojistas a motoboys disponíveis na região para entregas sob demanda. Você vende. A gente entrega.
 
 ## O que é
 

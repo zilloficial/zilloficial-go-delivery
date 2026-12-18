@@ -73,7 +73,7 @@ export function SupportBubbles({ messages, mineKind, className }: {
                   : 'rounded-bl-md bg-white text-brand-black')}>
                 {m.sender_kind !== mineKind && m.sender_name && (
                   <p className="mb-0.5 text-xs font-bold text-brand-orange">
-                    {m.sender_kind === 'support' ? `${m.sender_name} · suporte GO` : m.sender_name}
+                    {m.sender_kind === 'support' ? `${m.sender_name} · suporte GOLEVA` : m.sender_name}
                   </p>
                 )}
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
@@ -156,7 +156,7 @@ export function SupportComposer({ onSend, disabled, placeholder }: {
   );
 }
 
-/** Chat ao vivo com o suporte GO (lojista e motoboy, mesma tela). */
+/** Chat ao vivo com o suporte GOLEVA (lojista e motoboy, mesma tela). */
 export default function SupportChat() {
   const { profile } = useAuth();
   const isCourier = profile?.role === 'courier';
@@ -204,7 +204,7 @@ export default function SupportChat() {
             <Headset className="h-6 w-6" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-lg font-extrabold leading-tight">Suporte GO</h1>
+            <h1 className="font-display text-lg font-extrabold leading-tight">Suporte GOLEVA</h1>
             <p className="truncate text-sm text-white/60">
               {conversation
                 ? `${SUPPORT_STATUS_LABEL[conversation.status]}${conversation.assigned_name ? ` · ${conversation.assigned_name}` : ''}`

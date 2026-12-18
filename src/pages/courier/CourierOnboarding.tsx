@@ -213,7 +213,7 @@ export default function CourierOnboarding() {
               <>
                 <Field label="Chave Pix (seu CPF)"><Input value={maskCPF(pix.key)} readOnly /></Field>
                 <Field label="Titular"><Input value={pix.holder} readOnly /></Field>
-                <p className="text-xs text-brand-muted">A chave Pix é obrigatoriamente o seu CPF, no mesmo nome do cadastro. Depois de aprovado, ela só muda mediante solicitação à equipe GO.</p>
+                <p className="text-xs text-brand-muted">A chave Pix é obrigatoriamente o seu CPF, no mesmo nome do cadastro. Depois de aprovado, ela só muda mediante solicitação à equipe GOLEVA.</p>
               </>
             )}
           </motion.div>

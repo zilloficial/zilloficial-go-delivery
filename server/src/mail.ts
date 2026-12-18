@@ -35,7 +35,7 @@ export function smtpSettings(): SmtpSettings | null {
     user,
     pass,
     from,
-    fromName: env('MAIL_FROM_NAME') ?? 'GO Delivery',
+    fromName: env('MAIL_FROM_NAME') ?? 'GOLEVA',
     implicitTls: env('SMTP_SECURE') ? env('SMTP_SECURE') === 'true' : port === 465,
   };
 }
@@ -202,7 +202,7 @@ function layout(o: TemplateOptions): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>${esc(o.title)} — GO Delivery</title>
+<title>${esc(o.title)} — GOLEVA</title>
 <style>
   @media only screen and (max-width:620px){
     .go-container{width:100%!important;border-radius:0!important}
@@ -223,7 +223,7 @@ function layout(o: TemplateOptions): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
     <tr>
       <td class="go-pad" valign="middle" style="padding:26px 8px 22px 36px">
-        <p class="go-wordmark" style="margin:0;font-size:32px;line-height:1;font-weight:800;letter-spacing:-.5px;color:#FFFFFF">GO <span style="color:#FF6A00">Delivery</span></p>
+        <p class="go-wordmark" style="margin:0;font-size:32px;line-height:1;font-weight:800;letter-spacing:-.5px;color:#FFFFFF">GO<span style="color:#FF6A00">LEVA</span></p>
         <p style="margin:8px 0 0;font-size:14px;line-height:1.45;color:#D8D8D8">Entregas rápidas para a sua loja,<br>direto pelo aplicativo.</p>
       </td>
       <td valign="bottom" align="right" style="padding:14px 30px 0 0;font-size:0;line-height:0">
@@ -253,7 +253,7 @@ function layout(o: TemplateOptions): string {
     </p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 0">
       <tr><td style="background:#F6F6F6;border-radius:14px;padding:14px 16px;font-size:13px;line-height:1.6;color:#555555">
-        Se você não pediu este e-mail, pode ignorá-lo com segurança. A GO Delivery <strong>nunca pede sua senha por e-mail</strong>.
+        Se você não pediu este e-mail, pode ignorá-lo com segurança. A GOLEVA <strong>nunca pede sua senha por e-mail</strong>.
       </td></tr>
     </table>
   </td></tr>
@@ -262,8 +262,8 @@ function layout(o: TemplateOptions): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       <tr><td style="border-top:1px solid #EEEEEE;padding-top:18px;font-size:13px;line-height:1.7;color:#777777">
         Precisa de ajuda? Fale com a gente: <a href="mailto:${CONTACT_EMAIL}" style="color:#C24E00;font-weight:700;text-decoration:none">${CONTACT_EMAIL}</a><br>
-        <a href="${SITE_URL}" target="_blank" style="color:#111111;font-weight:700;text-decoration:none">www.goleva.com.br</a> · GO Delivery — Sorriso/MT<br>
-        <span style="color:#AAAAAA">© ${year} GO Delivery. Você recebeu este e-mail porque tem uma conta ou pediu uma ação no aplicativo.</span>
+        <a href="${SITE_URL}" target="_blank" style="color:#111111;font-weight:700;text-decoration:none">www.goleva.com.br</a> · GOLEVA — Sorriso/MT<br>
+        <span style="color:#AAAAAA">© ${year} GOLEVA. Você recebeu este e-mail porque tem uma conta ou pediu uma ação no aplicativo.</span>
       </td></tr>
     </table>
   </td></tr>
@@ -274,22 +274,22 @@ function layout(o: TemplateOptions): string {
 </html>`;
 }
 
-const textFooter = `\n\nPrecisa de ajuda? ${CONTACT_EMAIL}\n${SITE_URL} — GO Delivery, Sorriso/MT`;
+const textFooter = `\n\nPrecisa de ajuda? ${CONTACT_EMAIL}\n${SITE_URL} — GOLEVA, Sorriso/MT`;
 
 export function passwordResetMail(to: string, url: string): MailMessage {
   return {
     to,
-    subject: 'Redefinir sua senha — GO Delivery',
-    text: `Você pediu para redefinir sua senha da GO Delivery.\n\nAbra este link (vale por 1 hora e só pode ser usado uma vez):\n${url}\n\nSe não foi você, ignore este e-mail. A GO Delivery nunca pede sua senha por e-mail.${textFooter}`,
+    subject: 'Redefinir sua senha — GOLEVA',
+    text: `Você pediu para redefinir sua senha da GOLEVA.\n\nAbra este link (vale por 1 hora e só pode ser usado uma vez):\n${url}\n\nSe não foi você, ignore este e-mail. A GOLEVA nunca pede sua senha por e-mail.${textFooter}`,
     html: layout({
-      preheader: 'Link para criar uma nova senha da sua conta GO Delivery.',
+      preheader: 'Link para criar uma nova senha da sua conta GOLEVA.',
       title: 'Redefinir sua senha',
       introHtml: 'Você pediu para redefinir a senha da sua conta. Toque no botão abaixo para criar uma nova senha.',
       validity: 'Este link vale por 1 hora e só pode ser usado uma vez.',
       buttonLabel: 'Criar nova senha',
       url,
       mascot: 'go_07_atendimento.webp',
-      mascotAlt: 'Mascote da GO Delivery com fone de atendimento, de pé sobre o chão laranja',
+      mascotAlt: 'Mascote da GOLEVA com fone de atendimento, de pé sobre o chão laranja',
     }),
   };
 }
@@ -297,17 +297,17 @@ export function passwordResetMail(to: string, url: string): MailMessage {
 export function confirmEmailMail(to: string, url: string): MailMessage {
   return {
     to,
-    subject: 'Confirme seu e-mail — GO Delivery',
-    text: `Confirme seu e-mail para ativar sua conta GO Delivery.\n\nAbra este link (vale por 24 horas e só pode ser usado uma vez):\n${url}\n\nSe não foi você, ignore este e-mail. A GO Delivery nunca pede sua senha por e-mail.${textFooter}`,
+    subject: 'Confirme seu e-mail — GOLEVA',
+    text: `Confirme seu e-mail para ativar sua conta GOLEVA.\n\nAbra este link (vale por 24 horas e só pode ser usado uma vez):\n${url}\n\nSe não foi você, ignore este e-mail. A GOLEVA nunca pede sua senha por e-mail.${textFooter}`,
     html: layout({
-      preheader: 'Confirme seu e-mail para ativar sua conta GO Delivery.',
+      preheader: 'Confirme seu e-mail para ativar sua conta GOLEVA.',
       title: 'Confirme seu e-mail',
-      introHtml: 'Falta só um passo para ativar sua conta na GO Delivery. Toque no botão abaixo para confirmar este endereço de e-mail.',
+      introHtml: 'Falta só um passo para ativar sua conta na GOLEVA. Toque no botão abaixo para confirmar este endereço de e-mail.',
       validity: 'Este link vale por 24 horas e só pode ser usado uma vez.',
       buttonLabel: 'Confirmar e-mail',
       url,
       mascot: 'go_03_acenando.webp',
-      mascotAlt: 'Mascote da GO Delivery acenando, de pé sobre o chão laranja',
+      mascotAlt: 'Mascote da GOLEVA acenando, de pé sobre o chão laranja',
     }),
   };
 }

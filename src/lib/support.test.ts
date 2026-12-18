@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SUPPORT_STATUS_LABEL, supportWho } from './support';
 import { notificationLink } from './notificationLink';
 
-describe('suporte GO', () => {
+describe('suporte GOLEVA', () => {
   it('identifica quem está falando (loja ou motoboy)', () => {
     expect(supportWho({ user_role: 'merchant', user_name: 'Ana', store_name: 'Holy Burguer' }))
       .toBe('Holy Burguer · lojista (Ana)');
