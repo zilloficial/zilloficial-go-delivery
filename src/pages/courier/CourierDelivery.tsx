@@ -20,6 +20,7 @@ import { cn } from '@/lib/cn';
 import { whatsappLink, type LatLng } from '@/lib/geo';
 import { uploadFile } from '@/lib/storage';
 import { CustomerContact } from '@/components/CustomerContact';
+import { queuePins, remainingStopPins } from '@/lib/queuePins';
 
 interface Stop {
   seq: number; recipient_name: string; recipient_phone: string | null; address: string; number: string | null;
@@ -161,16 +162,47 @@ export default function CourierDelivery() {
   const toPickup = ['courier_assigned', 'arrived_pickup', 'returning'].includes(d.status);
   const stopTarget = !toPickup && nextStop ? { lat: nextStop.lat, lng: nextStop.lng } : null;
   const target = toPickup ? pts.pickup : (stopTarget ?? pts.dropoff);
-  const markers: MapMarker[] = [{ id: 's', kind: 'store', position: pts.pickup },
-    ...(stops.length ? stops.map((x) => ({ id: `stop${x.seq}`, kind: 'dest' as const, position: { lat: x.lat, lng: x.lng } }))
-      : [{ id: 'd', kind: 'dest' as const, position: pts.dropoff }])];
+  // Pinos de tudo que ainda falta: a fila inteira numerada (1ª, 2ª, 3ª),
+  // a da vez em destaque. Concluiu uma, o pino dela some e os demais
+  // ficam — vale para as entregas da fila e para as paradas desta entrega.
+  const queue = queuePins(
+    activeDeliveries.some((x) => x.id === d.id)
+      ? activeDeliveries.map((x) => x.id === d.id
+        ? { ...x, status: d.status, pickup_lat: pts.pickup.lat, pickup_lng: pts.pickup.lng, dropoff_lat: pts.dropoff.lat, dropoff_lng: pts.dropoff.lng }
+        : x)
+      : [{ id: d.id, status: d.status, pickup_name: d.pickup_name, recipient_name: d.recipient_name,
+          pickup_lat: pts.pickup.lat, pickup_lng: pts.pickup.lng, dropoff_lat: pts.dropoff.lat, dropoff_lng: pts.dropoff.lng },
+        ...activeDeliveries],
+    d.id,
+  );
+  const stopPins = remainingStopPins(stops);
+  const markers: MapMarker[] = [
+    // Loja de contexto quando a da vez já foi coletada (o pino numerado
+    // dela aponta o cliente); antes da coleta o pino numerado é a loja.
+    ...(!toPickup || stops.length ? [{ id: 's', kind: 'store' as const, position: pts.pickup, title: d.pickup_name }] : []),
+    ...(stops.length
+      ? [
+          ...stopPins.map((p): MapMarker => ({
+            id: p.id, kind: 'dest', position: p.position, label: p.label, title: p.title,
+            emphasis: p.current ? 'current' : 'queued',
+          })),
+          // As outras entregas da fila continuam no mapa, menores.
+          ...queue.filter((p) => p.deliveryId !== d.id).map((p): MapMarker => ({
+            id: p.id, kind: p.kind, position: p.position, label: p.label, title: p.title, emphasis: 'queued',
+          })),
+        ]
+      : queue.map((p): MapMarker => ({
+          id: p.id, kind: p.kind, position: p.position, label: p.label, title: p.title,
+          emphasis: p.current ? 'current' : 'queued',
+        }))),
+  ];
   if (tracking.position) markers.push({ id: 'me', kind: 'me-busy', position: tracking.position, heading: tracking.heading });
   const stepIdx = { courier_assigned: 1, arrived_pickup: 2, picked_up: 3, arrived_dropoff: 4, returning: 3 }[d.status] ?? 1;
 
   return (
     <div className="min-h-dvh bg-white">
       <div className="relative [--go-map-attrib-bottom:2rem]">
-        <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, ...(stops.length ? stops.map((x) => ({ lat: x.lat, lng: x.lng })) : [pts.dropoff])]}
+        <MapView center={target} markers={markers} polyline={d.route_polyline} routePoints={[pts.pickup, ...(stops.length ? stopPins.map((p) => p.position) : [pts.dropoff])]}
           follow={following && active && tracking.position ? { position: tracking.position, include: [target] } : null}
           onUserPan={() => setFollowing(false)}
           className="h-[48dvh] md:h-[56dvh]" padding={60} />

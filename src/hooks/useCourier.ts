@@ -11,9 +11,12 @@ export interface Wallet { available_cents: number; pending_cents: number }
 export interface TodayStats { earnings_cents: number; deliveries: number; online_seconds: number; distance_m: number }
 
 export interface ActiveDelivery {
-  id: string; code?: string; status?: string; pickup_name?: string;
+  id: string; code?: string; status?: string; pickup_name?: string; recipient_name?: string;
   dropoff_district?: string; courier_payout_cents?: number; created_at?: string;
   queue_position?: number | null; leg_started_at?: string | null; picked_up_at?: string | null;
+  /** Coordenadas para os pinos da fila no mapa (coleta antes, cliente depois). */
+  pickup_lat?: number | string | null; pickup_lng?: number | string | null;
+  dropoff_lat?: number | string | null; dropoff_lng?: number | string | null;
 }
 
 interface CourierMe {

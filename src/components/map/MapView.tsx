@@ -32,7 +32,7 @@ export interface MapZone {
   /** Multiplicador do frete em bps (10000 = 1×); vira o rótulo "1,20x Coletas". */
   multiplier_bps?: number | null;
 }
-export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string; title?: string; /** Rumo do GPS em graus (0 = norte), quando conhecido. */ heading?: number | null }
+export interface MapMarker { id: string; position: LatLng; kind: MarkerKind; draggable?: boolean; onDragEnd?: (p: LatLng) => void; label?: string; title?: string; /** Rumo do GPS em graus (0 = norte), quando conhecido. */ heading?: number | null; /** Fila de entregas: 'current' = entrega da vez em destaque; 'queued' = as que ainda faltam, menores. */ emphasis?: 'current' | 'queued' }
 export interface RouteInfo { distance_m: number; duration_s: number; source: 'osrm' | 'estimate' }
 
 const MAP_STYLE = resolveMapStyle(import.meta.env.VITE_MAP_STYLE_URL as string | undefined);
@@ -45,9 +45,20 @@ export function MapsProvider({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function Pin({ kind, label, heading }: { kind: MarkerKind; label?: string; heading?: number | null }) {
+function Pin({ kind, label, heading, emphasis }: { kind: MarkerKind; label?: string; heading?: number | null; emphasis?: 'current' | 'queued' }) {
   if (label) return (
-    <div className="grid h-11 w-11 cursor-grab place-items-center rounded-full border-4 border-white bg-brand-black font-display text-sm font-extrabold text-white shadow-lg active:cursor-grabbing">{label}</div>
+    // Pino numerado da fila: a entrega da vez vai grande e laranja com
+    // anel pulsante; as que ainda faltam vão menores e discretas, para o
+    // entregador enxergar o que resta sem confundir com a da vez.
+    <div className={cn('relative grid cursor-grab place-items-center rounded-full border-4 border-white font-display font-extrabold text-white shadow-lg active:cursor-grabbing',
+      emphasis === 'current'
+        ? 'h-12 w-12 bg-go-gradient text-base ring-4 ring-brand-orange/40'
+        : emphasis === 'queued'
+          ? 'h-9 w-9 bg-brand-black/70 text-xs'
+          : 'h-11 w-11 bg-brand-black text-sm')}>
+      {emphasis === 'current' && <span className="absolute inset-0 animate-ping rounded-full bg-brand-orange/30" />}
+      <span className="relative">{label}</span>
+    </div>
   );
   if (kind.startsWith('courier') || kind.startsWith('me-')) {
     // Mesma arte de moto aprovada por status; a do próprio motoboy (me-*)
@@ -370,7 +381,7 @@ export function MapView({
   }, []);
 
   // marcadores
-  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.title ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}:${m.heading == null ? '' : Math.round(m.heading / 10)}`).join('|');
+  const markersKey = markers.map((m) => `${m.id}:${m.kind}:${m.label ?? ''}:${m.emphasis ?? ''}:${m.title ?? ''}:${m.position.lat.toFixed(5)},${m.position.lng.toFixed(5)}:${m.draggable ? 1 : 0}:${m.heading == null ? '' : Math.round(m.heading / 10)}`).join('|');
   useEffect(() => {
     if (!map) return;
     const current = markersRef.current;
@@ -396,7 +407,7 @@ export function MapView({
         } else {
           existing.marker.setLngLat([mk.position.lng, mk.position.lat]);
         }
-        existing.root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} />);
+        existing.root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} emphasis={mk.emphasis} />);
         const el = existing.marker.getElement();
         if (mk.title) {
           el.title = mk.title;
@@ -411,7 +422,7 @@ export function MapView({
         const el = document.createElement('div');
         if (mk.title) el.title = mk.title;
         const root = createRoot(el);
-        root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} />);
+        root.render(<Pin kind={mk.kind} label={mk.label} heading={mk.heading} emphasis={mk.emphasis} />);
         const marker = new maplibregl.Marker({
           element: el, draggable: !!mk.draggable,
           // ponta inferior do marcador do mascote aponta a posição exata

@@ -16,6 +16,7 @@ import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 import AddToRouteSheet from './AddToRouteSheet';
 import { CustomerContact } from '@/components/CustomerContact';
 import { BatchSummary, type BatchInfo } from '@/components/BatchSummary';
+import { remainingStopPins } from '@/lib/queuePins';
 
 interface Delivery {
   id: string; code: string; status: string; courier_id: string | null; created_at: string; pickup_name: string; pickup_address: string;
@@ -80,7 +81,7 @@ export default function DeliveryTracking() {
 
   const [proofPath, setProofPath] = useState<string | null>(null);
   const [batch, setBatch] = useState<BatchInfo | null>(null);
-  const [stops, setStops] = useState<{ seq: number; recipient_name: string; address: string; number: string | null; district: string | null; status: string }[]>([]);
+  const [stops, setStops] = useState<{ seq: number; recipient_name: string; address: string; number: string | null; district: string | null; status: string; lat: number; lng: number }[]>([]);
   const load = useCallback(async () => {
     try {
       const data = await apiGet<{
@@ -133,7 +134,10 @@ export default function DeliveryTracking() {
   const avatarUrl = useSignedUrl('avatars', courier?.avatar_path);
 
   const active = d && ['courier_assigned', 'arrived_pickup', 'picked_up', 'arrived_dropoff', 'returning'].includes(d.status);
-  const target = d && (['picked_up', 'arrived_dropoff'].includes(d.status) ? points?.dropoff : points?.pickup);
+  const stopPins = remainingStopPins(stops);
+  const target = d && (['picked_up', 'arrived_dropoff'].includes(d.status)
+    ? (stopPins[0]?.position ?? points?.dropoff)
+    : points?.pickup);
   const eta = useMemo(() => {
     if (!courierPos || !target) return null;
     // previsão aproximada: distância restante a ~25 km/h em área urbana
@@ -143,7 +147,20 @@ export default function DeliveryTracking() {
   if (notFound) return <ErrorScreen title="Entrega não encontrada" text="Ela pode ter sido removida ou não pertence à sua conta." />;
   if (!d || !points) return <FullScreenLoader />;
 
-  const markers: MapMarker[] = [{ id: 'store', kind: 'store', position: points.pickup }, { id: 'dest', kind: 'dest', position: points.dropoff }];
+  // Pinos do que ainda falta: parada entregue some do mapa, as demais
+  // ficam numeradas com a da vez em destaque. Entrega concluída/cancelada
+  // não deixa pino de destino fantasma.
+  const terminal = ['delivered', 'returned', 'cancelled'].includes(d.status);
+  const markers: MapMarker[] = [
+    { id: 'store', kind: 'store', position: points.pickup },
+    ...(terminal ? []
+      : stops.length
+        ? stopPins.map((p): MapMarker => ({
+            id: p.id, kind: 'dest', position: p.position, label: p.label, title: p.title,
+            emphasis: p.current ? 'current' : 'queued',
+          }))
+        : [{ id: 'dest', kind: 'dest' as const, position: points.dropoff }]),
+  ];
   if (active && courierPos) markers.push({ id: 'courier', kind: 'courier-busy', position: courierPos, title: courier?.full_name ? `${courier.full_name} · Ocupado (sua entrega)` : 'Seu entregador · Ocupado' });
   const reached = new Set(history.map((h) => h.event));
 
@@ -172,7 +189,7 @@ export default function DeliveryTracking() {
         <MapView center={points.pickup} markers={markers} polyline={active && courierPos ? undefined : d.route_polyline}
           routePoints={active && courierPos && target
             ? [{ lat: Math.round(courierPos.lat * 1000) / 1000, lng: Math.round(courierPos.lng * 1000) / 1000 }, target]
-            : [points.pickup, points.dropoff]}
+            : [points.pickup, ...(stops.length ? stopPins.map((p) => p.position) : [points.dropoff])]}
           follow={following && active && courierPos && target ? { position: courierPos, include: [target] } : null}
           onUserPan={() => setFollowing(false)}
           className="h-[52dvh] md:h-[58dvh] lg:h-[62dvh]" padding={70} />

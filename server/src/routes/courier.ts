@@ -41,7 +41,9 @@ export function courierRoutes(app: FastifyInstance): void {
       // Mais de uma entrega ativa (limite do Admin > Dinâmica, padrão 3):
       // lista completa + limite para a tela saber se pode aceitar outra.
       const activeDeliveries = await query(db,
-        `select id, code, status, pickup_name, dropoff_district, courier_payout_cents, created_at, queue_position, leg_started_at, picked_up_at
+        `select id, code, status, pickup_name, recipient_name, dropoff_district, courier_payout_cents, created_at,
+                queue_position, leg_started_at, picked_up_at,
+                pickup_lat, pickup_lng, dropoff_lat, dropoff_lng
            from public.deliveries where courier_id = $1 and public.is_active_status(status)
           order by queue_position asc nulls last, created_at asc`, [uid]);
       const maxRow = await one<{ max: number }>(db, 'select public.max_active_deliveries() as max');
