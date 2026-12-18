@@ -610,7 +610,7 @@ export default function Landing() {
           </nav>
         </div>
         <div className="border-t border-black/5">
-          <p className="mx-auto max-w-6xl xl:max-w-7xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GO Delivery. Todos os direitos reservados. · Desenvolvido por <a href="https://www.instagram.com/agenciarocketsorriso/" target="_blank" rel="noopener noreferrer" className="font-semibold hover:text-brand-black">Rocket</a></p>
+          <p className="mx-auto max-w-6xl xl:max-w-7xl px-5 py-5 text-center text-sm text-brand-muted md:text-left">© {new Date().getFullYear()} GO Delivery. Todos os direitos reservados.</p>
         </div>
       </footer>
     </div>
