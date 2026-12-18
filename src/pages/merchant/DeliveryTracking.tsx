@@ -10,10 +10,11 @@ import { apiGet, apiPost, subscribeEvents } from '@/lib/api';
 import { eventDeliveryId, eventLatLng, parsePoints } from '@/lib/delivery';
 import { errorMessage } from '@/lib/errors';
 import { useSignedUrl } from '@/lib/storage';
-import { brl, CATEGORY_LABEL, dateTime, km, maskPhone, minutes, STATUS_LABEL, time } from '@/lib/format';
+import { brl, CATEGORY_LABEL, dateTime, km, minutes, STATUS_LABEL, time } from '@/lib/format';
 import { haversine, whatsappLink, type LatLng } from '@/lib/geo';
 import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 import AddToRouteSheet from './AddToRouteSheet';
+import { CustomerContact } from '@/components/CustomerContact';
 
 interface Delivery {
   id: string; code: string; status: string; courier_id: string | null; created_at: string; pickup_name: string; pickup_address: string;
@@ -250,6 +251,14 @@ export default function DeliveryTracking() {
             Ela tem os 30 minutos dela quando virar a da vez.
           </Alert></div>
         )}
+        {/* CLIENTE FINAL — telefone visível com WhatsApp, sem caçar nos detalhes */}
+        <CustomerContact
+          className="mt-4"
+          name={d.recipient_name}
+          phone={d.recipient_phone}
+          whatsappText={`Olá, ${d.recipient_name}! Aqui é da ${d.pickup_name}. Sua entrega está a caminho pelo GO Delivery.`}
+        />
+
         {d.status === 'returning' && (
           <Card className="mt-4">
             <p className="font-semibold">O entregador está devolvendo o pedido.</p>
@@ -302,8 +311,9 @@ export default function DeliveryTracking() {
           </Card>
         )}
         {/* RESUMO */}
-        <Card className="mt-4 space-y-2 text-sm md:grid md:grid-cols-2 md:gap-x-8 md:space-y-0 md:[&>*]:py-1.5">
-          <Row k="Destinatário" v={`${d.recipient_name} · ${maskPhone(d.recipient_phone)}`} />
+        {/* Detalhes empilhados: um embaixo do outro, leitura de cima para baixo */}
+        <Card className="mt-4 space-y-2.5 text-sm">
+          <Row k="Destinatário" v={d.recipient_name} />
           <Row k="Entrega" v={`${d.dropoff_address}, ${d.dropoff_number} - ${d.dropoff_district}`} />
           <Row k="Encomenda" v={CATEGORY_LABEL[d.package_category]} />
           {d.merchant_order_number && <Row k="Pedido" v={d.merchant_order_number} />}

@@ -18,6 +18,7 @@ import { DeliveryRatingCard } from '@/pages/shared/Ratings';
 import { cn } from '@/lib/cn';
 import { whatsappLink, type LatLng } from '@/lib/geo';
 import { uploadFile } from '@/lib/storage';
+import { CustomerContact } from '@/components/CustomerContact';
 
 interface Stop {
   seq: number; recipient_name: string; recipient_phone: string | null; address: string; number: string | null;
@@ -237,6 +238,15 @@ export default function CourierDelivery() {
           </div>
         </Card>
 
+        {/* Cliente final visível em toda etapa aceita (telefone só chega
+            aqui depois de aceitar; o servidor não expõe na oferta). */}
+        <CustomerContact
+          className="mb-5"
+          name={(!toPickup && nextStop?.recipient_name) || d.recipient_name}
+          phone={(!toPickup && nextStop?.recipient_phone) || d.recipient_phone}
+          whatsappText="Olá, sou o entregador do GO Delivery com a sua entrega."
+        />
+
         {(d.status === 'courier_assigned' || d.status === 'returning') && (
           <>
             <p className="text-sm font-semibold text-brand-orange">{d.status === 'returning' ? 'Devolver ao estabelecimento' : 'Etapa 1 · Vá até a coleta'}</p>
@@ -288,7 +298,6 @@ export default function CourierDelivery() {
                   {d.leg_started_at && <> Prazo desta entrega: até <strong>{new Date(new Date(d.leg_started_at).getTime() + 30 * 60000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</strong> (30 min).</>}
                   {' '}Desviar ou passar do prazo cancela a corrida e você não recebe por ela.</Alert></div>}
             <NavButtons onOpen={() => setNavOpen(true)} />
-            {(nextStop?.recipient_phone ?? d.recipient_phone) && <ContactButtons phone={(nextStop?.recipient_phone ?? d.recipient_phone)!} label="Ligar para destinatário" />}
             <Button size="lg" block className="mt-5" loading={busy} onClick={confirmDelivered}>
               {nextStop && stops.length > 1 ? `Entreguei a parada ${String(nextStop.seq).padStart(2, '0')}` : 'Entreguei'}
             </Button>
@@ -299,7 +308,6 @@ export default function CourierDelivery() {
           <>
             <p className="text-sm font-semibold text-brand-orange">Etapa 4 · Confirme a entrega</p>
             <h1 className="mt-1 text-2xl font-bold">{nextStop?.recipient_name ?? d.recipient_name}</h1>
-            {(nextStop?.recipient_phone ?? d.recipient_phone) && <ContactButtons phone={(nextStop?.recipient_phone ?? d.recipient_phone)!} label="Ligar para destinatário" />}
             <Button size="lg" block className="mt-5" loading={busy} onClick={confirmDelivered}>
               {nextStop && stops.length > 1 ? `Entreguei a parada ${String(nextStop.seq).padStart(2, '0')}` : 'Entreguei'}
             </Button>
