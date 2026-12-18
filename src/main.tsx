@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { installExternalLinkGuard } from './lib/externalLink';
+import { captureInstallPrompt } from './lib/install';
 
 const root = createRoot(document.getElementById('root')!);
 let denied = false;
@@ -80,7 +81,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
-window.addEventListener('beforeinstallprompt', event => event.preventDefault());
+captureInstallPrompt();
 
 // Chunk antigo após deploy (preload falhou): recarrega uma vez buscando a
 // versão nova, com trava anti-loop — nunca tela branca ao trocar de aba.

@@ -425,7 +425,7 @@ export default function CourierHome() {
 
       {/* cabeçalho flutuante */}
       <div className="absolute inset-x-0 top-[var(--go-top-banner,0px)] z-10 mx-auto flex w-full max-w-xl items-start gap-3 px-4 pb-4 md:max-w-3xl md:px-6 md:pb-6 lg:max-w-5xl safe-top [--safe-top-pad:1rem] md:[--safe-top-pad:1.5rem]">
-        <div className="glass flex flex-1 items-center gap-3 rounded-2xl p-2 pr-4 shadow-soft">
+        <div className="glass flex min-w-0 flex-1 items-center gap-2 rounded-2xl p-2 pr-3 shadow-soft sm:gap-3 sm:pr-4">
           <Avatar url={avatarUrl} name={profile?.full_name} size={42} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold">Olá, {(profile?.full_name ?? 'Entregador').split(' ')[0]}</p>
@@ -435,7 +435,7 @@ export default function CourierHome() {
             </p>
           </div>
           <span className={`flex shrink-0 items-center gap-1 text-caption font-semibold ${connected ? 'text-emerald-700' : 'text-red-600'}`}>
-            <Signal className="h-3.5 w-3.5" />{connected ? 'Conectado' : 'Sem conexão'}
+            <Signal className="h-3.5 w-3.5" /><span className="hidden min-[400px]:inline">{connected ? 'Conectado' : 'Sem conexão'}</span>
           </span>
           <EyeToggle hidden={hiddenValues} onToggle={toggleHiddenValues} className="-mr-2 text-brand-muted" />
         </div>

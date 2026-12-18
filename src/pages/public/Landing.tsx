@@ -395,7 +395,29 @@ export default function Landing() {
             <motion.div {...fade} className="hidden shrink-0 sm:block"><Mascot art="comemoracao" className="h-40 md:h-48" /></motion.div>
           </div>
 
-          <motion.div {...fade} className="card mx-auto mt-12 max-w-4xl overflow-hidden p-0 xl:max-w-5xl">
+          {/* Celular: pacotes em cartões, sem rolagem lateral de tabela */}
+          <div className="mx-auto mt-12 grid max-w-4xl gap-3 sm:hidden">
+            {packages.map((p) => (
+              <div key={p.id} className="card p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">{p.name}</span>
+                  {p.badge && <span className="rounded-full bg-go-gradient px-2 py-0.5 text-caption font-extrabold uppercase tracking-wide text-white">{p.badge}</span>}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div><p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Você paga</p>
+                    <p className="font-display text-lg font-extrabold text-brand-orange">{brl(p.amount_cents)}</p></div>
+                  <div><p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Saldo que entra</p>
+                    <p className="font-display text-lg font-extrabold text-emerald-700">{brl(p.credits_cents)}</p></div>
+                  <div><p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Taxa inclusa</p>
+                    <p className="font-semibold text-brand-muted">{courierSub.recharge_fee && p.fee_cents > 0 ? `${pctFromBps(p.fee_bps)} · ${brl(p.fee_cents)}` : 'Sem taxa'}</p></div>
+                  <div><p className="text-caption font-bold uppercase tracking-wide text-brand-muted">Na tarifa mínima</p>
+                    <p className="font-semibold">até {ridesForBalance(p.credits_cents, tariff.base_fare_cents)} corridas</p></div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <motion.div {...fade} className="card mx-auto mt-12 hidden max-w-4xl overflow-hidden p-0 sm:block xl:max-w-5xl">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
                 <thead>

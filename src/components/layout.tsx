@@ -126,7 +126,9 @@ export function InstallPrompt({ legacy = false }: { legacy?: boolean }) {
     window.addEventListener('appinstalled', installed);
     return () => { window.removeEventListener('beforeinstallprompt', h); window.removeEventListener('appinstalled', installed); };
   }, [welcome]);
-  if (legacy === ready || (!legacy && !welcome) || standalone) return null;
+  // Legado flutuante nunca sobre as telas de entrada: lá o botão já é
+  // inline, e o flutuante sobrepunha Entrar/campos em celular pequeno.
+  if (legacy === ready || (!legacy && !welcome) || (legacy && welcome) || standalone) return null;
   const dismiss = () => { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch { /* sem storage */ } setOpen(false); };
   return (
     <>

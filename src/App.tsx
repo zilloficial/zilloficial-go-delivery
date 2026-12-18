@@ -5,6 +5,7 @@ import { ConfigMissing, FullScreenLoader, InstallPrompt, MerchantShell, OfflineB
 import { UpdateToast } from '@/components/UpdateToast';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PushPromptOnce } from '@/components/PushPrompt';
+import { SignupInstallGate } from '@/components/InstallGate';
 import { CourierTrackingMount } from '@/components/CourierTrackingMount';
 import { apiPost, isConfigured } from '@/lib/api';
 import { applyRouteMeta } from '@/lib/seo';
@@ -180,6 +181,7 @@ export default function App() {
           <AppRoutes />
 
           <InstallPrompt legacy />
+          <SignupInstallGate />
           <PushPromptOnce />
       </AuthProvider>
       </ErrorBoundary>
