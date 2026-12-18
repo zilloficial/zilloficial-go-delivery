@@ -603,8 +603,8 @@ export default function Landing() {
           <nav aria-label="Legal">
             <h3 className="text-sm font-bold uppercase tracking-wider">Legal</h3>
             <ul className="mt-3 space-y-2 text-sm text-brand-muted">
-              <li><Link to="/termos" className="hover:text-brand-black">Termos de uso</Link></li>
-              <li><Link to="/privacidade" className="hover:text-brand-black">Privacidade</Link></li>
+              <li><Link to="/termos" state={{ from: '/' }} className="hover:text-brand-black">Termos de uso</Link></li>
+              <li><Link to="/privacidade" state={{ from: '/' }} className="hover:text-brand-black">Privacidade</Link></li>
               <li><a href="#top" className="hover:text-brand-black">Voltar ao topo</a></li>
             </ul>
           </nav>

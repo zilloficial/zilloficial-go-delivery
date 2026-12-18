@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { BellRing, FileText, LogOut, Shield, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Alert, Button, Card, Field, Input, Sheet } from '@/components/ui';
@@ -16,6 +16,7 @@ export function AccountSettings() {
   const { signOut } = useAuth();
   const { caps } = useCapabilities();
   const nav = useNavigate();
+  const location = useLocation();
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [pushOn, setPushOn] = useState<boolean | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
@@ -73,8 +74,8 @@ export function AccountSettings() {
             <span className={cn('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all', pushOn ? 'left-6' : 'left-1')} />
           </span>
         </button>
-        <Link to="/termos" className="flex items-center gap-3 p-3"><FileText className="h-5 w-5 text-brand-muted" />Termos de uso</Link>
-        <Link to="/privacidade" className="flex items-center gap-3 p-3"><Shield className="h-5 w-5 text-brand-muted" />Política de privacidade</Link>
+        <Link to="/termos" state={{ from: location.pathname }} className="flex items-center gap-3 p-3"><FileText className="h-5 w-5 text-brand-muted" />Termos de uso</Link>
+        <Link to="/privacidade" state={{ from: location.pathname }} className="flex items-center gap-3 p-3"><Shield className="h-5 w-5 text-brand-muted" />Política de privacidade</Link>
         <button onClick={async () => { await signOut(); nav('/entrar', { replace: true }); }} className="flex w-full items-center gap-3 p-3 text-left"><LogOut className="h-5 w-5 text-brand-muted" />Sair</button>
         <button onClick={() => setDelOpen(true)} className="flex w-full items-center gap-3 p-3 text-left text-red-600"><Trash2 className="h-5 w-5" />Excluir minha conta</button>
       </Card>

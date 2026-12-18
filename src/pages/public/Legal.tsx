@@ -1,4 +1,12 @@
+import { useLocation } from 'react-router-dom';
+import { legalBackFromState } from '@/lib/legalBack';
 import { AuthLayout } from './Auth';
+
+/** Voltar inteligente: landing só para quem veio dela; app/direto → boas-vindas. */
+function useLegalBack() {
+  const location = useLocation();
+  return legalBackFromState(location.state);
+}
 
 export const TERMS_VERSION = '2026-12-14';
 
@@ -12,8 +20,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function Terms() {
+  const back = useLegalBack();
   return (
-    <AuthLayout title="Termos de uso" subtitle={`Versão ${TERMS_VERSION}`} back="/">
+    <AuthLayout title="Termos de uso" subtitle={`Versão ${TERMS_VERSION}`} back={back}>
       <Section title="1. O serviço">
         <p>A GOLEVA é uma plataforma de intermediação que conecta estabelecimentos comerciais (lojistas) a entregadores autônomos (motoboys) para entregas sob demanda.</p>
       </Section>
@@ -36,8 +45,9 @@ export function Terms() {
 }
 
 export function Privacy() {
+  const back = useLegalBack();
   return (
-    <AuthLayout title="Política de privacidade" subtitle={`Versão ${TERMS_VERSION}`} back="/">
+    <AuthLayout title="Política de privacidade" subtitle={`Versão ${TERMS_VERSION}`} back={back}>
       <Section title="Dados que coletamos">
         <p>Cadastro (nome, CPF, contato), dados comerciais do lojista, documentos e dados da moto do entregador, chave Pix, endereços das entregas e localização do entregador enquanto está online ou em entrega.</p>
       </Section>
