@@ -106,12 +106,12 @@ export default function AdminDashboard() {
 
       {err && <p className="mb-4 text-sm text-red-600">{err}</p>}
       {!d ? (
-        <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-4"><Skeleton className="h-36 rounded-4xl" /><div className="grid grid-cols-2 gap-4 md:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32 rounded-3xl" />)}</div></div>
           <Skeleton className="h-[520px] rounded-4xl" />
         </div>
       ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-[1fr_340px]">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
             {/* banner de boas-vindas */}
             <section className="relative overflow-hidden rounded-4xl bg-brand-black p-6 text-white md:p-8">
@@ -190,7 +190,7 @@ export default function AdminDashboard() {
           </div>
 
           {/* painel direito escuro: pendências + recentes */}
-          <aside className="rounded-4xl bg-brand-black p-5 text-white xl:sticky xl:top-6">
+          <aside className="no-scrollbar rounded-4xl bg-brand-black p-5 text-white lg:sticky lg:top-[calc(var(--go-top-banner,0px)+1.5rem)] lg:max-h-[calc(100dvh-var(--go-top-banner,0px)-3rem)] lg:overflow-y-auto">
             <h2 className="font-display text-lg font-extrabold">Precisa de atenção</h2>
             {attention === 0 ? (
               <p className="mt-4 flex items-center gap-2 rounded-2xl bg-white/5 px-4 py-3 text-sm font-semibold text-white/80">
